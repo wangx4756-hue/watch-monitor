@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.6.5
+// @version      1.6.6
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -1390,7 +1390,8 @@
 
   // Automatic image previews for 1337x search pages. This operates on the
   // result table only; the monitor's database and scan queue are not changed.
-  const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v3';
+  const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
+  const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
   let previewSession=null;
   function is1337SearchPage(){
@@ -1419,44 +1420,130 @@
       return match?{url:u.href,token:match[1].toLowerCase()}:null;
     }catch{return null;}
   }
-  function previewCandidates(doc,base){
-    const section=doc.querySelector('#description,.torrent-description,.torrent-description-content');
+  const FULL_SHEET_HINT=/contact[\s_-]*sheet|thumbnail[\s_-]*sheet|full[\s_-]*(?:video[\s_-]*)?preview|全片预览|全片預覽|缩略图拼图|縮略圖拼圖/i;
+  function previewDescription(doc){return doc.querySelector('#description,.torrent-description,.torrent-description-content');}
+  function previewMediaEntries(doc,base){
+    const section=previewDescription(doc);
     if(!section)throw new RequestError('无法识别详情页描述区',base,'PREVIEW_LAYOUT');
-    const fullSheet=/contact[\s_-]*sheet|thumbnail[\s_-]*sheet|full[\s_-]*(?:video[\s_-]*)?preview|全片预览|全片預覽|缩略图拼图|縮略圖拼圖/i;
-    // Count visual description images and direct image-host links once, using
-    // their original DOM order, even if the uploader omitted an inline img.
     const nodes=[...section.querySelectorAll('img,a[href]')].filter(el=>{
       if(el.tagName.toLowerCase()==='img')return true;
       const href=previewSafeUrl(el.getAttribute('href'),base);
       return !el.querySelector('img')&&(!!imgtrafficPage(href)||directImageUrl(href));
     });
     function candidate(el){
-      if(!el)return null;
       const isImg=el.tagName.toLowerCase()==='img',a=isImg?el.closest('a[href]'):el;
-      const raw=isImg?(el.getAttribute('data-src')||el.getAttribute('data-original')||el.getAttribute('data-lazy-src')||el.getAttribute('src')):'';
+      const raw=isImg?(el.getAttribute('data-src')||el.getAttribute('data-original')||el.getAttribute('data-lazy-src')||el.getAttribute('src')||el.currentSrc):'';
       const thumb=previewSafeUrl(raw,base),large=previewSafeUrl(a?.getAttribute('href'),base);
       const wrapper=imgtrafficPage(large)||imgtrafficPage(thumb);
       const hint=[el.getAttribute('alt'),el.getAttribute('title'),a?.getAttribute('title'),el.parentElement?.getAttribute('class'),thumb,large].filter(Boolean).join(' ');
       if(wrapper)return {src:thumb&&!imgtrafficPage(thumb)?thumb:'',thumb:thumb&&!imgtrafficPage(thumb)?thumb:'',link:wrapper.url,wrapper:wrapper.url,hint};
       if(!thumb&&!directImageUrl(large))return null;
-      if(/(?:\b(?:avatar|logo|banner|button|badge|pixel|spacer|favicon|smil(?:e|ey)|emoji|loading|placeholder)\b|\/avatars?\/|\/icons?\/)/i.test(hint)&&!fullSheet.test(hint))return null;
+      if(/(?:\b(?:avatar|logo|banner|button|badge|pixel|spacer|favicon|smil(?:e|ey)|emoji|loading|placeholder)\b|\/avatars?\/|\/icons?\/)/i.test(hint)&&!FULL_SHEET_HINT.test(hint))return null;
       const w=Number(el.getAttribute('width')),h=Number(el.getAttribute('height'));
       if(((w>0&&w<80)||(h>0&&h<65))&&!directImageUrl(large))return null;
       const src=directImageUrl(large)?large:thumb;
-      if(!src)return null;
-      return {src,thumb:thumb||src,link:large||src,hint};
+      return src?{src,thumb:thumb||src,link:large||src,hint}:null;
     }
-    const candidates=nodes.map(candidate),usable=candidates.filter(Boolean);
-    let chosen=candidates[3]||usable[3]||usable.find(c=>fullSheet.test(c.hint));
-    // Only if no fourth or labelled sheet is recognized, use a unique wrapper
-    // of the image host identified by the user. Don't substitute arbitrary covers.
-    if(!chosen){
-      const wrappers=usable.filter(c=>c.wrapper);
-      if(wrappers.length===1)chosen=wrappers[0];
+    return nodes.map(node=>({node,value:candidate(node)}));
+  }
+  function previewUploader(container,base){
+    try{
+      const links=[...container.querySelectorAll('a[href*="/user/"]')];
+      const ids=new Set();
+      for(const link of links){
+        const u=new URL(link.getAttribute('href'),base);
+        const user=u.pathname.match(/^\/user\/([^/?#]+)\/?$/i)?.[1];
+        if(user)ids.add(user.toLowerCase());
+      }
+      return ids.size===1?[...ids][0]:'';
+    }catch{return '';}
+  }
+  function mediaKind(c){
+    if(!c)return '-';
+    try{return (c.wrapper?'page:':'image:')+new URL(c.wrapper||c.src).hostname.toLowerCase().replace(/^www\./,'');}catch{return '-';}
+  }
+  function previewShape(entries){return entries.map(e=>mediaKind(e.value)).join('|');}
+  function previewRules(){
+    try{
+      const v=GM_getValue(PREVIEW_RULE_KEY,{});
+      return {revision:Number(v?.revision)||0,rules:Array.isArray(v?.rules)?v.rules.filter(x=>isRecord(x)&&typeof x.shape==='string'&&typeof x.kind==='string'&&Number.isInteger(x.index)&&Number.isInteger(x.groupIndex)&&Number.isInteger(x.groupCount)).slice(0,50):[]};
+    }catch{return {revision:0,rules:[]};}
+  }
+  function savePreviewRule(entries,index,uploader){
+    const c=entries[index]?.value,kind=mediaKind(c);
+    if(!c||kind==='-')throw new Error('这个图片地址无法识别');
+    const same=entries.map((e,i)=>({kind:mediaKind(e.value),i})).filter(e=>e.kind===kind);
+    const rule={uploader:uploader||'',shape:previewShape(entries),kind,index,groupIndex:same.findIndex(e=>e.i===index),groupCount:same.length,savedAt:Date.now()};
+    const state=previewRules();
+    state.rules=[rule,...state.rules.filter(x=>!(x.uploader===rule.uploader&&x.shape===rule.shape))].slice(0,50);
+    state.revision++;
+    GM_setValue(PREVIEW_RULE_KEY,state);
+    return rule;
+  }
+  function choosePreview(entries,uploader,rules=previewRules().rules){
+    const shape=previewShape(entries);
+    // Prefer the same uploader and exact structure; then a known identical
+    // template. Never use a naked image-number guess across different layouts.
+    const sameShape=rules.filter(r=>r.shape===shape);
+    const exact=sameShape.find(r=>r.uploader&&r.uploader===uploader)||
+      (sameShape.every(r=>r.index===sameShape[0]?.index&&r.kind===sameShape[0]?.kind)?sameShape[0]:null);
+    if(exact&&mediaKind(entries[exact.index]?.value)===exact.kind)return entries[exact.index].value;
+    if(uploader){
+      for(const rule of rules.filter(r=>r.uploader===uploader)){
+        const same=entries.filter(e=>mediaKind(e.value)===rule.kind);
+        if(same.length===rule.groupCount&&same[rule.groupIndex]?.value)return same[rule.groupIndex].value;
+      }
     }
+    // Uncalibrated templates may display only a clearly identified contact sheet.
+    return entries.find(e=>e.value&&FULL_SHEET_HINT.test(e.value.hint))?.value||null;
+  }
+  function previewCandidates(doc,base,uploader=''){
+    const entries=previewMediaEntries(doc,base);
+    const chosen=choosePreview(entries,uploader||previewUploader(doc,base));
     if(!chosen)return [];
     const {src,thumb,link,wrapper}=chosen;
     return [{src,thumb,link,...(wrapper?{wrapper}:{})}];
+  }
+  function initPreviewCalibration(){
+    if(!isEnSite()||!/^\/torrent\/\d+(?:\/|$)/i.test(location.pathname)||document.getElementById('gxt-preview-calibration'))return;
+    const section=previewDescription(document);
+    if(!section)return;
+    const bar=document.createElement('div');bar.id='gxt-preview-calibration';
+    Object.assign(bar.style,{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px',padding:'9px 12px',margin:'8px 0',background:'#eef8f1',border:'1px solid #a4dabc',borderRadius:'10px',color:'#086740',font:'14px system-ui,sans-serif'});
+    const button=document.createElement('button');
+    button.type='button';button.textContent='校准预览图';
+    Object.assign(button.style,{background:'#04965b',border:0,borderRadius:'8px',padding:'8px 12px',color:'#fff',font:'600 14px system-ui,sans-serif'});
+    const status=document.createElement('span');status.textContent='只需选一次正确图片，相同格式以后自动识别';
+    bar.append(button,status);section.before(bar);
+    let armed=false;
+    button.addEventListener('click',()=>{
+      armed=!armed;button.textContent=armed?'取消校准':'校准预览图';
+      status.textContent=armed?'请点击下方正确的全片预览图（本次点击不会跳转）':'选择原站正确的图片';
+      if(armed)toast('请点击正确的全片预览图');
+    });
+    section.addEventListener('click',event=>{
+      if(!armed)return;
+      const target=event.target?.closest?.('img,a[href]');
+      if(!target)return;
+      event.preventDefault();event.stopImmediatePropagation();
+      try{
+        const entries=previewMediaEntries(document,location.href);
+        const index=entries.findIndex(e=>e.node===target||target.contains?.(e.node));
+        if(index<0||!entries[index].value)throw new Error('无法识别这张图，请选择描述区原图');
+        const uploader=previewUploader(document,location.href);
+        const rule=savePreviewRule(entries,index,uploader);
+        const val=entries[index].value;
+        const id=location.pathname.match(/^\/torrent\/(\d+)/i)?.[1];
+        // Preserve the exact image actually selected, including its original link,
+        // as a per-item local cache. Later items use the calibrated template.
+        if(id&&val.src&&!val.wrapper&&!imgtrafficPage(val.src)){
+          previewCacheWrite(location.hostname+':'+id,[{src:val.src,thumb:val.thumb||val.src,link:val.link||val.src}]);
+        }
+        armed=false;button.textContent='重新校准';
+        status.textContent='已保存：第 '+(rule.index+1)+' 个图片位置。返回搜索结果页刷新。';
+        toast('校准完成，返回搜索页刷新');
+      }catch(err){status.textContent=err.message||String(err);toast(status.textContent);}
+    },true);
   }
   function imageFromHostPage(doc,base,token){
     // Read only explicit image metadata and img elements already present in the
@@ -1497,14 +1584,14 @@
   function previewCacheRead(key){
     try{
       const x=GM_getValue(PREVIEW_CACHE_KEY,{})?.[key];
-      if(!isRecord(x)||!Array.isArray(x.images)||Number(x.expiresAt)<Date.now())return null;
+      if(!isRecord(x)||!Array.isArray(x.images)||Number(x.expiresAt)<Date.now()||Number(x.revision)!==previewRules().revision)return null;
       return x.images.filter(v=>isRecord(v)&&previewSafeUrl(v.src,location.href)).slice(0,PREVIEW_MAX_IMAGES);
     }catch{return null;}
   }
   function previewCacheWrite(key,images){
     try{
       const cache=record(GM_getValue(PREVIEW_CACHE_KEY,{})),now=Date.now();
-      cache[key]={savedAt:now,expiresAt:now+(images.length?7*86400000:2*3600000),images};
+      cache[key]={savedAt:now,revision:previewRules().revision,expiresAt:now+(images.length?7*86400000:2*3600000),images};
       for(const [k,v] of Object.entries(cache))if(!isRecord(v)||Number(v.expiresAt)<now)delete cache[k];
       const keys=Object.keys(cache).sort((a,b)=>(cache[b].savedAt||0)-(cache[a].savedAt||0));
       for(const k of keys.slice(300))delete cache[k];
@@ -1521,7 +1608,7 @@
       if(!id)return null;
       // Requests remain on the actual mirror the search result is displayed on.
       const url=new URL(u.pathname,location.origin).href;
-      return {row,id,url,key:location.hostname+':'+id};
+      return {row,id,url,key:location.hostname+':'+id,uploader:previewUploader(row,location.href)};
     }catch{return null;}
   }
   function drawPreview(item,images){
@@ -1550,7 +1637,7 @@
   }
   function previewStatus(s,message=''){
     if(!s||s.stopped)return;
-    s.status.textContent='自动预览 '+s.index+'/'+s.items.length+' · '+(s.paused?(s.reason||'已暂停'):s.index>=s.items.length?'已完成':message||'准备加载')+' · 已显示 '+s.shown;
+    s.status.textContent='自动预览 '+s.index+'/'+s.items.length+' · '+(s.paused?(s.reason||'已暂停'):s.index>=s.items.length?'已完成':message||'准备加载')+' · 已识别 '+s.shown+(s.unmatched?' · 待校准/无预览 '+s.unmatched:'');
     s.toggle.hidden=s.index>=s.items.length;
     s.toggle.textContent=s.paused?'继续加载':'暂停';
     s.verify.hidden=!s.verifyUrl;
@@ -1573,12 +1660,12 @@
           if(images===null){
             usedNetwork=true;previewStatus(s,'读取详情页…');
             const {doc,url}=await fetchHtml(item.url);
-            images=await resolvePreviewImages(previewCandidates(doc,url));
+            images=await resolvePreviewImages(previewCandidates(doc,url,item.uploader));
             if(s.stopped)break;
             previewCacheWrite(item.key,images);
           }
           if(s.stopped)break;
-          if(drawPreview(item,images))s.shown++;
+          if(drawPreview(item,images))s.shown++;else s.unmatched=(s.unmatched||0)+1;
           s.index++;s.failures=0;s.verifyUrl='';
         }catch(err){
           if(s.stopped)break;
@@ -1626,8 +1713,9 @@
     const bar=document.createElement('div');bar.className='gxt-preview-toolbar';
     const status=document.createElement('span'),toggle=document.createElement('button'),verify=document.createElement('button');
     toggle.type='button';verify.type='button';verify.textContent='打开详情 / 验证页';verify.hidden=true;
-    bar.append(status,toggle,verify);table.before(bar);
-    const s=previewSession={items,index:0,shown:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify};
+    const tip=document.createElement('span');tip.textContent='图片不对？打开详情页点「校准预览图」';tip.style.fontSize='12px';
+    bar.append(status,toggle,verify,tip);table.before(bar);
+    const s=previewSession={items,index:0,shown:0,unmatched:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify};
     toggle.addEventListener('click',()=>{
       if(s.paused){s.paused=false;s.reason='';s.verifyUrl='';s.failures=0;previewStatus(s);void runPreviewQueue(s);}
       else {s.paused=true;s.reason='手动暂停';previewStatus(s);}
@@ -1650,8 +1738,10 @@
     if(scanning){requestStop();releaseLease();}
   });
   init1337Previews();
-  setTimeout(init1337Previews,700);
+  initPreviewCalibration();
+  setTimeout(()=>{init1337Previews();initPreviewCalibration();},700);
   window.addEventListener('load',init1337Previews);
+  window.addEventListener('load',initPreviewCalibration);
   window.addEventListener('pageshow',event=>{if(event.persisted&&previewSession){previewSession.stopped=false;void runPreviewQueue(previewSession);}});
   window.addEventListener('load',injectFab);
   document.addEventListener('DOMContentLoaded',injectFab);
