@@ -1,0 +1,1319 @@
+// ==UserScript==
+// @name         1337x & JAVDB 本地新种监控导航
+// @namespace    local.gxt.monitor
+// @version      1.6.1
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
+// @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
+// @match        *://1337x.to/*
+// @match        *://*.1337x.to/*
+// @match        *://1337x.st/*
+// @match        *://*.1337x.st/*
+// @match        *://x1337x.ws/*
+// @match        *://*.x1337x.ws/*
+// @match        *://x1337x.eu/*
+// @match        *://*.x1337x.eu/*
+// @match        *://x1337x.se/*
+// @match        *://*.x1337x.se/*
+// @match        *://x1337x.cc/*
+// @match        *://*.x1337x.cc/*
+// @match        *://1337x.pro/*
+// @match        *://*.1337x.pro/*
+// @match        *://javdb.com/*
+// @match        *://*.javdb.com/*
+// @match        *://sukebei.nyaa.si/*
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @grant        GM_xmlhttpRequest
+// @connect      sukebei.nyaa.si
+// @connect      javdb.com
+// @run-at       document-idle
+// @noframes
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  const STORE_KEY = 'gxt_watch_state_v2';
+  const LOCK_KEY = STORE_KEY + '_scan_lease';
+  const UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_6_0';
+  const ENTRY_HASH = '#gxt-nav';
+  const BEFORE_RESTORE_KEY = STORE_KEY + '_before_restore';
+  const AUTO_BACKUP_KEYS = [0,1,2].map(i=>STORE_KEY+'_auto_backup_'+i);
+  const AUTO_BACKUP_ERROR = STORE_KEY + '_auto_backup_error';
+  const TAB_ID = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  const LEASE_MS = 180000;
+  let leaseTimer = null, failureDecision = null, activeScope = null, extScope = 'entry';
+  const JP_KEYWORD_MAP = {
+    'Caribbeancom': 'カリビアンコム',
+    '1pondo': '一本道',
+    'Pacopacomama': 'パコパコママ',
+    '10musume': '天然むすめ',
+    '10musume (天然むすめ)': '天然むすめ',
+    'H0930': 'エッチな0930',
+    'H4610': 'エッチな4610',
+    'Madonna': 'Madonna'
+  };
+  const CATS = [
+    {id:'jp_actress',label:'日本女优',region:'jp',unit:'位',names:[]},
+    {id:'jp_series',label:'日本系列',region:'jp',unit:'个',names:[]},
+    {id:'en_actress',label:'欧美女优',region:'en',unit:'位',names:[]},
+    {id:'en_series',label:'欧美系列',region:'en',unit:'个',names:[]}
+  ];
+
+  const JP_EXT = [
+    ['JavDB', q => `https://javdb.com/search?q=${q}&f=all&sort_type=1`],
+    ['Sukebei', q => `https://sukebei.nyaa.si/?f=0&c=0_0&q=${q}&s=time&o=desc`],
+    ['AVSOX', q => `https://avsox.shop/cn/search/${q}`],
+    ['JavBus', q => `https://www.javbus.com/search/${q}`],
+    ['BTSOW', q => `https://btsow.com/search/${q}`],
+    ['BT4G', q => `https://bt4g.org/search/${q}`],
+    ['Knaben', q => `https://knaben.org/search/${q}/0/1/date`]
+  ];
+  const EN_EXT = [
+    ['1337x', q => `https://1337x.to/sort-search/${q}/time/desc/1/`],
+    ['BTSOW', q => `https://btsow.com/search/${q}`],
+    ['BT4G', q => `https://bt4g.org/search/${q}`],
+    ['Knaben', q => `https://knaben.org/search/${q}/0/1/date`],
+    ['ThePornDB', q => `https://theporndb.net/search?q=${q}`],
+    ['IAFD', q => `https://www.iafd.com/results.asp?searchtype=comprehensive&searchstring=${q}`],
+    ['Data18', q => `https://www.data18.com/search/?q=${q}`],
+    ['Babepedia', q => `https://www.babepedia.com/search/${q}`],
+    ['FreeOnes', q => `https://www.freeones.com/search/?q=${q}`]
+  ];
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  const keyOf = e => `${e.catId}::${e.name}`;
+  // Public distribution contains no personal watchlist. Existing installations retain their local data.
+  const defaultWatchlist = () => [];
+  const has = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
+  const isRecord = o => !!o && typeof o === 'object' && !Array.isArray(o);
+  const isFc2 = e => /fc2/i.test(e.name);
+  const FC2_URL = 'https://sukebei.nyaa.si/?f=0&c=0_0&q=FC2-PPV&s=time&o=desc';
+  let root, topEl, bodyEl, navEl, progressEl, pauseEl;
+  let view = {type:'home'};
+  let watchQuery = '', catQuery = '';
+  let showExt = true, onlyNew = false, scanning = false, stopScan = false;
+  let activeAbort = null, waitCancel = null, gettingMagnet = new Set();
+
+  function getSearchKeyword(name,region) {
+    return region === 'jp' && has(JP_KEYWORD_MAP,name) ? JP_KEYWORD_MAP[name] : name;
+  }
+  function categoryOf(catId) { return CATS.find(c => c.id === catId); }
+  function record(o) {
+    const result=Object.create(null);
+    if (isRecord(o)) for (const [k,v] of Object.entries(o)) if (!['__proto__','constructor','prototype'].includes(k)) result[k]=v;
+    return result;
+  }
+  function emptyState() {
+    return {watchlist:defaultWatchlist(), baselineKeys:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, external:{entries:{},categories:{},migrationVersion:4}, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
+  }
+  function normalizeState(s) {
+    if (!isRecord(s)) return emptyState();
+    const raw=Array.isArray(s.watchlist) ? s.watchlist : defaultWatchlist();
+    const seen=new Set();
+    s.watchlist=raw.filter(e => isRecord(e) && categoryOf(e.catId) && typeof e.name==='string' && e.name.trim()).map(e=>({catId:e.catId,region:categoryOf(e.catId).region,name:e.name.trim()})).filter(e=>{const k=keyOf(e);if(seen.has(k))return false;seen.add(k);return true;});
+    s.baselineKeys=record(s.baselineKeys);
+    s.counts=record(s.counts);
+    s.keywordItems=record(s.keywordItems);
+    s.items=record(s.items);
+    s.scanInfo=record(s.scanInfo);
+    s.jobs=record(s.jobs);
+    s.scanHistory=Array.isArray(s.scanHistory)?s.scanHistory.filter(x=>isRecord(x)&&['en','jp','fc2'].includes(x.scope)&&Number.isFinite(x.endedAt)).slice(0,30):[];
+    s.clickStats=record(s.clickStats);
+    for(const [k,v] of Object.entries(s.clickStats)){
+      const n=Number(isRecord(v)?v.count:v);
+      if(!Number.isFinite(n)||n<0)delete s.clickStats[k];
+      else s.clickStats[k]={count:Math.min(Number.MAX_SAFE_INTEGER,Math.floor(n)),lastClick:isRecord(v)?Number(v.lastClick)||0:0};
+    }
+    s.external=isRecord(s.external)?s.external:{};
+    s.external.entries=record(s.external.entries);
+    s.external.categories=record(s.external.categories);
+    migrateExternal(s);
+    for(const scope of ['en','jp','fc2']){
+      const job=s.jobs[scope];
+      if(!isRecord(job)||!Array.isArray(job.keys)||!Number.isInteger(job.cursor)||job.cursor<0||job.cursor>job.keys.length)delete s.jobs[scope];
+    }
+    for(const k of Object.keys(s.scanInfo))if(!isRecord(s.scanInfo[k]))delete s.scanInfo[k];
+    for (const [id,it] of Object.entries(s.items)) {
+      if (!isRecord(it)) {delete s.items[id];continue;}
+      it.fullId=id;
+    }
+    for (const [k,ids] of Object.entries(s.keywordItems)) s.keywordItems[k]=Array.isArray(ids)?[...new Set(ids.filter(id=>typeof id==='string'&&has(s.items,id)))]:[];
+    return s;
+  }
+  function loadState() {
+    let s=GM_getValue(STORE_KEY,null);
+    if (typeof s==='string') {try{s=JSON.parse(s);}catch{s=null;}}
+    return normalizeState(s);
+  }
+  function captureUpgradeBackup(){
+    try{
+      if(GM_getValue(UPGRADE_BACKUP_KEY,null)||foreignLease())return;
+      let old=GM_getValue(STORE_KEY,null);
+      if(typeof old==='string')old=JSON.parse(old);
+      if(!isRecord(old)||!Array.isArray(old.watchlist))return;
+      GM_setValue(UPGRADE_BACKUP_KEY,{createdAt:Date.now(),state:JSON.parse(JSON.stringify(old))});
+    }catch(err){console.warn('[gxt] upgrade backup',err);}
+  }
+  function readLease(){const l=GM_getValue(LOCK_KEY,null);return isRecord(l)&&Number(l.expires)>Date.now()?l:null;}
+  function foreignLease(){const l=readLease();return l&&l.owner!==TAB_ID;}
+  function requireWritable(){if(foreignLease())throw new Error('另一个标签页正在扫描，请先在该标签页停止扫描');}
+  function saveState(s) {requireWritable();GM_setValue(STORE_KEY,JSON.parse(JSON.stringify(s)));}
+  // Frequency affects only the navigation order, never scanning order or baseline IDs.
+  function clickCount(state,key){return Number(state.clickStats?.[key]?.count)||0;}
+  function sortedWatches(state,catId){
+    return state.watchlist.filter(e=>e.catId===catId).map((e,i)=>({e,i}))
+      .sort((a,b)=>clickCount(state,keyOf(b.e))-clickCount(state,keyOf(a.e))||a.i-b.i).map(x=>x.e);
+  }
+  function recordWatchClick(key){
+    try{
+      const state=loadState();
+      if(!entryByKey(state,key)||foreignLease())return false;
+      state.clickStats[key]={count:Math.min(Number.MAX_SAFE_INTEGER,clickCount(state,key)+1),lastClick:Date.now()};
+      saveState(state);return true;
+    }catch(err){console.warn('[gxt] click counter',err);return false;}
+  }
+  function readAutoBackups(){
+    const snapshots=[];
+    for(let slot=0;slot<AUTO_BACKUP_KEYS.length;slot++){
+      const x=GM_getValue(AUTO_BACKUP_KEYS[slot],null);
+      if(isRecord(x)&&typeof x.id==='string'&&Number.isFinite(x.createdAt)&&isRecord(x.state)&&Array.isArray(x.state.watchlist)){
+        snapshots.push({...x,slot});
+      }
+    }
+    return snapshots.sort((a,b)=>b.createdAt-a.createdAt||b.slot-a.slot);
+  }
+  function autoBackup(state,id,label='扫描自动备份'){
+    const list=readAutoBackups();
+    const old=list.find(x=>x.id===id);
+    const used=new Set(list.map(x=>x.slot));
+    const free=AUTO_BACKUP_KEYS.findIndex((k,i)=>!used.has(i));
+    const slot=old?old.slot:free>=0?free:list[list.length-1].slot;
+    const snapshot={id,createdAt:Date.now(),label,watchCount:state.watchlist.length,total:globalStats(state).total,state:JSON.parse(JSON.stringify(state))};
+    // One independent slot write: existing newer backups are not rewritten.
+    GM_setValue(AUTO_BACKUP_KEYS[slot],snapshot);
+    try{GM_setValue(AUTO_BACKUP_ERROR,'');}catch{}
+    return snapshot;
+  }
+  function safeAutoBackup(state,id,label){
+    try{autoBackup(state,id,label);return true;}
+    catch(err){
+      console.warn('[gxt] automatic backup failed',err);
+      try{GM_setValue(AUTO_BACKUP_ERROR,err.message||String(err));}catch{}
+      return false;
+    }
+  }
+  function acquireLease(){
+    if(foreignLease())return false;
+    GM_setValue(LOCK_KEY,{owner:TAB_ID,expires:Date.now()+LEASE_MS});
+    if(readLease()?.owner!==TAB_ID)return false;
+    leaseTimer=setInterval(()=>{
+      if(readLease()?.owner===TAB_ID)GM_setValue(LOCK_KEY,{owner:TAB_ID,expires:Date.now()+LEASE_MS});
+      else if(scanning)requestStop();
+    },15000);
+    return true;
+  }
+  function ownsLease(){return readLease()?.owner===TAB_ID;}
+  function releaseLease(){
+    if(leaseTimer!==null){clearInterval(leaseTimer);leaseTimer=null;}
+    if(ownsLease())GM_setValue(LOCK_KEY,null);
+  }
+  function scopeHere(){return isEnSite()?'en':isJpSite()?'jp':isSukebeiSite()?'fc2':null;}
+  function scopeFor(e){return e.region==='en'?'en':isFc2(e)?(isSukebeiSite()?'fc2':'jp'):'jp';}
+  function scopeEntries(state,scope){return state.watchlist.filter(e=>scope==='en'?e.region==='en':scope==='jp'?e.region==='jp':scope==='fc2'?e.region==='jp'&&isFc2(e):false);}
+  function scopeLabel(scope){return scope==='en'?'欧美':scope==='jp'?'日本':'FC2';}
+  function scopeUrl(scope){return scope==='en'?(isEnSite()?location.origin+'/':'https://1337x.to/'):scope==='jp'?(isJpSite()?location.origin+'/':'https://javdb.com/'):FC2_URL;}
+  function pendingCount(job){return job?Math.max(0,job.keys.length-job.cursor):0;}
+  function failureKeys(state,scope){return scopeEntries(state,scope).map(keyOf).filter(k=>state.scanInfo[k]?.status==='failed');}
+  function scanInfoHtml(state,e){
+    const k=keyOf(e),info=state.scanInfo[k];
+    if(!info)return '<div class="gxt-scan-info">尚无成功扫描时间</div>';
+    if(info.status==='failed')return `<div class="gxt-scan-info failed">⚠ 扫描失败：${esc(info.error||'请求失败')} · 上次成功 ${esc(fmtTime(info.lastSuccess))}</div>`;
+    return `<div class="gxt-scan-info">上次成功：${esc(fmtTime(info.lastSuccess))}</div>`;
+  }
+  function isEnSite() { return /(^|\.)(?:x?1337x)\.(?:to|st|ws|eu|se|cc|pro)$/i.test(location.hostname); }
+  function isJpSite() { return /(^|\.)javdb\.com$/i.test(location.hostname); }
+  function isSukebeiSite() { return location.hostname.toLowerCase()==='sukebei.nyaa.si'; }
+  function entryByKey(state,key) {return state.watchlist.find(e=>keyOf(e)===key);}
+  function mainSearchUrl(e) {
+    if(e.region==='jp'){
+      if(isFc2(e))return FC2_URL;
+      const base=isJpSite()?location.origin:'https://javdb.com';
+      return `${base}/search?f=all&q=${encodeURIComponent(getSearchKeyword(e.name,e.region))}&sb=1`;
+    }
+    const base=isEnSite()?location.origin:'https://1337x.to';
+    return `${base}/sort-search/${encodeURIComponent(e.name)}/time/desc/1/`;
+  }
+  const TOKEN='{keyword}';
+  // Legacy defaults retained solely for recognizing and migrating old saved presets.
+  function legacyExternal(region){
+    return (region==='jp'?JP_EXT:EN_EXT).map(([name,fn])=>({name,template:fn(TOKEN)}));
+  }
+  const direct=(name,template,kind='关键词')=>({name,template,kind});
+  const indexed=(name,domain)=>({name,template:'https://www.google.com/search?q='+encodeURIComponent('site:'+domain+' ')+TOKEN,kind:'网页索引'});
+  // Native paths with evidence are distinguished from unverified paths.
+  // Web-index entries search only indexed pages, not a live native catalogue.
+  const sharedFileSearch=[
+    direct('BTSOW','https://btsow.garden/search/{keyword}'),
+    direct('BT4G','https://bt4gprx.com/search?q={keyword}&orderby=time','关键词'),
+    direct('Knaben','https://knaben.org/search/{keyword}/0/1/date','待验证')
+  ];
+  const javdbLink=direct('JavDB','https://javdb.com/search?f=all&q={keyword}&sb=1');
+  const avsoxLink=direct('AVSOX','https://avsox.shop/cn/search/{keyword}');
+  const sukebeiLink=direct('Sukebei','https://sukebei.nyaa.si/?f=0&c=0_0&q={keyword}&s=time&o=desc');
+  const enMainLink=direct('1337x','https://1337x.to/sort-search/{keyword}/time/desc/1/');
+  const iafdLink=direct('IAFD','https://www.iafd.com/results.asp?searchtype=comprehensive&searchstring={keyword}','人物/标题');
+  const CATEGORY_EXTERNAL={
+    jp_actress:[javdbLink,avsoxLink,direct('JavBus','https://www.javbus.com/searchstar/{keyword}','人物'),sukebeiLink,...sharedFileSearch],
+    jp_series:[javdbLink,avsoxLink,direct('JavBus','https://www.javbus.com/search/{keyword}','待验证'),sukebeiLink,...sharedFileSearch],
+    en_actress:[enMainLink,...sharedFileSearch,iafdLink,indexed('ThePornDB','theporndb.net'),indexed('Data18','data18.com'),indexed('Babepedia','babepedia.com'),indexed('FreeOnes','freeones.com')],
+    en_series:[enMainLink,...sharedFileSearch,indexed('ThePornDB','theporndb.net'),indexed('Data18','data18.com'),indexed('IAFD','iafd.com')]
+  };
+  function defaultExternal(catId){
+    return (CATEGORY_EXTERNAL[catId]||[]).map(x=>({...x}));
+  }
+  function validTemplate(value){
+    if(typeof value!=='string'||!value.trim())return false;
+    try{const u=new URL(value.replaceAll(TOKEN,'test'));return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password;}
+    catch{return false;}
+  }
+  function cleanExternal(list){
+    return Array.isArray(list)?list.filter(x=>isRecord(x)&&typeof x.name==='string'&&x.name.trim()&&validTemplate(x.template)).map(x=>({name:x.name.trim(),template:x.template.trim(),kind:typeof x.kind==='string'?x.kind:'自定义'})):null;
+  }
+  function migrateCategoryList(list,catId){
+    const cat=categoryOf(catId);
+    if(!cat||!Array.isArray(list))return list;
+    const old=legacyExternal(cat.region);
+    const next=defaultExternal(catId);
+    const result=[];
+    for(const x of list){
+      if(!isRecord(x))continue;
+      const isLegacy=old.some(y=>x.name===y.name&&(x.template===y.template||
+        (x.name==='AVSOX'&&x.template==='https://avsox.click/cn/search/{keyword}')));
+      if(isLegacy){
+        // Change only unchanged built-in URLs. Respect custom URLs, order and deletions.
+        const replacement=next.find(y=>y.name===x.name);
+        if(replacement)result.push({...replacement});
+      }else result.push({...x});
+    }
+    return result;
+  }
+  function migrateExternal(state){
+    const ext=state.external;
+    if(Number(ext.migrationVersion)>=4)return;
+    if(Number(ext.migrationVersion)<2||!ext.migrationVersion){
+      for(const cat of CATS){
+        if(!has(ext.categories,cat.id)&&Array.isArray(ext[cat.region])){
+          ext.categories[cat.id]=migrateCategoryList(ext[cat.region],cat.id);
+        }
+      }
+      for(const [key,list] of Object.entries(ext.entries)){
+        const catId=key.split('::')[0];
+        ext.entries[key]=migrateCategoryList(list,catId);
+      }
+    }
+    const oldTemplates={
+      BTSOW:new Set(['https://btsow.com/search/{keyword}','https://btsow.lol/#/search/{keyword}','https://btsow.garden/#/search/{keyword}']),
+      BT4G:new Set(['https://bt4g.org/search/{keyword}','https://bt4g.org/search/{keyword}/byseeders/1','https://bt4gprx.com/search?q={keyword}&orderby=seeders','https://bt4gprx.com/search?q={keyword}'])
+    };
+    const replacement=Object.fromEntries(sharedFileSearch.filter(x=>x.name==='BTSOW'||x.name==='BT4G').map(x=>[x.name,x]));
+    for(const list of [ext.jp,ext.en,...Object.values(ext.categories),...Object.values(ext.entries)]){
+      if(!Array.isArray(list))continue;
+      for(const link of list){
+        if(!isRecord(link))continue;
+        const name=link.name;
+        if(has(oldTemplates,name)&&oldTemplates[name].has(link.template)){
+          Object.assign(link,replacement[name]);
+        }
+      }
+    }
+    // 1.6.1: use the time-sort parameter confirmed on the current website.
+    // Replace only the exact old built-in link, not independently customized links.
+    const previousJavdb='https://javdb.com/search?q={keyword}&f=all&sort_type=1';
+    for(const list of [ext.jp,ext.en,...Object.values(ext.categories),...Object.values(ext.entries)]){
+      if(!Array.isArray(list))continue;
+      for(const link of list){
+        if(isRecord(link)&&link.name==='JavDB'&&link.template===previousJavdb){
+          link.template=javdbLink.template;
+        }
+      }
+    }
+    ext.migrationVersion=4;
+  }
+  function externalList(state,e,scope='effective'){
+    const categoryList=cleanExternal(state.external.categories?.[e.catId])??defaultExternal(e.catId);
+    if(scope==='global')return categoryList;
+    return cleanExternal(state.external.entries[keyOf(e)])??categoryList;
+  }
+  function setExternal(state,e,scope,list){
+    state.external.categories ||= {};
+    if(scope==='global')state.external.categories[e.catId]=list;
+    else state.external.entries[keyOf(e)]=list;
+  }
+  function extLinks(e,state=loadState()){
+    const q=encodeURIComponent(getSearchKeyword(e.name,e.region));
+    return externalList(state,e).map(({name,template,kind})=>{
+      const label=kind==='网页索引'?name+'·索引':kind==='待验证'?name+'·待测':name;
+      return [label,template.replaceAll(TOKEN,q)];
+    });
+  }
+  function entryStats(state,e) {
+    const k=keyOf(e);
+    let total=0,fresh=0;
+    for(const id of state.keywordItems[k]||[]){
+      const it=state.items[id];if(!it)continue;
+      total++;if(it.isNew&&!it.seen)fresh++;
+    }
+    return {total:Math.max(total,Number(state.counts[k])||0),fresh};
+  }
+  function listedIds(state) {
+    return [...new Set(state.watchlist.flatMap(e=>state.keywordItems[keyOf(e)]||[]))].filter(id=>has(state.items,id));
+  }
+  function globalStats(state) {
+    const ids=listedIds(state);let en=0,jp=0,unread=0;
+    for(const id of ids){
+      const it=state.items[id]; if(it.region==='en')en++;else jp++;
+      if(it.isNew&&!it.seen)unread++;
+    }
+    return {total:ids.length,en,jp,unread};
+  }
+  function fmtTime(ts) {
+    if(!ts)return '尚未更新';
+    try{return new Date(ts).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});}catch{return new Date(ts).toLocaleString();}
+  }
+  function toast(msg) {
+    const t=document.createElement('div');t.textContent=msg;
+    Object.assign(t.style,{position:'fixed',left:'50%',bottom:'110px',transform:'translateX(-50%)',background:'rgba(0,0,0,.85)',color:'#fff',padding:'10px 16px',borderRadius:'999px',zIndex:2147483647,fontSize:'14px',maxWidth:'85vw',textAlign:'center'});
+    (document.body||document.documentElement).appendChild(t);setTimeout(()=>t.remove(),2600);
+  }
+  async function copyText(text,label='已复制') {
+    if(!text)return toast('没有可复制的内容');
+    try{await navigator.clipboard.writeText(text);}
+    catch{
+      const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';
+      (document.body||document.documentElement).appendChild(ta);ta.select();
+      let ok=false;try{ok=document.execCommand('copy');}catch{}finally{ta.remove();}
+      if(!ok){alert('复制失败，请长按文本手动复制。');return;}
+    }
+    toast(label);
+  }
+  function openUrl(url) {
+    try{const u=new URL(url,location.href);if(!['http:','https:'].includes(u.protocol))throw new Error('无效网址');window.open(u.href,'_blank','noopener');}
+    catch(e){toast('网址无效');}
+  }
+  function entryUrl(){return location.origin+'/'+ENTRY_HASH;}
+  function copyEntry(){copyText(entryUrl(),'已复制固定入口：粘贴到地址栏打开，再添加书签');}
+  function openEntryIfRequested(){
+    if(location.hash===ENTRY_HASH){view={type:'home'};watchQuery='';openPanel();}
+  }
+  function injectFab() {
+    if(document.getElementById('gxt-fab'))return;
+    const fab=document.createElement('button');fab.id='gxt-fab';fab.textContent='导航';
+    Object.assign(fab.style,{position:'fixed',right:'14px',bottom:'90px',zIndex:2147483646,background:'#04965b',color:'#fff',border:'0',borderRadius:'999px',padding:'12px 16px',font:'600 14px system-ui',boxShadow:'0 4px 16px rgba(0,0,0,.25)',cursor:'pointer'});
+    fab.addEventListener('click',openPanel);(document.body||document.documentElement).appendChild(fab);
+  }
+  function ensureUI() {
+    if(root)return;
+    const style=document.createElement('style');
+    style.textContent=`
+      #gxt-root{position:fixed;inset:0;z-index:2147483647;background:#eff5f1;color:#111;font:15px/1.45 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;display:none;flex-direction:column;overflow:hidden}
+      #gxt-root *{box-sizing:border-box}
+      #gxt-root button{cursor:pointer;font-family:inherit}
+      .gxt-top{padding:calc(12px + env(safe-area-inset-top)) 14px 10px;background:#fff;border-bottom:1px solid #eee;flex:0 0 auto}
+      .gxt-title{font-size:20px;font-weight:800;letter-spacing:.2px}
+      .gxt-sub{font-size:13px;color:#555;margin-top:4px}
+      .gxt-bar{display:flex;align-items:center;gap:8px;margin-top:10px}
+      .gxt-back{border:1px solid #d9d9d9;background:#fff;border-radius:999px;padding:7px 12px;font-size:14px}
+      .gxt-bar-title{flex:1;text-align:center;font-weight:700;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .gxt-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 96px}
+      .gxt-card{background:#fff;border:1px solid #dce7df;border-radius:16px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:8px;min-height:64px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+      .gxt-card.is-new{background:#fff3f5;border-color:#f1a5b0}
+      .gxt-card.is-new .gxt-name{color:#bb2440}
+      .gxt-row-main{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer}
+      .gxt-name{font-size:17px;font-weight:600;word-break:break-word}
+      .gxt-info{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+      .gxt-count{background:#f1f3f5;color:#555;border-radius:999px;padding:3px 8px;font-size:13px;white-space:nowrap}
+      .gxt-new{background:#ffe5ea;color:#bb2440;border:1px solid #f1a5b0;border-radius:999px;padding:2px 7px;font-size:12px;font-weight:700}
+      .gxt-btbtn{border:1px solid #adddc1;background:#edf9f2;color:#087747;border-radius:999px;padding:8px 10px;font-size:13px;font-weight:600;flex:0 0 auto}
+      .gxt-arrow{border:0;background:transparent;color:#999;font-size:26px;padding:0 2px;line-height:1;flex:0 0 auto}
+      .gxt-stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      .gxt-stat-card{background:#fff;border:1px solid #dce7df;border-radius:16px;padding:16px 14px;min-height:92px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer}
+      .gxt-stat-card .big{font-size:18px;font-weight:800}
+      .gxt-stat-card .small{font-size:13px;color:#666}
+      .gxt-badge{display:inline-block;background:#ffe5ea;color:#bb2440;border-radius:999px;padding:2px 7px;font-size:12px;font-weight:700;margin-left:4px}
+      .gxt-btn-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+      .gxt-btn{border:1px solid #d0d7de;background:#fff;color:#111;border-radius:999px;padding:9px 12px;font-size:14px;font-weight:600}
+      .gxt-btn.blue{background:#087747;border-color:#087747;color:#fff}
+      .gxt-btn.green{background:#fff;border-color:#04965b;color:#04965b}
+      .gxt-btn.red{background:#fff;border-color:#e11d48;color:#e11d48}
+      .gxt-ext-wrap{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+      .gxt-ext{border:1px solid #adddc1;background:#edf9f2;color:#087747;border-radius:999px;padding:9px 14px;font-size:14px;font-weight:600}
+      .gxt-item{background:#fff;border:1px solid #dce7df;border-radius:14px;padding:12px;margin-bottom:10px}
+      .gxt-item.fresh{background:#fff8f8;border-color:#ffc2ca}
+      .gxt-item-title{font-size:15px;font-weight:650;line-height:1.35;word-break:break-word}
+      .gxt-item-meta{font-size:12.5px;color:#666;margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+      .gxt-pill{background:#f3f4f6;border-radius:999px;padding:2px 7px;font-size:12px;color:#555}
+      .gxt-magnet{font-size:12px;color:#444;word-break:break-all;margin-top:8px;background:#f8fafc;border-radius:8px;padding:8px;border:1px dashed #d7dee8}
+      .gxt-item-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+      .gxt-item-actions button{border:1px solid #d0d7de;background:#fff;border-radius:999px;padding:7px 11px;font-size:13px}
+      .gxt-item-actions button.primary{background:#087747;border-color:#087747;color:#fff}
+      .gxt-empty{text-align:center;color:#777;padding:36px 16px;font-size:14px}
+      .gxt-nav{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #dce7df;display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));z-index:5}
+      .gxt-nav button{flex:1;min-width:0;border:1px solid #dce7df;background:#fff;border-radius:12px;padding:10px 4px;font-size:13px;font-weight:650}
+      .gxt-nav button.primary{background:#04965b;border-color:#04965b;color:#fff}
+      .gxt-nav button:disabled{opacity:.6}
+      .gxt-progress{position:absolute;left:10px;right:10px;bottom:calc(74px + env(safe-area-inset-bottom));background:#111;color:#fff;border-radius:12px;padding:10px 12px;font-size:13px;z-index:8;white-space:pre-line;display:none;pointer-events:none}
+      .gxt-backup-box{width:100%;min-height:180px;border:1px solid #d0d7de;border-radius:12px;padding:10px;font-size:12px;font-family:monospace;background:#fff;color:#111}
+      .gxt-note{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:10px}
+      .gxt-section{font-size:14px;color:#555;margin:12px 4px 8px;font-weight:700}
+      .gxt-scan-info{font-size:12px;color:#64748b;margin-top:4px;overflow-wrap:anywhere}
+      .gxt-scan-info.failed{color:#b45309}
+      .gxt-pause{position:absolute;inset:0;background:rgba(0,0,0,.48);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+      .gxt-pause-card{background:#fff;color:#111;border-radius:16px;max-width:440px;width:100%;padding:16px;box-shadow:0 8px 36px rgba(0,0,0,.28)}
+      .gxt-pause-title{font-size:18px;font-weight:750;margin-bottom:8px}
+      .gxt-pause-detail{font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
+      .gxt-link-row{background:#fff;border:1px solid #dce7df;border-radius:14px;margin-bottom:10px;padding:12px}
+      .gxt-link-url{color:#64748b;font-size:12px;word-break:break-all;margin-top:4px}
+      .gxt-card.failed{border-color:#fbbf24}
+      .gxt-file-input{display:none}
+      #gxt-root{color:#172c20;--gxt-green:#04965b;--gxt-deep:#076c40;--gxt-border:#dce7df;--gxt-muted:#63756a}
+      #gxt-root .gxt-top{background:linear-gradient(115deg,#08794b,#04965b);color:#fff;border:0;padding:calc(14px + env(safe-area-inset-top)) 16px 13px}
+      #gxt-root .gxt-top .gxt-sub{color:#e0f8e9}
+      #gxt-root .gxt-top .gxt-bar span{color:#e0f8e9!important}
+      #gxt-root .gxt-back{border:1px solid rgba(255,255,255,.55);color:#fff;background:rgba(255,255,255,.12);min-height:36px}
+      .gxt-headline{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      #gxt-root .gxt-title{font-size:22px;font-weight:800}
+      .gxt-close{background:transparent;border:0;color:#fff;font-size:27px;width:40px;height:40px;line-height:1;border-radius:12px}
+      .gxt-overview{background:#fff;border:1px solid var(--gxt-border);border-radius:18px;padding:14px 12px 10px;margin-bottom:12px;box-shadow:0 2px 5px rgba(15,65,34,.04)}
+      .gxt-overview-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}
+      .gxt-overview-cell{min-width:0;padding:2px 4px 8px;border:0;background:transparent;color:var(--gxt-muted);font-size:14px}
+      .gxt-overview-cell+ .gxt-overview-cell{border-left:1px solid var(--gxt-border)}
+      .gxt-overview-number{display:block;color:var(--gxt-deep);font-size:30px;font-weight:800;line-height:1.18;word-break:break-all;font-variant-numeric:tabular-nums}
+      .gxt-overview-number.has-new{color:#cb2943}
+      .gxt-overview-foot{border-top:1px solid var(--gxt-border);padding-top:8px;text-align:center;font-size:12px;color:var(--gxt-muted)}
+      #gxt-root .gxt-stat-card{padding:14px 11px;min-height:108px;gap:8px;box-shadow:0 2px 6px rgba(15,65,34,.055);text-align:left;width:100%;color:inherit}
+      .gxt-stat-top{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+      #gxt-root .gxt-stat-card .big{font-size:17px;font-weight:750}
+      #gxt-root .gxt-stat-card .small{font-size:13px;color:var(--gxt-muted)}
+      .gxt-stat-mark{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;background:#e1f6e9;color:var(--gxt-deep);font-size:16px;font-weight:750}
+      #gxt-root .gxt-badge{white-space:nowrap;margin:0;background:#cc2944;color:white;font-size:10px;padding:2px 6px}
+      .gxt-quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      .gxt-quick{background:white;border:1px solid var(--gxt-border);border-radius:13px;color:#214332;font-size:15px;font-weight:650;padding:12px 6px;min-height:48px}
+      .gxt-quick i{font-style:normal;color:var(--gxt-green);margin-right:5px;font-size:17px}
+      .gxt-status{background:#e2f6e9;color:var(--gxt-deep);border-radius:12px;padding:10px 12px;font-size:13px;margin:12px 0;display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+      .gxt-status.warn{background:#fff4df;color:#96550b}
+      .gxt-status button{border:0;background:transparent;color:inherit;font-weight:700;white-space:nowrap;padding:5px}
+      .gxt-search{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--gxt-border);border-radius:13px;padding:2px 10px;margin-bottom:12px}
+      #gxt-root .gxt-search input{flex:1;min-width:0;background:transparent;border:0;outline:none;color:#172c20;font-family:inherit;line-height:1.4;font-size:16px;min-height:44px;padding:8px 0}
+      .gxt-search button{background:transparent;border:0;color:var(--gxt-muted);font-size:20px;padding:8px}
+      .gxt-search-symbol{color:var(--gxt-deep);font-size:20px}
+      .gxt-result-category{display:block;color:var(--gxt-deep);font-size:12px;margin-top:3px}
+      .gxt-scan-totals{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;gap:6px;margin:8px 0}
+      .gxt-scan-totals div{background:#f2f8f4;border-radius:9px;padding:8px;font-size:12px;color:var(--gxt-muted)}
+      .gxt-scan-totals b{display:block;font-size:20px;color:var(--gxt-deep)}
+      .gxt-meter{height:6px;border-radius:8px;background:#e0ebe3;overflow:hidden;margin:9px 0}
+      .gxt-meter span{display:block;background:var(--gxt-green);height:100%;border-radius:8px}
+      .gxt-history-failure{font-size:12px;color:#9b4f14;overflow-wrap:anywhere;margin-top:5px}
+      #gxt-root .gxt-nav{padding:7px 8px calc(8px + env(safe-area-inset-bottom));gap:4px}
+      #gxt-root .gxt-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:57px;border:0;gap:2px;color:#526657;font-size:12px;background:#fff;padding:5px 2px}
+      #gxt-root .gxt-nav button.active{color:var(--gxt-deep);background:#e8f7ed}
+      #gxt-root .gxt-nav button.primary{background:var(--gxt-green);color:#fff}
+      .gxt-nav-icon{display:block;font-size:21px;line-height:1.1;font-weight:700}
+      #gxt-root .gxt-body{padding-bottom:calc(98px + env(safe-area-inset-bottom))}
+      #gxt-root [hidden]{display:none!important}
+      @media(max-width:350px){#gxt-root .gxt-stat-card .big{font-size:15px}.gxt-stat-mark{display:none}#gxt-root .gxt-quick{font-size:14px}.gxt-card{padding:10px}}
+
+
+    `;
+    document.documentElement.appendChild(style);
+    root=document.createElement('div');root.id='gxt-root';
+    root.innerHTML='<div class="gxt-top"><div id="gxt-top-inner"></div></div><div class="gxt-body" id="gxt-body"></div><div class="gxt-progress" id="gxt-progress"></div><div class="gxt-nav" id="gxt-nav"></div><div id="gxt-pause" class="gxt-pause"></div><input type="file" id="gxt-file-input" class="gxt-file-input" accept=".json,application/json,text/plain">';
+    document.documentElement.appendChild(root);
+    topEl=root.querySelector('#gxt-top-inner');bodyEl=root.querySelector('#gxt-body');navEl=root.querySelector('#gxt-nav');progressEl=root.querySelector('#gxt-progress');pauseEl=root.querySelector('#gxt-pause');
+    root.querySelector('#gxt-file-input').addEventListener('change',importBackupFile);
+    root.addEventListener('click',onRootClick);
+    root.addEventListener('input',onSearchInput);
+  }
+  function openPanel(){captureUpgradeBackup();ensureUI();root.style.display='flex';render();}
+  function closePanel(){
+    if(root)root.style.display='none';
+    if(location.hash===ENTRY_HASH)try{history.replaceState(history.state,'',location.pathname+location.search);}catch{}
+  }
+
+  function itemHtml(it,keyword,unread=false) {
+    const fresh=it.isNew&&!it.seen;
+    const magnet=typeof it.magnet==='string'&&it.magnet.startsWith('magnet:')?it.magnet:'';
+    return `<div class="gxt-item ${fresh?'fresh':''}">
+      <div class="gxt-item-title">${fresh?'● ':''}${esc(it.title)}</div>
+      <div class="gxt-item-meta">
+        ${fresh?'<span class="gxt-new">NEW</span>':''}
+        ${it.size?`<span class="gxt-pill">${esc(it.size)}</span>`:''}
+        ${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}
+        ${it.seeds?`<span class="gxt-pill">做种 ${esc(it.seeds)}</span>`:''}
+        <span class="gxt-pill">${esc(keyword||it.keyword||'')}</span>
+      </div>
+      ${magnet?`<div class="gxt-magnet">${esc(magnet.slice(0,140))}${magnet.length>140?'…':''}</div>`:''}
+      <div class="gxt-item-actions">
+        <button class="primary" data-action="open-url" data-url="${esc(it.url)}">打开详情 ↗</button>
+        ${magnet?`<button data-action="copy" data-text="${esc(magnet)}">复制磁力</button>`:`<button data-action="get-magnet" data-id="${esc(it.fullId)}">抓取磁力</button>`}
+        <button data-action="seen-item" data-id="${esc(it.fullId)}">标为已看</button>
+      </div>
+    </div>`;
+  }
+  function searchMatches(e,query){
+    const norm=x=>String(x||'').normalize('NFKC').toLowerCase().trim();
+    const q=norm(query);
+    return !q||[e.name,getSearchKeyword(e.name,e.region),categoryOf(e.catId)?.label].some(x=>norm(x).includes(q));
+  }
+  function searchField(query,placeholder){
+    return `<div class="gxt-search"><span class="gxt-search-symbol" aria-hidden="true">⌕</span><input id="gxt-watch-search" type="search" aria-label="${esc(placeholder)}" autocomplete="off" placeholder="${esc(placeholder)}" value="${esc(query)}"><button data-action="clear-search" aria-label="清除搜索">×</button></div>`;
+  }
+  function watchRow(state,e,withCategory=false){
+    const st=entryStats(state,e),fresh=st.fresh>0,k=keyOf(e);
+    return `<div class="gxt-card ${fresh?'is-new':''} ${state.scanInfo[k]?.status==='failed'?'failed':''}">
+      <div class="gxt-row-main" data-action="go-search" data-key="${esc(k)}"><div style="min-width:0"><div class="gxt-name">${esc(e.name)}</div>${withCategory?`<span class="gxt-result-category">${esc(categoryOf(e.catId)?.label)}</span>`:''}${scanInfoHtml(state,e)}</div>
+      <div class="gxt-info"><span class="gxt-count">${st.total} 部</span> ${fresh?'<span class="gxt-new">NEW</span>':''}</div></div>
+      <button class="gxt-btbtn" data-action="open-detail" data-key="${esc(k)}">BT</button><button class="gxt-arrow" data-action="open-detail" data-key="${esc(k)}" aria-label="打开关注详情">›</button></div>`;
+  }
+  function refreshSearch(state=loadState()){
+    const listEl=root.querySelector('#gxt-search-results');
+    if(!listEl)return;
+    const home=view.type==='home',q=home?watchQuery:catQuery;
+    const dashboard=root.querySelector('#gxt-home-dashboard');
+    if(dashboard)dashboard.hidden=!!q.trim();
+    listEl.hidden=home&&!q.trim();
+    if(listEl.hidden){listEl.innerHTML='';return;}
+    const list=(home?CATS.flatMap(c=>sortedWatches(state,c.id)):sortedWatches(state,view.catId)).filter(e=>searchMatches(e,q));
+    listEl.innerHTML=(q.trim()?`<div class="gxt-sub" style="margin-bottom:8px">找到 ${list.length} 项关注</div>`:'')+(list.map(e=>watchRow(state,e,home)).join('')||'<div class="gxt-empty">没有匹配的关注项</div>');
+  }
+  function onSearchInput(event){
+    if(event.target.id!=='gxt-watch-search')return;
+    if(view.type==='home')watchQuery=event.target.value;
+    else if(view.type==='cat')catQuery=event.target.value;
+    else return;
+    refreshSearch();
+  }
+  function scanOverview(state){
+    const failed=state.watchlist.filter(e=>state.scanInfo[keyOf(e)]?.status==='failed').length;
+    const pending=Object.values(state.jobs).reduce((n,j)=>n+pendingCount(j),0);
+    return {failed,pending};
+  }
+  function scanAreaHtml(state,scope){
+    const list=scopeEntries(state,scope),job=state.jobs[scope],pending=pendingCount(job),failed=failureKeys(state,scope).length,
+      done=list.filter(e=>state.baselineKeys[keyOf(e)]).length,latest=scope==='en'?state.enUpdatedAt:scope==='jp'?state.jpUpdatedAt:Math.max(0,...list.map(e=>state.scanInfo[keyOf(e)]?.lastSuccess||0));
+    const label=scopeLabel(scope),site=scope==='en'?'1337x':scope==='jp'?'JAVDB':'Sukebei';
+    return `<div class="gxt-link-row"><div class="gxt-name">${label} · ${site}${scope===scopeHere()?' <span class="gxt-pill">当前站点</span>':''}</div>
+      <div class="gxt-sub">最近成功：${esc(fmtTime(latest))}</div>
+      <div class="gxt-scan-totals"><div><b>${done}/${list.length}</b>已建底库</div><div><b>${failed}</b>失败</div><div><b>${pending}</b>待继续</div></div>
+      ${pending?`<div class="gxt-meter"><span style="width:${Math.round(job.cursor/job.keys.length*100)}%"></span></div><div class="gxt-sub">已处理 ${job.cursor}/${job.keys.length}</div>`:''}
+      <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="${pending?'scan-resume':'scan-current'}" data-scope="${scope}">${pending?'继续扫描':'扫描此区'}</button>
+      ${failed?`<button class="gxt-btn" data-action="scan-failed" data-scope="${scope}">重扫失败 ${failed}</button>`:''}
+      <button class="gxt-btn" data-action="open-scope" data-scope="${scope}">打开站点</button></div></div>`;
+  }
+  function scanHistoryHtml(state){
+    return state.scanHistory.map(x=>`<div class="gxt-link-row"><div class="gxt-name">${esc(scopeLabel(x.scope))} · ${esc(x.status||'扫描记录')}</div><div class="gxt-sub">${esc(fmtTime(x.endedAt))}</div><div class="gxt-sub">成功 ${Number(x.ok)||0} · 已跳过失败 ${Number(x.failed)||0} · 其他跳过 ${Number(x.skipped)||0} · 待继续 ${Number(x.pending)||0}</div>
+      ${x.pendingFailure?`<div class="gxt-history-failure">待处理失败项：${esc(x.pendingFailure)}</div>`:''}
+      ${Array.isArray(x.failedNames)&&x.failedNames.length?`<div class="gxt-history-failure">失败项：${esc(x.failedNames.join('、'))}</div>`:''}
+      ${x.error?`<div class="gxt-history-failure">${esc(x.error)}</div>`:''}</div>`).join('')||'<div class="gxt-empty">新版首次扫描后会记录结果</div>';
+  }
+  function externalContext(state){
+    if(view.catId){const c=categoryOf(view.catId);return c?{catId:c.id,region:c.region,name:''}:null;}
+    return entryByKey(state,view.key);
+  }
+  function render(){
+    ensureUI();
+    const state=loadState(),g=globalStats(state);
+    const siteLabel=isEnSite()?'1337x 欧美':isJpSite()?'JAVDB 日本':isSukebeiSite()?'Sukebei FC2':'未匹配站点';
+    const heading=`<div class="gxt-title">1337x & JAV 新种更新库</div>
+      <div class="gxt-sub">共 ${g.total} 部（欧美 ${g.en} · 日本 ${g.jp}） · 更新于 ${esc(fmtTime(state.updatedAt))}</div>`;
+    if(view.type==='home'){
+      topEl.innerHTML=`<div class="gxt-headline"><div><div class="gxt-title">关注更新库</div><div class="gxt-sub">本地数据 · ${esc(siteLabel)}</div></div><button class="gxt-close" data-action="close" aria-label="关闭">×</button></div>`;
+      const cards=CATS.map(c=>{
+        const list=state.watchlist.filter(e=>e.catId===c.id);let fresh=0,total=0;
+        for(const e of list){const st=entryStats(state,e);fresh+=st.fresh;total+=st.total;}
+        return `<button class="gxt-stat-card" data-action="open-cat" data-cat="${c.id}"><span class="gxt-stat-top"><span class="gxt-stat-mark" aria-hidden="true">${c.unit==='位'?'人':'▤'}</span><span class="big">${esc(c.label)}</span>${fresh?`<span class="gxt-badge">NEW ${fresh}</span>`:''}</span><span class="small">${list.length} ${c.unit} · 入库 ${total} 部</span></button>`;
+      }).join('');
+      const scan=scanOverview(state);
+      bodyEl.innerHTML=`${searchField(watchQuery,'搜索关注名称或系列')}<div id="gxt-search-results" hidden></div><div id="gxt-home-dashboard">
+        <div class="gxt-overview"><div class="gxt-overview-grid"><div class="gxt-overview-cell">已入库<span class="gxt-overview-number">${g.total.toLocaleString('zh-CN')}</span></div><button class="gxt-overview-cell" data-action="go-unread">未读更新<span class="gxt-overview-number ${g.unread?'has-new':''}">${g.unread}</span></button></div><div class="gxt-overview-foot">最近成功扫描：${esc(fmtTime(state.updatedAt))}<br>欧美 ${g.en} · 日本 ${g.jp}</div></div>
+        <div class="gxt-stats-grid">${cards}</div>
+        ${!state.watchlist.length?'<div class="gxt-note">还没有关注项。可在备份中导入旧数据，或手动添加关注。</div>':''}
+        <div class="gxt-status ${scan.failed||scan.pending?'warn':''}"><span>${scanning?'正在扫描…':scan.failed||scan.pending?`失败 ${scan.failed} 项 · 待继续 ${scan.pending} 项`:'首次扫描建立底库，之后新增标 NEW'}</span><button data-action="go-scans">扫描状态 ›</button></div>
+        <div class="gxt-section">快捷操作</div><div class="gxt-quick-grid">
+          <button class="gxt-quick" data-action="add-watch"><i>＋</i>添加关注</button>
+          <button class="gxt-quick" data-action="mark-all-seen"><i>✓</i>全部已读</button>
+          <button class="gxt-quick" data-action="go-scans"><i>≡</i>扫描记录</button>
+          <button class="gxt-quick" data-action="go-ext-settings"><i>⚙</i>站外设置</button>
+        </div>
+        <div class="gxt-btn-row"><button class="gxt-btn green" data-action="copy-entry">复制固定入口</button><button class="gxt-btn" data-action="go-1337">去 1337x</button><button class="gxt-btn" data-action="go-javdb">去 JAVDB</button></div></div>`;
+    }else if(view.type==='cat'){
+      const c=categoryOf(view.catId);
+      if(!c){view={type:'home'};return render();}
+      const list=sortedWatches(state,view.catId);
+      topEl.innerHTML=`<div class="gxt-bar" style="margin-top:0"><button class="gxt-back" data-action="back-home">← 首页</button><div class="gxt-bar-title">${esc(c.label)} · ${list.length} ${c.unit}</div><button class="gxt-back" data-action="ext-cat" data-cat="${esc(c.id)}">站外</button></div>`;
+      bodyEl.innerHTML=`${searchField(catQuery,'在本分类中搜索')}<div class="gxt-sub" style="margin-bottom:8px">常用关注自动靠前</div><div id="gxt-search-results"></div>`;
+    }else if(view.type==='detail'){
+      const e=entryByKey(state,view.key);
+      if(!e){view={type:'home'};return render();}
+      const st=entryStats(state,e);
+      let items=(state.keywordItems[view.key]||[]).map(id=>state.items[id]).filter(Boolean);
+      if(onlyNew)items=items.filter(it=>it.isNew&&!it.seen);
+      items.sort((a,b)=>Number(b.isNew&&!b.seen)-Number(a.isNew&&!a.seen)||(b.addedAt||0)-(a.addedAt||0));
+      const extHtml=showExt?`<div class="gxt-sub">按当前分类匹配；“索引”为网页检索，“待测”为未实测直达链接。</div><div class="gxt-ext-wrap">${extLinks(e,state).map(([name,url])=>`<button class="gxt-ext" data-action="open-url" data-url="${esc(url)}">${esc(name)} ↗</button>`).join('')}</div>`:'';
+      topEl.innerHTML=`<div class="gxt-bar" style="margin-top:0"><button class="gxt-back" data-action="back-cat" data-cat="${e.catId}">← 返回</button><div class="gxt-bar-title">${esc(e.name)}</div><span style="font-size:13px;color:#666">${st.total} 部</span></div>`;
+      bodyEl.innerHTML=`<div class="gxt-btn-row">
+        <button class="gxt-btn blue" data-action="toggle-ext">${showExt?'收起站外搜索 ▴':'展开站外搜索 ▾'}</button>
+        <button class="gxt-btn green" data-action="mark-seen" data-key="${esc(view.key)}">✓ 标为已看</button>
+        <button class="gxt-btn" data-action="toggle-new">${onlyNew?'显示全部':'只看 NEW'}</button>
+        <button class="gxt-btn green" data-action="scan-one" data-key="${esc(view.key)}">单独扫描</button>
+        <button class="gxt-btn" data-action="edit-watch" data-key="${esc(view.key)}">编辑关注</button>
+        <button class="gxt-btn" data-action="ext-edit" data-key="${esc(view.key)}">编辑站外搜索</button>
+        <button class="gxt-btn red" data-action="remove-watch" data-key="${esc(view.key)}">删除关注</button>
+        </div>
+        ${extHtml}
+        ${scanInfoHtml(state,e)}
+        <div class="gxt-sub" style="margin-bottom:8px">主搜索：<a href="${esc(mainSearchUrl(e))}" target="_blank" rel="noopener" style="color:#087747">打开 ${e.region==='jp'?(isFc2(e)?'Sukebei':'JAVDB'):'1337x'} 最新排序页 ↗</a></div>
+        ${items.map(it=>itemHtml(it,e.name)).join('')||`<div class="gxt-empty">${onlyNew?'当前没有未读新种':'还没有入库条目。先去当前站点点底部“扫描当前站”建立底库。'}</div>`}`;
+    }else if(view.type==='unread'){
+      const items=listedIds(state).map(id=>state.items[id]).filter(it=>it.isNew&&!it.seen).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
+      topEl.innerHTML=`<div class="gxt-title">未读新种</div><div class="gxt-sub">共 ${items.length} 条未读</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">未读 ${items.length}</div></div>`;
+      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${items.map(it=>itemHtml(it,it.keyword,true)).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
+    }else if(view.type==='scans'){
+      topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">扫描记录</div><div class="gxt-sub">失败重扫 · 断点续扫</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
+      bodyEl.innerHTML=`<div class="gxt-status"><span>${scanning?'本次扫描正在运行':foreignLease()?'其他标签页正在扫描':'请选择需要扫描的区域'}</span></div>
+        ${['en','jp','fc2'].map(scope=>scanAreaHtml(state,scope)).join('')}
+        ${state.lastError?`<div class="gxt-note">最近错误：${esc(state.lastError)}</div>`:''}
+        <div class="gxt-section">最近扫描结果（最多 30 次）</div>${scanHistoryHtml(state)}`;
+    }else if(view.type==='ext-settings'){
+      topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">站外搜索设置</div><div class="gxt-sub">按分类管理常用网站</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
+      bodyEl.innerHTML=`<div class="gxt-sub" style="margin-bottom:10px">这里修改分类通用链接；每个关注仍可在详情页单独设置。</div>${CATS.map(c=>`<button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="ext-cat" data-cat="${esc(c.id)}"><span class="gxt-row-main"><span class="gxt-name">${esc(c.label)}</span><span class="gxt-count">${externalList(state,{catId:c.id,region:c.region,name:''},'global').length} 个网站</span></span><span class="gxt-arrow">›</span></button>`).join('')}`;
+    }else if(view.type==='ext-edit'){
+      const e=externalContext(state);
+      if(!e){view={type:'home'};return render();}
+      const list=externalList(state,e,extScope);
+      const isInherited=extScope==='entry'&&!has(state.external.entries,view.key);
+      topEl.innerHTML=`<div class="gxt-title">编辑站外搜索</div><div class="gxt-bar"><button class="gxt-back" data-action="${view.catId?'go-ext-settings':'open-detail'}" data-key="${esc(view.key||'')}">← 返回</button><div class="gxt-bar-title">${esc(e.name||categoryOf(e.catId)?.label)}</div></div>`;
+      bodyEl.innerHTML=`<div class="gxt-btn-row">
+        ${view.catId?'':`<button class="gxt-btn ${extScope==='entry'?'blue':''}" data-action="ext-scope" data-scope="entry">仅当前关注</button>`}
+        <button class="gxt-btn ${extScope==='global'?'blue':''}" data-action="ext-scope" data-scope="global">本分类通用</button>
+        </div><div class="gxt-note">${isInherited?'当前继承本分类链接；编辑后将为此关注单独保存。':'链接修改后保存在本地。'}通用链接用 <b>{keyword}</b> 表示搜索词，也可以输入完整固定网址。<br>“索引”代表按该网站域名进行网页检索，并非直接站内搜索；“待测”代表尚未实测的直达格式。</div>
+        <div class="gxt-btn-row"><button class="gxt-btn green" data-action="ext-add">+ 添加网站</button><button class="gxt-btn" data-action="ext-reset">${extScope==='entry'?'恢复分类默认':'恢复原始默认'}</button></div>
+        ${list.map((x,i)=>`<div class="gxt-link-row"><div class="gxt-name">${esc(x.name)} <span class="gxt-pill">${esc(x.kind||'自定义')}</span></div><div class="gxt-link-url">${esc(x.template)}</div><div class="gxt-btn-row">
+          <button class="gxt-btn" data-action="ext-change" data-index="${i}">修改</button>
+          <button class="gxt-btn" data-action="ext-up" data-index="${i}" ${i===0?'disabled':''}>↑</button>
+          <button class="gxt-btn" data-action="ext-down" data-index="${i}" ${i===list.length-1?'disabled':''}>↓</button>
+          <button class="gxt-btn red" data-action="ext-delete" data-index="${i}">删除</button>
+        </div></div>`).join('')||'<div class="gxt-empty">暂无站外搜索网站</div>'}`;
+    }else if(view.type==='backup'){
+      topEl.innerHTML='<div class="gxt-title">备份 / 设置</div><div class="gxt-sub">关注库与记录保存在油猴本地。</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">备份与恢复</div></div>';
+      const old=GM_getValue(BEFORE_RESTORE_KEY,null);
+      const upgrade=GM_getValue(UPGRADE_BACKUP_KEY,null);
+      const autos=readAutoBackups(),backupError=GM_getValue(AUTO_BACKUP_ERROR,'');
+      bodyEl.innerHTML=`<div class="gxt-note">导出会生成带日期的 JSON 备份文件，请保存到手机；导入时选择之前导出的文件，恢复前自动保留一份现有数据副本。</div>
+        <div class="gxt-card"><div class="gxt-row-main"><div class="gxt-name">当前关注 ${state.watchlist.length} 项</div><div class="gxt-count">${g.total} 条入库</div></div></div>
+        <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="backup-download">导出备份</button><button class="gxt-btn green" data-action="backup-import">导入备份</button></div>
+        ${old?`<div class="gxt-section">恢复前自动保留的副本</div><div class="gxt-sub">${esc(fmtTime(old.createdAt))}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-before-restore">恢复上一份数据</button><button class="gxt-btn" data-action="backup-before">导出恢复前备份</button></div>`:''}
+        ${upgrade?.state?`<div class="gxt-section">1.6.0 升级前快照</div><div class="gxt-link-row"><div class="gxt-sub">${esc(fmtTime(upgrade.createdAt))} · 升级前的数据</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-upgrade-restore">恢复升级前数据</button><button class="gxt-btn" data-action="backup-upgrade-export">导出快照</button></div></div>`:''}
+        <div class="gxt-section">自动备份（最近 3 次扫描）</div>
+        <div class="gxt-sub">扫描成功后自动保存到油猴内；中途停止也保留已完成部分。清除浏览器或卸载油猴可能同时清除此处副本，建议偶尔导出文件。</div>
+        ${backupError?`<div class="gxt-note">最近自动备份失败：${esc(backupError)}。现有关注库仍可手动导出。</div>`:''}
+        ${autos.map(x=>`<div class="gxt-link-row"><div class="gxt-name">${esc(fmtTime(x.createdAt))}</div><div class="gxt-sub">${esc(x.label||'自动备份')} · ${x.watchCount||0} 项关注 · ${x.total||0} 条入库</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-auto-restore" data-slot="${x.slot}" data-id="${esc(x.id)}">恢复此版本</button><button class="gxt-btn" data-action="backup-auto-export" data-slot="${x.slot}" data-id="${esc(x.id)}">导出文件</button></div></div>`).join('')||'<div class="gxt-empty">首次成功扫描后会自动生成备份</div>'}
+        <div class="gxt-sub">备份包含关注列表、点击次数、底库、已读 / NEW 状态、站外链接、失败项及断点进度。</div>`;
+    }
+    if(view.type==='home'||view.type==='cat')refreshSearch(state);
+    renderNav(state,g);
+  }
+  function renderNav(state,g){
+    const scope=scopeHere(),label=pendingCount(state.jobs[scope])?'继续扫描':isEnSite()?'扫描欧美':isJpSite()?'扫描日本':isSukebeiSite()?'扫描FC2':'扫描';
+    navEl.innerHTML=`<button class="${view.type==='home'?'active':''}" data-action="back-home"><span class="gxt-nav-icon">⌂</span>首页</button><button class="${view.type==='unread'?'active':''}" data-action="go-unread"><span class="gxt-nav-icon">◉</span>未读 ${g.unread}</button><button class="primary" data-action="scan-current" ${scanning?'disabled':''}><span class="gxt-nav-icon">▣</span>${scanning?'扫描中…':label}</button>${scanning?'<button data-action="stop-scan"><span class="gxt-nav-icon">■</span>停止</button>':''}<button class="${view.type==='backup'?'active':''}" data-action="go-backup"><span class="gxt-nav-icon">▤</span>备份</button>`;
+  }
+  function setProgress(text){
+    if(!progressEl)return;
+    progressEl.style.display=text?'block':'none';
+    progressEl.textContent=text||'';
+  }
+
+  class RequestError extends Error {
+    constructor(message,url,code){super(message);this.name='RequestError';this.url=url;this.code=code;}
+  }
+  function cancelled(){return new RequestError('已停止请求','','STOP');}
+  // Fetch response body within the timeout; each scan request has an abort handle.
+  async function fetchWithTimeout(url,timeout=15000,scanRequest=false){
+    const u=new URL(url,location.href);
+    if(!['https:','http:'].includes(u.protocol))throw new Error('无效请求地址');
+    if(scanRequest&&stopScan)throw cancelled();
+    if(u.origin!==location.origin){
+      if(typeof GM_xmlhttpRequest!=='function')throw new RequestError('浏览器不支持跨域请求，请打开目标网站后再试',u.href,'CROSS_ORIGIN');
+      return await new Promise((resolve,reject)=>{
+        let done=false,req,timer,abort;
+        const finish=(err,result)=>{
+          if(done)return;done=true;clearTimeout(timer);
+          if(scanRequest&&activeAbort===abort)activeAbort=null;
+          err?reject(err):resolve(result);
+        };
+        abort=()=>{finish(cancelled());try{req?.abort();}catch{}};
+        if(scanRequest)activeAbort=abort;
+        timer=setTimeout(()=>{finish(new RequestError('请求超时',u.href,'TIMEOUT'));try{req?.abort();}catch{}},timeout);
+        try{
+          req=GM_xmlhttpRequest({method:'GET',url:u.href,timeout,
+            headers:{Accept:'text/html,application/xhtml+xml'},
+            onload:r=>finish(null,{status:r.status,ok:r.status>=200&&r.status<300,text:r.responseText||'',url:r.finalUrl||u.href,headers:r.responseHeaders||''}),
+            onerror:()=>finish(new RequestError('跨站请求失败，请检查网络或在目标站点手动打开',u.href,'NETWORK')),
+            ontimeout:()=>finish(new RequestError('请求超时',u.href,'TIMEOUT')),
+            onabort:()=>finish(cancelled())
+          });
+        }catch(e){finish(e);}
+      });
+    }
+    const controller=new AbortController();
+    const abort=()=>controller.abort();
+    if(scanRequest)activeAbort=abort;
+    let timedOut=false;
+    const timer=setTimeout(()=>{timedOut=true;controller.abort();},timeout);
+    try{
+      const res=await fetch(u.href,{credentials:'include',headers:{Accept:'text/html,application/xhtml+xml'},signal:controller.signal});
+      const content=await res.text();
+      return {status:res.status,ok:res.ok,text:content,url:res.url||u.href,headers:res.headers.get('cf-mitigated')||''};
+    }catch(e){
+      if(timedOut)throw new RequestError('请求超时',u.href,'TIMEOUT');
+      if(controller.signal.aborted&&scanRequest&&stopScan)throw cancelled();
+      throw e;
+    }finally{clearTimeout(timer);if(scanRequest&&activeAbort===abort)activeAbort=null;}
+  }
+  function manualVerification(err){
+    if(err.code!=='VERIFY')return;
+    if(confirm('被站点验证拦截。\n请在目标站点手动完成验证，再返回扫描。\n现在打开验证页？'))openUrl(err.url);
+  }
+  async function fetchHtml(url,scanRequest=false){
+    const res=await fetchWithTimeout(url,15000,scanRequest);
+    const doc=new DOMParser().parseFromString(res.text,'text/html');
+    const title=doc.title||'';
+    const blocked=/cf-mitigated:\s*challenge/i.test(res.headers)||res.headers==='challenge'||/Just a moment|Checking your browser|Attention Required|Age Verification|年龄验证|年齢確認/i.test(title)
+      ||!!doc.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage,form[action*="/cdn-cgi/challenge"]');
+    if(blocked||res.status===401||res.status===403||res.status===429)throw new RequestError('站点需要手动验证、登录或暂时限流',url,'VERIFY');
+    if(!res.ok)throw new RequestError('HTTP '+res.status,res.url||url,'HTTP');
+    if(!res.text.trim())throw new RequestError('返回空网页',url,'PARSE');
+    return {doc,url:res.url||url};
+  }
+  function parseList(doc,selector,rowParser,site){
+    const rows=[...doc.querySelectorAll(selector)];
+    const out=[];
+    for(const row of rows.slice(0,30)){
+      const item=rowParser(row);
+      if(item&&item.title&&item.id)out.push(item);
+    }
+    // Recognize a genuine empty result, not a login page or an unexpected layout.
+    if(!out.length){
+      const t=(doc.body?.textContent||'').replace(/\s+/g,' ').trim();
+      if(!rows.length&&/no (?:search )?results(?: found)?|no torrents found|nothing found|没有(?:搜索)?结果|沒有(?:搜尋)?結果|沒有找到|未找到|搜索结果为空|搜尋結果為空|該当する.*ありません/i.test(t))return [];
+      throw new RequestError(site+' 结果结构无法识别，旧库已保留','','PARSE');
+    }
+    return out;
+  }
+  function parse1337(doc,base){
+    return parseList(doc,'table.table-list tbody tr',row=>{
+      const a=row.querySelector('td.name a[href*="/torrent/"]')||row.querySelector('a[href*="/torrent/"]');
+      if(!a)return null;
+      const abs=new URL(a.getAttribute('href'),base).href;
+      return {source:'1337x',id:(abs.match(/\/torrent\/(\d+)/)||[])[1]||abs,title:(a.textContent||'').trim(),url:abs,
+        seeds:(row.querySelector('td.seeds')?.textContent||'').trim(),size:(row.querySelector('td.size')?.textContent||'').trim(),date:(row.querySelector('td.coll-date')?.textContent||'').trim()};
+    },'1337x');
+  }
+  function parseJavdb(doc,base){
+    return parseList(doc,'.movie-list .item',node=>{
+      const box=node.querySelector('a.box')||node.querySelector('a[href*="/v/"]');
+      if(!box)return null;
+      const abs=new URL(box.getAttribute('href'),base).href;
+      return {source:'javdb',id:(abs.match(/\/v\/([^/?#]+)/)||[])[1]||abs,title:(node.querySelector('.video-title')?.textContent||box.getAttribute('title')||box.textContent||'').trim(),url:abs,date:(node.querySelector('.meta')?.textContent||'').trim(),size:'',seeds:''};
+    },'JAVDB');
+  }
+  function parseSukebei(doc,base){
+    return parseList(doc,'table.torrent-list tbody tr',row=>{
+      const a=row.querySelector('td:nth-child(2) a[href*="/view/"]')||row.querySelector('a[href*="/view/"]');
+      if(!a)return null;
+      const abs=new URL(a.getAttribute('href'),base).href;
+      return {source:'sukebei',id:(abs.match(/\/view\/(\d+)/)||[])[1]||abs,title:(a.getAttribute('title')||a.textContent||'').trim(),url:abs,
+        size:(row.querySelector('td:nth-child(4)')?.textContent||'').trim(),date:(row.querySelector('td:nth-child(5)')?.textContent||'').trim(),seeds:(row.querySelector('td:nth-child(6)')?.textContent||'').trim()};
+    },'Sukebei');
+  }
+  async function fetch1337(entry){const {doc,url}=await fetchHtml(mainSearchUrl(entry),true);return parse1337(doc,url);}
+  async function fetchJavdb(entry){const {doc,url}=await fetchHtml(mainSearchUrl(entry),true);return parseJavdb(doc,url);}
+  async function fetchSukebeiFC2(){const {doc,url}=await fetchHtml(FC2_URL,true);return parseSukebei(doc,url);}
+
+  function mergeResults(state,entry,results,isFirstBaseline){
+    const k=keyOf(entry);
+    const ids=new Set(state.keywordItems[k]||[]);
+    const now=Date.now();
+    for(let i=0;i<results.length;i++){
+      const r=results[i],fullId=`${r.source}:${r.id}`;
+      if(!has(state.items,fullId)){
+        state.items[fullId]={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew:!isFirstBaseline,seen:false,addedAt:now-i,magnet:''};
+      }else{
+        // Do not reset the existing NEW, seen, addedAt or magnet fields.
+        state.items[fullId]={...state.items[fullId],...r,fullId};
+      }
+      ids.add(fullId);
+    }
+    state.keywordItems[k]=[...ids];state.counts[k]=ids.size;
+  }
+  function pauseScan(ms){
+    return new Promise(resolve=>{
+      const timer=setTimeout(()=>{waitCancel=null;resolve();},ms);
+      waitCancel=()=>{clearTimeout(timer);waitCancel=null;resolve();};
+    });
+  }
+  function finishFailureDecision(choice){
+    if(!failureDecision)return;
+    const resolve=failureDecision;failureDecision=null;
+    if(pauseEl){pauseEl.style.display='none';pauseEl.innerHTML='';}
+    resolve(choice);
+  }
+  function askScanFailure(e,err){
+    ensureUI();
+    // The open-page button is a real click, not a background popup.
+    const url=err.url||mainSearchUrl(e);
+    root.style.display='flex';
+    pauseEl.style.display='flex';
+    pauseEl.innerHTML=`<div class="gxt-pause-card">
+      <div class="gxt-pause-title">扫描已暂停</div>
+      <div class="gxt-pause-detail">${esc(e.name)}\n${esc(err.message||String(err))}\n请打开网页确认是否需要验证，完成后返回这里重试本项。</div>
+      <div class="gxt-btn-row">
+        <button class="gxt-btn blue" data-action="failure-open" data-url="${esc(url)}">打开验证页</button>
+        <button class="gxt-btn green" data-action="failure-retry">重试本项</button>
+        <button class="gxt-btn" data-action="failure-skip">跳过本项</button>
+        <button class="gxt-btn red" data-action="failure-stop">停止并保留进度</button>
+      </div></div>`;
+    setProgress('等待处理失败项：'+e.name);
+    return new Promise(resolve=>{failureDecision=resolve;});
+  }
+  function requestStop(){
+    if(!scanning)return;
+    stopScan=true;
+    if(activeAbort)activeAbort();
+    if(waitCancel)waitCancel();
+    if(failureDecision)finishFailureDecision('stop');
+    toast('正在停止扫描，断点将保留…');
+  }
+  function newJob(scope,keys,mode){
+    return {scope,keys:[...new Set(keys)],cursor:0,mode,createdAt:Date.now(),ok:0,failed:0,skipped:0,failedNames:[]};
+  }
+  function ensureJob(scope,mode,key){
+    const state=loadState();
+    const previous=state.jobs[scope];
+    if(mode==='resume')return pendingCount(previous)?previous:null;
+    const keys=mode==='single'?[key]:mode==='failed'?failureKeys(state,scope):scopeEntries(state,scope).map(keyOf);
+    if(!keys.length){toast(mode==='failed'?'当前区域没有失败项':'当前没有可扫描的关注项');return null;}
+    if(pendingCount(previous)&&!confirm('该区域还有未完成扫描。开始新的扫描会替换旧扫描计划（已保存的结果不会丢失），确定？'))return null;
+    state.jobs[scope]=newJob(scope,keys,mode);
+    saveState(state);
+    return state.jobs[scope];
+  }
+  async function scanRequested(mode='all',key=null,requestedScope=null){
+    if(scanning){toast('正在扫描，请先停止');return;}
+    requireWritable();
+    const here=scopeHere(),state=loadState();
+    let scope=requestedScope||here;
+    if(mode==='single'){
+      const e=entryByKey(state,key);
+      if(!e)return toast('关注项不存在');
+      scope=scopeFor(e);
+    }
+    if(!['en','jp','fc2'].includes(scope)){alert('请先到目标站点再扫描');return;}
+    if(mode==='all'&&pendingCount(state.jobs[scope]))mode='resume';
+    // If a different source page is needed, persist the queue before navigating.
+    if(scope!==here){
+      const job=ensureJob(scope,mode,key);
+      if(!job)return;
+      alert('已准备扫描任务。打开目标站点后，点击“继续扫描”即可。');
+      openUrl(scopeUrl(scope)+ENTRY_HASH);
+      return;
+    }
+    if(!acquireLease()){toast('另一个标签页正在扫描，请先停止它');return;}
+    try{
+      const job=ensureJob(scope,mode,key);
+      if(!job){releaseLease();return;}
+    }catch(e){releaseLease();throw e;}
+    await runScan(scope);
+  }
+  async function scanCurrentSite(){return scanRequested('all');}
+  async function runScan(scope){
+    scanning=true;stopScan=false;activeScope=scope;
+    let runtimeError='',successfulThisRun=0;
+    const backupId=TAB_ID+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+    const backupLabel=scopeLabel(scope)+'扫描自动备份';
+    let lastJob=loadState().jobs[scope];
+    try{
+      render();
+      while(!stopScan){
+        if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
+        const before=loadState(),job=before.jobs[scope];
+        if(!pendingCount(job)){lastJob=job||lastJob;break;}
+        lastJob=job;
+        const k=job.keys[job.cursor],e=entryByKey(before,k);
+        if(!e||!scopeEntries(before,scope).some(x=>keyOf(x)===k)){
+          job.cursor++;job.skipped=(job.skipped||0)+1;saveState(before);lastJob=job;continue;
+        }
+        setProgress(`正在扫描 ${scopeLabel(scope)} ${job.cursor+1}/${job.keys.length}\n${e.name}\n${before.baselineKeys[k]?'检查新增':'首次：静默建底库（不标 NEW）'}`);
+        let results;
+        try{
+          results=e.region==='en'?await fetch1337(e):isFc2(e)?await fetchSukebeiFC2():await fetchJavdb(e);
+        }catch(err){
+          if(stopScan||err.code==='STOP')break;
+          if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
+          const current=loadState();
+          current.scanInfo[k]={...current.scanInfo[k],status:'failed',lastAttempt:Date.now(),error:err.message||String(err)};
+          current.lastError=e.name+': '+(err.message||String(err));
+          saveState(current);
+          console.warn('[gxt]',e.name,err);
+          const decision=await askScanFailure(e,err);
+          if(decision==='stop'||stopScan)break;
+          if(decision==='retry')continue;
+          if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
+          const after=loadState(),j=after.jobs[scope];
+          if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
+          j.cursor++;j.failed=(j.failed||0)+1;j.failedNames=[...(Array.isArray(j.failedNames)?j.failedNames:[]),e.name];
+          saveState(after);lastJob=j;
+          if(pendingCount(j))await pauseScan(1700);
+          continue;
+        }
+        if(stopScan)break;
+        if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
+        const current=loadState(),j=current.jobs[scope],entry=entryByKey(current,k);
+        if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
+        if(entry){
+          mergeResults(current,entry,results,!current.baselineKeys[k]);
+          const now=Date.now();
+          current.baselineKeys[k]=true;current.updatedAt=now;
+          current.scanInfo[k]={status:'ok',lastAttempt:now,lastSuccess:now,error:''};
+          if(entry.region==='en')current.enUpdatedAt=now;else current.jpUpdatedAt=now;
+          current.lastError='';
+          j.ok=(j.ok||0)+1;
+        }else j.skipped=(j.skipped||0)+1;
+        // Commit the result and advanced cursor in the same local write.
+        j.cursor++;saveState(current);lastJob=j;
+        if(entry){
+          successfulThisRun++;
+          // Early checkpoint plus periodic checkpoints protects long batches without
+          // filling all three retained slots with one scan operation.
+          if(successfulThisRun===1||successfulThisRun%10===0)safeAutoBackup(current,backupId,backupLabel);
+        }
+        if(pendingCount(j)&&!stopScan)await pauseScan(1700+Math.random()*1100);
+      }
+    }catch(err){
+      runtimeError=err.message||String(err);
+      console.error('[gxt] scan',err);
+    }finally{
+      const stopped=stopScan;
+      scanning=false;stopScan=false;activeScope=null;activeAbort=null;waitCancel=null;
+      finishFailureDecision('stop');setProgress('');
+      try{
+        if(ownsLease()){
+          const state=loadState();lastJob=state.jobs[scope]||lastJob;
+          const remaining=pendingCount(lastJob);
+          if(lastJob&&!remaining)delete state.jobs[scope];
+          state.scanHistory.unshift({scope,endedAt:Date.now(),status:runtimeError?'异常暂停':stopped?'已停止':remaining?'暂停':'扫描完成',ok:lastJob?.ok||0,failed:lastJob?.failed||0,skipped:lastJob?.skipped||0,pending:remaining,failedNames:Array.isArray(lastJob?.failedNames)?lastJob.failedNames:[],pendingFailure:remaining&&state.scanInfo[lastJob.keys[lastJob.cursor]]?.status==='failed'?(entryByKey(state,lastJob.keys[lastJob.cursor])?.name||''): '',error:runtimeError||state.lastError||''});
+          state.scanHistory=state.scanHistory.slice(0,30);
+          saveState(state);
+          if(successfulThisRun>0)safeAutoBackup(state,backupId,backupLabel);
+        }
+      }catch(err){runtimeError=runtimeError||err.message;}
+      finally{releaseLease();}
+      const pending=pendingCount(lastJob);
+      const summary=`扫描${runtimeError?'异常暂停':stopped?'已停止':pending?'已暂停':'完成'}：成功 ${lastJob?.ok||0}，失败 ${lastJob?.failed||0}${lastJob?.skipped?'，跳过 '+lastJob.skipped:''}${pending?'，未完成 '+pending+'，下次可继续扫描':''}${Array.isArray(lastJob?.failedNames)&&lastJob.failedNames.length?'\n失败项：'+lastJob.failedNames.join('、'):''}${runtimeError?'\n'+runtimeError:''}`;
+      try{render();}catch(err){console.warn('[gxt] render',err);}
+      toast(summary);alert(summary);
+    }
+  }
+
+  async function fetchMagnetById(fullId){
+    let state=loadState(),it=state.items[fullId];
+    if(!it)return;
+    if(it.magnet)return copyText(it.magnet,'已复制磁力链接');
+    if(gettingMagnet.has(fullId))return toast('正在处理，请稍等');
+    if(it.source==='1337x'&&!isEnSite())return toast('请切到 1337x 标签页再抓磁力');
+    if(it.source==='javdb'&&!isJpSite())return toast('请切到 JAVDB 标签页再抓磁力');
+    if(it.source==='sukebei'&&!isSukebeiSite()&&!isJpSite())return toast('请切到 JAVDB 或 Sukebei 标签页再抓磁力');
+    gettingMagnet.add(fullId);
+    try{
+      toast('正在抓取磁力…');
+      const u=new URL(it.url);
+      // Only the same service's mirror may replace the detail page origin.
+      if(it.source==='1337x'&&isEnSite()&&/^\/torrent\//.test(u.pathname)){
+        const valid=/^(?:[^.]+\.)?x?1337x\.(?:to|st|ws|eu|se|cc|pro)$/i.test(u.hostname);
+        if(!valid)throw new Error('详情页地址与来源不符');
+        u.host=location.host;u.protocol=location.protocol;
+      }else if(it.source==='javdb'){
+        if(!/(^|\.)javdb\.com$/i.test(u.hostname)||!/^\/v\//.test(u.pathname))throw new Error('详情页地址与来源不符');
+        if(isJpSite()){u.host=location.host;u.protocol=location.protocol;}
+      }else if(it.source==='sukebei'){
+        if(u.hostname!=='sukebei.nyaa.si'||!/^\/view\//.test(u.pathname))throw new Error('详情页地址与来源不符');
+      }else throw new Error('未知条目来源');
+      const {doc}=await fetchHtml(u.href);
+      const a=doc.querySelector('a[href^="magnet:"]');
+      const magnet=a?.getAttribute('href');
+      if(!magnet||!magnet.startsWith('magnet:'))throw new Error('详情页没找到磁力链接（可能需要登录/展开）');
+      state=loadState();
+      if(!state.items[fullId])throw new Error('该条目已不存在');
+      state.items[fullId].magnet=magnet;saveState(state);
+      if(view.type!=='backup')render();
+      await copyText(magnet,'已复制磁力链接');
+    }catch(e){if(e.code==='VERIFY')manualVerification(e);else alert('抓取失败：'+e.message);}
+    finally{gettingMagnet.delete(fullId);}
+  }
+  function markSeenByKey(key){
+    const state=loadState();
+    for(const id of state.keywordItems[key]||[]){const it=state.items[id];if(it){it.seen=true;it.isNew=false;}}
+    saveState(state);render();
+  }
+  function markAllSeen(){
+    const state=loadState();
+    if(globalStats(state).unread&&!confirm('将所有未读标为已看？'))return;
+    for(const id of Object.keys(state.items)){state.items[id].seen=true;state.items[id].isNew=false;}
+    saveState(state);render();toast('已全部标为已看');
+  }
+  function addWatch(){
+    const name=prompt('输入要关注的女优名或系列名：');
+    if(!name||!name.trim())return;
+    const catNum=prompt('选择分类：\n1 日本女优\n2 日本系列\n3 欧美女优\n4 欧美系列','3');
+    const c=CATS[Number(catNum)-1];
+    if(!c)return;
+    const state=loadState(),clean=name.trim();
+    if(state.watchlist.some(e=>e.name===clean&&e.catId===c.id)){alert('已存在');return;}
+    state.watchlist.push({catId:c.id,region:c.region,name:clean});
+    saveState(state);toast('已添加关注');render();
+  }
+  function removeWatch(key){
+    if(scanning)return toast('请先停止扫描，再删除关注');
+    const state=loadState(),e=entryByKey(state,key);
+    if(!e||!confirm(`删除关注：${e.name}？`))return;
+    // Preserve historical data; re-adding the same watch can reuse its baseline.
+    state.watchlist=state.watchlist.filter(x=>keyOf(x)!==key);
+    saveState(state);view={type:'home'};render();
+  }
+  function editWatch(key){
+    if(scanning)return toast('请先停止扫描，再编辑关注');
+    requireWritable();
+    let state=loadState(),e=entryByKey(state,key);
+    if(!e)return;
+    const value=prompt('修改关注名称：',e.name);
+    if(value===null||!value.trim())return;
+    const currentCat=CATS.findIndex(c=>c.id===e.catId)+1;
+    const cat=prompt('选择分类：\n1 日本女优\n2 日本系列\n3 欧美女优\n4 欧美系列',String(currentCat));
+    if(cat===null)return;
+    const c=CATS[Number(cat)-1];
+    if(!c){toast('无效分类');return;}
+    const updated={catId:c.id,region:c.region,name:value.trim()},next=keyOf(updated);
+    if(key===next)return toast('没有修改');
+    state=loadState();e=entryByKey(state,key);
+    if(!e)return toast('关注项不存在');
+    if(entryByKey(state,next))return toast('目标关注项已存在');
+    let keep=e.region===updated.region;
+    if(keep&&e.name!==updated.name)keep=confirm('是否把原底库和入库记录关联给新名称？\n确定：保留已有记录。\n取消：新名称重新建底库，旧历史仍保留。');
+    if(keep){
+      const ids=[...new Set([...(state.keywordItems[next]||[]),...(state.keywordItems[key]||[])])];
+      state.keywordItems[next]=ids;state.counts[next]=ids.length;
+      if(state.baselineKeys[key])state.baselineKeys[next]=true;
+      if(state.scanInfo[key])state.scanInfo[next]={...state.scanInfo[key]};
+      for(const id of ids){
+        const it=state.items[id];
+        if(it&&it.keyword===e.name&&it.catId===e.catId){it.keyword=updated.name;it.catId=updated.catId;}
+      }
+    }
+    if(e.region===updated.region&&has(state.external.entries,key)){
+      state.external.entries[next]=state.external.entries[key];
+      delete state.external.entries[key];
+    }
+    if(has(state.clickStats,key)){
+      state.clickStats[next]={count:Math.min(Number.MAX_SAFE_INTEGER,clickCount(state,next)+clickCount(state,key)),lastClick:Math.max(state.clickStats[next]?.lastClick||0,state.clickStats[key]?.lastClick||0)};
+      delete state.clickStats[key];
+    }
+    state.watchlist=state.watchlist.map(x=>keyOf(x)===key?updated:x);
+    // Keep historical records under the original key and update same-region pending tasks.
+    for(const [scope,j] of Object.entries(state.jobs)){
+      if(scopeEntries(state,scope).some(x=>keyOf(x)===next)){
+        j.keys=j.keys.map((x,i)=>x===key&&i>=j.cursor?next:x);
+      }
+    }
+    saveState(state);view={type:'detail',key:next};toast('关注已修改');render();
+  }
+  function editExternal(action,index){
+    const state=loadState(),e=externalContext(state);
+    if(!e)return;
+    const list=externalList(state,e,extScope);
+    const item=list[index];
+    if(action==='ext-reset'){
+      if(!confirm('恢复默认站外搜索链接？'))return;
+      if(extScope==='global')delete state.external.categories[e.catId];
+      else delete state.external.entries[view.key];
+      saveState(state);render();return;
+    }
+    if(action==='ext-add'||action==='ext-change'){
+      if(action==='ext-change'&&!item)return;
+      const name=prompt('网站名称：',item?.name||'');
+      if(name===null||!name.trim())return;
+      const template=prompt('输入搜索网址。使用 {keyword} 代表搜索词，也可填写完整网址。',item?.template||'https://');
+      if(template===null)return;
+      if(!validTemplate(template)){alert('请输入有效的 http 或 https 网址。');return;}
+      const edited={name:name.trim(),template:template.trim(),kind:'自定义'};
+      if(action==='ext-add')list.push(edited);
+      else list[index]=edited;
+    }else if(action==='ext-delete'){
+      if(!item||!confirm('删除站外链接：'+item.name+'？'))return;
+      list.splice(index,1);
+    }else if(action==='ext-up'||action==='ext-down'){
+      const target=action==='ext-up'?index-1:index+1;
+      if(!item||target<0||target>=list.length)return;
+      [list[index],list[target]]=[list[target],list[index]];
+    }else return;
+    setExternal(state,e,extScope,list);saveState(state);render();
+  }
+  function backupFilename(label='关注库备份'){
+    const now=new Date();
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now);
+    const d=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+    return `${label}_${d.year}-${d.month}-${d.day}_${d.hour}${d.minute}${d.second}.json`;
+  }
+  function downloadBackup(state,label){
+    const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json;charset=utf-8'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=backupFilename(label);a.style.display='none';
+    document.documentElement.appendChild(a);
+    try{a.click();toast('已请求下载备份，请查看手机下载记录');}
+    finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+  }
+  function restoreBackupData(parsed,source){
+    if(scanning||gettingMagnet.size)throw new Error('请先停止扫描并等待请求结束');
+    requireWritable();
+    parsed=validateBackup(parsed);
+    if(!confirm(`将恢复${source?' '+source:''}：${parsed.watchlist.length} 项关注、${Object.keys(parsed.items).length} 条入库记录。当前数据将先自动备份。确定继续？`))return false;
+    if(scanning||gettingMagnet.size)throw new Error('请先停止扫描并等待请求结束');
+    requireWritable();
+    const old=loadState();
+    GM_setValue(BEFORE_RESTORE_KEY,{createdAt:Date.now(),state:JSON.parse(JSON.stringify(old))});
+    saveState(parsed);
+    toast('恢复成功，原数据已自动保留副本');
+    view={type:'backup'};render();
+    return true;
+  }
+  async function importBackupFile(event){
+    const input=event.target,file=input.files?.[0];input.value='';
+    if(!file)return;
+    try{
+      if(scanning||gettingMagnet.size)throw new Error('请先停止扫描并等待请求结束');
+      requireWritable();
+      const parsed=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+      restoreBackupData(parsed,'文件备份');
+    }catch(err){alert('恢复失败：'+err.message);}
+  }
+  function autoBackupAction(action,slot,id){
+    const snapshot=readAutoBackups().find(x=>x.slot===slot&&x.id===id);
+    if(!snapshot){toast('该自动备份已被更新，请重新选择');render();return;}
+    if(action==='backup-auto-export'){downloadBackup(snapshot.state,'自动备份');return;}
+    restoreBackupData(snapshot.state,fmtTime(snapshot.createdAt));
+  }
+  function validateBackup(parsed){
+    if(!isRecord(parsed)||!Array.isArray(parsed.watchlist))throw new Error('格式不对：缺少关注列表');
+    for(const key of ['baselineKeys','counts','keywordItems','items'])if(!isRecord(parsed[key]))throw new Error('格式不对：缺少 '+key);
+    for(const e of parsed.watchlist)if(!isRecord(e)||!categoryOf(e.catId)||typeof e.name!=='string'||!e.name.trim())throw new Error('关注项格式不对');
+    for(const [k,ids] of Object.entries(parsed.keywordItems))if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!has(parsed.items,id)))throw new Error('条目索引不完整：'+k);
+    for(const it of Object.values(parsed.items))if(!isRecord(it)||typeof it.title!=='string'||typeof it.url!=='string')throw new Error('入库条目格式不对');
+    return normalizeState(parsed);
+  }
+  function onRootClick(event){
+    const el=event.target.closest('[data-action]');
+    if(!el||el.disabled)return;
+    const action=el.dataset.action;
+    try{
+      if(action==='failure-open'){openUrl(el.dataset.url);return;}
+      if(action==='failure-retry'){finishFailureDecision('retry');return;}
+      if(action==='failure-skip'){finishFailureDecision('skip');return;}
+      if(action==='failure-stop'){requestStop();return;}
+      if(action==='close'){closePanel();return;}
+      if(action==='back-home'||action==='nav-home'){watchQuery='';view={type:'home'};render();return;}
+      if(action==='open-cat'||action==='back-cat'){if(action==='open-cat')catQuery='';view={type:'cat',catId:el.dataset.cat};render();return;}
+      if(action==='clear-search'){
+        if(view.type==='home')watchQuery='';else catQuery='';
+        const input=root.querySelector('#gxt-watch-search');if(input){input.value='';input.focus();}refreshSearch();return;
+      }
+      if(action==='copy-entry'){copyEntry();return;}
+      if(action==='go-scans'){view={type:'scans'};render();return;}
+      if(action==='go-ext-settings'){view={type:'ext-settings'};render();return;}
+      if(action==='ext-cat'){view={type:'ext-edit',catId:el.dataset.cat};extScope='global';render();return;}
+      if(action==='open-scope'){const scope=el.dataset.scope;if(['en','jp','fc2'].includes(scope))openUrl(scopeUrl(scope)+ENTRY_HASH);return;}
+      if(action==='go-unread'){view={type:'unread'};render();return;}
+      if(action==='go-backup'){view={type:'backup'};render();return;}
+      if(action==='go-search'){
+        const entry=entryByKey(loadState(),el.dataset.key);
+        if(entry){recordWatchClick(el.dataset.key);openUrl(mainSearchUrl(entry));if(view.type==='cat'||view.type==='home')refreshSearch();}
+        return;
+      }
+      if(action==='open-detail'){
+        if(view.type==='cat'||view.type==='home')recordWatchClick(el.dataset.key);
+        if(view.type==='home')catQuery='';
+        view={type:'detail',key:el.dataset.key};onlyNew=false;showExt=true;render();return;
+      }
+      if(action==='open-url'){openUrl(el.dataset.url);return;}
+      if(action==='toggle-ext'){showExt=!showExt;render();return;}
+      if(action==='toggle-new'){onlyNew=!onlyNew;render();return;}
+      if(action==='mark-seen'){markSeenByKey(el.dataset.key);return;}
+      if(action==='mark-all-seen'){markAllSeen();return;}
+      if(action==='seen-item'){
+        const state=loadState(),it=state.items[el.dataset.id];
+        if(it){it.seen=true;it.isNew=false;saveState(state);render();}return;
+      }
+      if(action==='copy'){copyText(el.dataset.text,'已复制磁力链接');return;}
+      if(action==='get-magnet'){fetchMagnetById(el.dataset.id);return;}
+      if(action==='remove-watch'){removeWatch(el.dataset.key);return;}
+      if(action==='edit-watch'){editWatch(el.dataset.key);return;}
+      if(action==='ext-edit'){view={type:'ext-edit',key:el.dataset.key};extScope='entry';render();return;}
+      if(action==='ext-scope'){extScope=view.catId||el.dataset.scope==='global'?'global':'entry';render();return;}
+      if(['ext-add','ext-change','ext-delete','ext-up','ext-down','ext-reset'].includes(action)){editExternal(action,Number(el.dataset.index));return;}
+      if(action==='add-watch'){addWatch();return;}
+      if(['scan-current','scan-one','scan-failed','scan-resume'].includes(action)){
+        const mode=action==='scan-one'?'single':action==='scan-failed'?'failed':action==='scan-resume'?'resume':'all';
+        scanRequested(mode,el.dataset.key,el.dataset.scope).catch(err=>{alert('扫描失败：'+err.message);try{render();}catch{}});
+        return;
+      }
+      if(action==='stop-scan'){requestStop();return;}
+      if(action==='go-1337'){openUrl(scopeUrl('en')+ENTRY_HASH);return;}
+      if(action==='go-javdb'){openUrl(scopeUrl('jp')+ENTRY_HASH);return;}
+      if(action==='backup-download'){downloadBackup(loadState(),'关注库备份');return;}
+      if(action==='backup-import'){
+        if(scanning||gettingMagnet.size)return toast('请先停止扫描并等待请求结束');
+        requireWritable();root.querySelector('#gxt-file-input').click();return;
+      }
+      if(action==='backup-auto-export'||action==='backup-auto-restore'){autoBackupAction(action,Number(el.dataset.slot),el.dataset.id);return;}
+      if(action==='backup-before-restore'||action==='backup-upgrade-restore'||action==='backup-upgrade-export'){
+        const upgrade=action.startsWith('backup-upgrade');
+        const old=GM_getValue(upgrade?UPGRADE_BACKUP_KEY:BEFORE_RESTORE_KEY,null);
+        if(!old?.state){toast('没有对应备份');return;}
+        if(action.endsWith('-export'))downloadBackup(old.state,'升级前备份');
+        else restoreBackupData(old.state,upgrade?'升级前数据':'上次恢复前的数据');
+        return;
+      }
+      if(action==='backup-before'){
+        const old=GM_getValue(BEFORE_RESTORE_KEY,null);
+        if(old?.state)downloadBackup(old.state,'恢复前备份');
+        else toast('没有恢复前备份');
+        return;
+      }
+    }catch(err){console.error('[gxt]',err);alert('操作失败：'+err.message);}
+  }
+
+  captureUpgradeBackup();
+  if(typeof GM_registerMenuCommand==='function'){
+    GM_registerMenuCommand('打开新种导航',openPanel);
+    GM_registerMenuCommand('复制固定入口',copyEntry);
+  }
+  injectFab();
+  openEntryIfRequested();
+  window.addEventListener('hashchange',openEntryIfRequested);
+  setTimeout(injectFab,500);setTimeout(injectFab,1500);setTimeout(injectFab,3000);
+  window.addEventListener('pagehide',()=>{
+    if(scanning){requestStop();releaseLease();}
+  });
+  window.addEventListener('load',injectFab);
+  document.addEventListener('DOMContentLoaded',injectFab);
+})();
