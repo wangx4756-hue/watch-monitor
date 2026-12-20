@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.6.6
+// @version      1.6.7
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -1611,9 +1611,37 @@
       return {row,id,url,key:location.hostname+':'+id,uploader:previewUploader(row,location.href)};
     }catch{return null;}
   }
+  // One row per result, even when another copy of this script tries to
+  // inject its gallery into the same page or a page is restored from history.
+  function isOwnPreviewRow(row){
+    return !!row&&String(row.className||'').split(/\s+/).includes('gxt-preview-row');
+  }
+  function dedupePreviewRows(tbody){
+    if(!tbody?.children)return;
+    const kept=new Map();
+    let currentId='';
+    for(const row of [...tbody.children]){
+      if(!isOwnPreviewRow(row)){
+        const detail=previewDetail(row);
+        if(detail)currentId=detail.id;
+        continue;
+      }
+      const id=row.getAttribute('data-gxt-preview-for')||currentId;
+      if(!id)continue;
+      const prior=kept.get(id);
+      if(!prior){kept.set(id,row);continue;}
+      // Prefer the new controller's gallery over any legacy duplicate.
+      const owned=row.getAttribute('data-gxt-preview-owner')==='1.6.7';
+      const priorOwned=prior.getAttribute('data-gxt-preview-owner')==='1.6.7';
+      if(owned&&!priorOwned){prior.remove();kept.set(id,row);}
+      else row.remove();
+    }
+  }
   function drawPreview(item,images){
     if(!images.length||!item.row.isConnected)return false;
     const tr=document.createElement('tr');tr.className='gxt-preview-row';
+    tr.setAttribute('data-gxt-preview-for',item.id);
+    tr.setAttribute('data-gxt-preview-owner','1.6.7');
     const cell=document.createElement('td');cell.colSpan=Math.max(1,item.row.cells?.length||6);
     const gallery=document.createElement('div');gallery.className='gxt-preview-gallery';
     const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='预览图 · 点击查看原图';gallery.appendChild(label);
@@ -1630,9 +1658,11 @@
         a.remove();if(--remaining===0){label.textContent='预览图片暂时无法显示';}
       });
       a.appendChild(img);gallery.appendChild(a);img.src=url;
+      break; // At most one valid image per result.
     }
     if(!remaining)return false;
     cell.appendChild(gallery);tr.appendChild(cell);item.row.after(tr);
+    dedupePreviewRows(item.row.parentElement);
     return true;
   }
   function previewStatus(s,message=''){
@@ -1690,7 +1720,7 @@
   function init1337Previews(){
     if(!is1337SearchPage()||previewSession)return;
     const table=document.querySelector('table.table-list');
-    if(!table)return;
+    if(!table||table.getAttribute('data-gxt-preview-controller'))return;
     const seen=new Set(),items=[];
     for(const row of table.querySelectorAll('tbody tr')){
       const item=previewDetail(row);
@@ -1698,6 +1728,19 @@
       seen.add(item.id);items.push(item);if(items.length>=PREVIEW_MAX_ROWS)break;
     }
     if(!items.length)return;
+    // This DOM-level lock is shared by isolated copies of the userscript.
+    table.setAttribute('data-gxt-preview-controller','1.6.7');
+    for(const body of table.querySelectorAll('tbody'))dedupePreviewRows(body);
+    if(typeof MutationObserver==='function'){
+      const observer=new MutationObserver(mutations=>{
+        const bodies=new Set();
+        for(const change of mutations){
+          if(change.target.tagName==='TBODY'&&[...change.addedNodes].some(isOwnPreviewRow))bodies.add(change.target);
+        }
+        for(const body of bodies)dedupePreviewRows(body);
+      });
+      observer.observe(table,{childList:true,subtree:true});
+    }
     const style=document.createElement('style');
     style.textContent=`
       .gxt-preview-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#eef8f1;border:1px solid #c4e3d0;color:#096740;border-radius:10px;padding:9px;margin:8px 0;font:13px/1.4 system-ui,sans-serif}
