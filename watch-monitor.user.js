@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.6.2
+// @version      1.6.3
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -1387,6 +1387,200 @@
     }catch(err){console.error('[gxt]',err);alert('操作失败：'+err.message);}
   }
 
+  // Automatic image previews for 1337x search pages. This operates on the
+  // result table only; the monitor's database and scan queue are not changed.
+  const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v1';
+  const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=4, PREVIEW_DELAY=1450;
+  let previewSession=null;
+  function is1337SearchPage(){
+    return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
+  }
+  function previewSafeUrl(value,base){
+    if(typeof value!=='string'||!value.trim())return '';
+    try{
+      const u=new URL(value.trim(),base),h=u.hostname.toLowerCase().replace(/\.$/,'');
+      if(!['http:','https:'].includes(u.protocol)||u.username||u.password||!h.includes('.')||
+        /^(?:localhost|0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)||
+        /\.(?:local|localhost|internal|lan|test|home|intranet)$/.test(h)||h.includes(':'))return '';
+      return u.href;
+    }catch{return '';}
+  }
+  function directImageUrl(url){
+    if(!url)return false;
+    try{return /\.(?:jpe?g|png|webp|gif|avif|bmp)$/i.test(new URL(url).pathname);}catch{return false;}
+  }
+  function previewCandidates(doc,base){
+    const section=doc.querySelector('#description,.torrent-description,.torrent-description-content');
+    if(!section)throw new RequestError('无法识别详情页描述区',base,'PREVIEW_LAYOUT');
+    const found=new Map();
+    const add=(raw,full,hint,element)=>{
+      const thumb=previewSafeUrl(raw,base),large=previewSafeUrl(full,base);
+      if(!thumb)return;
+      // Ignore common uploader badges, tiny trackers, icons, and placeholders.
+      if(/(?:\b(?:avatar|logo|banner|button|badge|pixel|spacer|favicon|smil(?:e|ey)|emoji|loading|placeholder)\b|\/avatars?\/|\/icons?\/)/i.test(thumb+' '+hint)&&!/(?:screen|preview|contact.?sheet|thumbnail)/i.test(hint))return;
+      const w=Number(element?.getAttribute('width')),h=Number(element?.getAttribute('height'));
+      if((w>0&&w<80)||(h>0&&h<65)){if(!directImageUrl(large))return;}
+      const src=directImageUrl(large)?large:thumb;
+      const score=/(?:contact[\s_-]*sheet|preview|screen[\s_-]*shot|screens|thumbnail|thumbs|预览|截[图圖]|全片)/i.test(hint+' '+src)?5:0;
+      const old=found.get(src);
+      if(!old||score>old.score)found.set(src,{src,thumb,link:large||src,score});
+    };
+    for(const img of section.querySelectorAll('img')){
+      const a=img.closest('a[href]'),raw=img.getAttribute('data-src')||img.getAttribute('data-original')||img.getAttribute('data-lazy-src')||img.getAttribute('src');
+      const hints=[img.getAttribute('alt'),img.getAttribute('title'),a?.getAttribute('title'),img.parentElement?.getAttribute('class')].filter(Boolean).join(' ');
+      add(raw,a?.getAttribute('href'),hints,img);
+    }
+    // Some descriptions provide image links as text instead of inline images.
+    for(const a of section.querySelectorAll('a[href]')){
+      const url=previewSafeUrl(a.getAttribute('href'),base);
+      if(directImageUrl(url))add(url,url,(a.textContent||'')+' '+(a.getAttribute('title')||''),null);
+    }
+    // Preserve document order when evidence is equal. Preview-labelled images
+    // are preferred to generic covers; exact screenshot composition is not inferred.
+    return [...found.values()].sort((a,b)=>b.score-a.score).slice(0,PREVIEW_MAX_IMAGES).map(({src,thumb,link})=>({src,thumb,link}));
+  }
+  function previewCacheRead(key){
+    try{
+      const x=GM_getValue(PREVIEW_CACHE_KEY,{})?.[key];
+      if(!isRecord(x)||!Array.isArray(x.images)||Number(x.expiresAt)<Date.now())return null;
+      return x.images.filter(v=>isRecord(v)&&previewSafeUrl(v.src,location.href)).slice(0,PREVIEW_MAX_IMAGES);
+    }catch{return null;}
+  }
+  function previewCacheWrite(key,images){
+    try{
+      const cache=record(GM_getValue(PREVIEW_CACHE_KEY,{})),now=Date.now();
+      cache[key]={savedAt:now,expiresAt:now+(images.length?7*86400000:2*3600000),images};
+      for(const [k,v] of Object.entries(cache))if(!isRecord(v)||Number(v.expiresAt)<now)delete cache[k];
+      const keys=Object.keys(cache).sort((a,b)=>(cache[b].savedAt||0)-(cache[a].savedAt||0));
+      for(const k of keys.slice(300))delete cache[k];
+      GM_setValue(PREVIEW_CACHE_KEY,cache);
+    }catch(err){console.warn('[gxt] preview cache',err);}
+  }
+  function previewDetail(row){
+    const a=row.querySelector('td.name a[href*="/torrent/"]')||row.querySelector('a[href*="/torrent/"]');
+    if(!a)return null;
+    try{
+      const u=new URL(a.getAttribute('href'),location.href);
+      if(!/(^|\.)(?:x?1337x)\.(?:to|st|ws|eu|se|cc|pro)$/i.test(u.hostname)||!['http:','https:'].includes(u.protocol))return null;
+      const id=u.pathname.match(/^\/torrent\/(\d+)(?:\/|$)/)?.[1];
+      if(!id)return null;
+      // Requests remain on the actual mirror the search result is displayed on.
+      const url=new URL(u.pathname,location.origin).href;
+      return {row,id,url,key:location.hostname+':'+id};
+    }catch{return null;}
+  }
+  function drawPreview(item,images){
+    if(!images.length||!item.row.isConnected)return false;
+    const tr=document.createElement('tr');tr.className='gxt-preview-row';
+    const cell=document.createElement('td');cell.colSpan=Math.max(1,item.row.cells?.length||6);
+    const gallery=document.createElement('div');gallery.className='gxt-preview-gallery';
+    const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='详情页图片 · 点击查看原图';gallery.appendChild(label);
+    let remaining=0;
+    for(const data of images){
+      const url=previewSafeUrl(data.src,location.href),link=previewSafeUrl(data.link,location.href)||url,thumb=previewSafeUrl(data.thumb,location.href);
+      if(!url)continue;
+      const a=document.createElement('a');a.href=link;a.target='_blank';a.rel='noopener noreferrer';
+      const img=document.createElement('img');img.alt='详情页预览图';img.decoding='async';img.loading='eager';img.referrerPolicy='no-referrer';
+      remaining++;
+      let tried=false;
+      img.addEventListener('error',()=>{
+        if(!tried&&thumb&&thumb!==url){tried=true;img.src=thumb;return;}
+        a.remove();if(--remaining===0){label.textContent='预览图片暂时无法显示';}
+      });
+      a.appendChild(img);gallery.appendChild(a);img.src=url;
+    }
+    if(!remaining)return false;
+    cell.appendChild(gallery);tr.appendChild(cell);item.row.after(tr);
+    return true;
+  }
+  function previewStatus(s,message=''){
+    if(!s||s.stopped)return;
+    s.status.textContent='自动预览 '+s.index+'/'+s.items.length+' · '+(s.paused?(s.reason||'已暂停'):s.index>=s.items.length?'已完成':message||'准备加载')+(s.shown?' · 已显示 '+s.shown:'');
+    s.toggle.hidden=s.index>=s.items.length;
+    s.toggle.textContent=s.paused?'继续加载':'暂停';
+    s.verify.hidden=!s.verifyUrl;
+  }
+  async function runPreviewQueue(s){
+    if(s.running||s.stopped||s.paused)return;
+    s.running=true;
+    try{
+      while(!s.paused&&!s.stopped&&s.index<s.items.length){
+        // A user-requested main scan has priority; don't issue competing requests.
+        if(document.hidden||scanning||foreignLease()){
+          previewStatus(s,document.hidden?'等待切回本页':'等待监控扫描完成');
+          await new Promise(r=>setTimeout(r,1600));continue;
+        }
+        const item=s.items[s.index];
+        if(!item.row.isConnected){s.index++;continue;}
+        let usedNetwork=false;
+        try{
+          let images=previewCacheRead(item.key);
+          if(images===null){
+            usedNetwork=true;previewStatus(s,'读取详情页…');
+            const {doc,url}=await fetchHtml(item.url);
+            images=previewCandidates(doc,url);
+            if(s.stopped)break;
+            previewCacheWrite(item.key,images);
+          }
+          if(s.stopped)break;
+          if(drawPreview(item,images))s.shown++;
+          s.index++;s.failures=0;s.verifyUrl='';
+        }catch(err){
+          if(s.stopped)break;
+          if(err.code==='VERIFY'){
+            s.paused=true;s.reason='站点需要手动验证';s.verifyUrl=err.url||item.url;
+            previewStatus(s);break;
+          }
+          // Unsupported description and transient failures do not modify the
+          // monitoring data or generate a fake preview.
+          s.failures++;
+          if(s.failures>=2){
+            s.paused=true;s.reason='连续读取失败，检查网络后再继续';s.verifyUrl=item.url;
+            previewStatus(s);break;
+          }
+          s.index++;
+        }
+        previewStatus(s,'继续加载');
+        if(usedNetwork&&!s.paused&&!s.stopped&&s.index<s.items.length)await new Promise(r=>setTimeout(r,PREVIEW_DELAY));
+      }
+    }finally{s.running=false;previewStatus(s);}
+  }
+  function init1337Previews(){
+    if(!is1337SearchPage()||previewSession)return;
+    const table=document.querySelector('table.table-list');
+    if(!table)return;
+    const seen=new Set(),items=[];
+    for(const row of table.querySelectorAll('tbody tr')){
+      const item=previewDetail(row);
+      if(!item||seen.has(item.id))continue;
+      seen.add(item.id);items.push(item);if(items.length>=PREVIEW_MAX_ROWS)break;
+    }
+    if(!items.length)return;
+    const style=document.createElement('style');
+    style.textContent=`
+      .gxt-preview-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#eef8f1;border:1px solid #c4e3d0;color:#096740;border-radius:10px;padding:9px;margin:8px 0;font:13px/1.4 system-ui,sans-serif}
+      .gxt-preview-toolbar button{flex:0 0 auto;background:white;border:1px solid #8bc8a2;color:#086a42;border-radius:8px;padding:5px 10px;font:600 13px system-ui,sans-serif}
+      .gxt-preview-toolbar [hidden]{display:none!important}
+      tr.gxt-preview-row>td{padding:8px!important;background:#f2f8f3!important}
+      .gxt-preview-gallery{display:flex;flex-direction:column;align-items:center;gap:6px;max-width:100%;overflow:hidden;border-radius:8px;padding:5px}
+      .gxt-preview-gallery .gxt-preview-label{font:12px/1.4 system-ui,sans-serif;color:#4e6856;text-align:center}
+      .gxt-preview-gallery a{display:block;width:100%;max-width:760px;text-align:center}
+      .gxt-preview-gallery img{display:block;width:100%!important;max-width:100%!important;height:auto!important;border-radius:6px;object-fit:contain}
+    `;
+    document.documentElement.appendChild(style);
+    const bar=document.createElement('div');bar.className='gxt-preview-toolbar';
+    const status=document.createElement('span'),toggle=document.createElement('button'),verify=document.createElement('button');
+    toggle.type='button';verify.type='button';verify.textContent='打开详情 / 验证页';verify.hidden=true;
+    bar.append(status,toggle,verify);table.before(bar);
+    const s=previewSession={items,index:0,shown:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify};
+    toggle.addEventListener('click',()=>{
+      if(s.paused){s.paused=false;s.reason='';s.verifyUrl='';s.failures=0;previewStatus(s);void runPreviewQueue(s);}
+      else {s.paused=true;s.reason='手动暂停';previewStatus(s);}
+    });
+    verify.addEventListener('click',()=>{if(s.verifyUrl)openUrl(s.verifyUrl);});
+    previewStatus(s);void runPreviewQueue(s);
+  }
+
   captureUpgradeBackup();
   if(typeof GM_registerMenuCommand==='function'){
     GM_registerMenuCommand('打开新种导航',openPanel);
@@ -1397,8 +1591,13 @@
   window.addEventListener('hashchange',openEntryIfRequested);
   setTimeout(injectFab,500);setTimeout(injectFab,1500);setTimeout(injectFab,3000);
   window.addEventListener('pagehide',()=>{
+    if(previewSession)previewSession.stopped=true;
     if(scanning){requestStop();releaseLease();}
   });
+  init1337Previews();
+  setTimeout(init1337Previews,700);
+  window.addEventListener('load',init1337Previews);
+  window.addEventListener('pageshow',event=>{if(event.persisted&&previewSession){previewSession.stopped=false;void runPreviewQueue(previewSession);}});
   window.addEventListener('load',injectFab);
   document.addEventListener('DOMContentLoaded',injectFab);
 })();
