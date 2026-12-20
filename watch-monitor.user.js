@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.6.9
+// @version      1.7.0
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -1111,8 +1111,8 @@
     }
   }
 
-  async function fetchMagnetById(fullId){
-    let state=loadState(),it=state.items[fullId];
+  async function fetchMagnetById(fullId,temporaryItem=null){
+    let state=loadState(),it=state.items[fullId]||temporaryItem;
     if(!it)return;
     if(it.magnet)return copyText(it.magnet,'已复制磁力链接');
     if(it.source==='fc2db')return toast('FC2DB 仅记录发布信息，请打开详情查看');
@@ -1140,9 +1140,10 @@
       const magnet=a?.getAttribute('href');
       if(!magnet||!magnet.startsWith('magnet:'))throw new Error('详情页没找到磁力链接（可能需要登录/展开）');
       state=loadState();
-      if(!state.items[fullId])throw new Error('该条目已不存在');
-      state.items[fullId].magnet=magnet;saveState(state);
-      if(view.type!=='backup')render();
+      if(state.items[fullId]){
+        state.items[fullId].magnet=magnet;saveState(state);
+        if(view.type!=='backup')render();
+      }else if(!temporaryItem)throw new Error('该条目已不存在');
       await copyText(magnet,'已复制磁力链接');
     }catch(e){if(e.code==='VERIFY')manualVerification(e);else alert('抓取失败：'+e.message);}
     finally{gettingMagnet.delete(fullId);}
@@ -1393,7 +1394,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
-  const PREVIEW_CONTROLLER_VERSION='1.6.9';
+  const PREVIEW_CONTROLLER_VERSION='1.7.0';
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
@@ -1670,7 +1671,7 @@
     for(const e of watchlist||[]){
       if(!e||typeof e.name!=='string'||!/(?:actress|series)$/.test(e.catId||''))continue;
       const name=e.name.trim();if(!name)continue;
-      const pattern=name.split(/[\s._-]+/).map(escapeRe).join('[\\s._-]+');
+      const pattern=name.split(/[\s._·・-]+/).filter(Boolean).map(escapeRe).join('[\\s._·・-]*');
       if(!pattern)continue;
       try{patterns.push({kind:e.catId.endsWith('actress')?'person':'series',re:new RegExp(pattern,'giu'),nameLength:name.length,region:e.region});}catch{}
     }
@@ -1678,7 +1679,7 @@
   }
   function titleSegments(text,patterns,region){
     const hits=[];
-    const date=/(?:\d{4}|\d{2})[.\/_-](?:0[1-9]|1[0-2])[.\/_-](?:0[1-9]|[12]\d|3[01])/g;
+    const date=/(?:\d{4}|\d{2})[.\/_\s-](?:1[0-2]|0?[1-9])[.\/_\s-](?:3[01]|[12]\d|0?[1-9])(?!\d)/g;
     const add=(start,end,kind)=>{
       if(hits.some(h=>start<h.end&&end>h.start))return;
       hits.push({start,end,kind});
@@ -1709,23 +1710,37 @@
     anchor.setAttribute('data-gxt-title-colors','1');
     anchor.classList.add('gxt-readable-title');
     if(!anchor.childNodes)return;
-    // Wrap text nodes only; original title anchor, listeners and nested icons
-    // remain intact. No setting innerHTML or replacing the native link.
-    const walk=node=>{
+    const nodes=[];let all='';
+    // Original content can already be divided into multiple spans by another
+    // script. Match the combined title, while preserving its DOM and handlers.
+    const collect=node=>{
       for(const child of [...node.childNodes]){
         if(child.nodeType===3){
-          const parts=titleSegments(child.nodeValue||'',patterns,region);
-          if(!parts.some(p=>p.kind))continue;
-          const fragment=document.createDocumentFragment();
-          for(const part of parts){
-            if(!part.kind){fragment.appendChild(document.createTextNode(part.text));continue;}
-            const span=document.createElement('span');span.className='gxt-title-'+part.kind;span.textContent=part.text;fragment.appendChild(span);
-          }
-          child.replaceWith(fragment);
-        }else if(child.nodeType===1&&!/^(?:SVG|I|IMG|BUTTON|SCRIPT|STYLE)$/i.test(child.tagName)&&!String(child.className||'').includes('gxt-title-'))walk(child);
+          const value=child.nodeValue||'';
+          if(value){nodes.push({node:child,start:all.length,end:all.length+value.length});all+=value;}
+        }else if(child.nodeType===1&&!/^(?:SVG|I|IMG|BUTTON|SCRIPT|STYLE)$/i.test(child.tagName)&&!String(child.className||'').includes('gxt-title-'))collect(child);
       }
     };
-    walk(anchor);
+    collect(anchor);
+    const ranges=[];let pos=0;
+    for(const part of titleSegments(all,patterns,region)){
+      ranges.push({start:pos,end:pos+part.text.length,kind:part.kind});pos+=part.text.length;
+    }
+    const colors={person:['#7042b6','#f4ecff'],series:['#08734b','#e6f6ee'],date:['#a5520a','#fff1df']};
+    for(const n of nodes){
+      const parts=ranges.filter(r=>r.start<n.end&&r.end>n.start);
+      if(!parts.some(r=>r.kind))continue;
+      const fragment=document.createDocumentFragment();
+      for(const r of parts){
+        const value=all.slice(Math.max(r.start,n.start),Math.min(r.end,n.end));
+        if(!r.kind){fragment.appendChild(document.createTextNode(value));continue;}
+        const span=document.createElement('span');span.className='gxt-title-'+r.kind;span.textContent=value;
+        span.style.setProperty('color',colors[r.kind][0],'important');
+        span.style.setProperty('background-color',colors[r.kind][1],'important');
+        fragment.appendChild(span);
+      }
+      n.node.replaceWith(fragment);
+    }
   }
   function existingMagnetControl(item){
     if(!item.cell)return;
@@ -1735,19 +1750,31 @@
       if(['href','data-magnet','data-clipboard-text'].some(k=>/^magnet:\?/i.test(el.getAttribute(k)||'')))return true;
       return [el.textContent,el.getAttribute('title'),el.getAttribute('aria-label')].some(v=>/^(?:复制|打开|获取|下载|copy|open)?\s*(?:磁力(?:链接)?|magnet(?: link)?)(?:\s*(?:链接|复制|下载|download|↗))?$/i.test(String(v||'').trim()));
     });
-    if(!native){if(old)old.remove();return;}
     // If already visible within the title cell, keep the original control.
-    native.classList.add('gxt-original-magnet');
-    const visible=typeof native.getClientRects==='function'&&native.getClientRects().length>0;
-    if(item.cell.contains(native)&&visible){if(old)old.remove();return;}
+    if(native){
+      native.classList.add('gxt-original-magnet');
+      const visible=typeof native.getClientRects==='function'&&native.getClientRects().length>0;
+      if(item.cell.contains(native)&&visible){if(old)old.remove();return;}
+    }
     // Otherwise, mirror only the EXISTING button. Do not fetch or invent
     // links, and keep any native third-party handlers unchanged.
-    if(old&&old._gxtOriginal===native)return;
+    if(old&&old._gxtOriginal===(native||null))return;
     if(old)old.remove();
     const wrapper=document.createElement('div');wrapper.className='gxt-magnet-slot';
-    wrapper.setAttribute('data-gxt-existing-magnet','1');wrapper._gxtOriginal=native;
-    const button=document.createElement('button');button.className='gxt-magnet-button';button.textContent='磁力链接';
-    button.type='button';button.addEventListener('click',()=>{if(native.isConnected)native.click();});
+    wrapper.setAttribute('data-gxt-existing-magnet','1');wrapper._gxtOriginal=native||null;
+    const button=document.createElement('button');button.className='gxt-magnet-button';button.textContent=native?'磁力链接':'复制磁力';
+    button.type='button';button.addEventListener('click',async()=>{
+      if(native?.isConnected){native.click();return;}
+      if(button.disabled)return;
+      if(scanning||foreignLease()){toast('请等待当前扫描完成');return;}
+      button.disabled=true;button.textContent='处理中…';
+      try{
+        // This is the same manual action already used in the local library.
+        // It reads the original detail on demand; absent links and verification
+        // are handled by that existing action, without background collection.
+        await fetchMagnetById('1337x:'+item.id,{source:'1337x',url:item.url,magnet:''});
+      }finally{button.disabled=false;button.textContent='复制磁力';}
+    });
     wrapper.appendChild(button);
     const gallery=item.cell.querySelector('[data-gxt-inline-preview]');
     if(gallery)item.cell.insertBefore(wrapper,gallery);else item.cell.appendChild(wrapper);
@@ -1879,7 +1906,7 @@
          Keep links and every original result column at their existing widths. */
       tr.gxt-preview-row>td{padding:4px!important;background:#f2f8f3!important;min-width:0!important;max-width:0!important;overflow:hidden!important;box-sizing:border-box}
       tr.gxt-preview-row{max-width:100%}
-      .gxt-preview-gallery{display:flex;clear:both;flex-direction:column;align-items:center;gap:4px;contain:inline-size;box-sizing:border-box;width:100%;min-width:0!important;max-width:min(100%,90vw,760px);margin:8px auto 4px;overflow:hidden;border-radius:8px;padding:0}
+      .gxt-preview-gallery{display:flex;clear:both;flex-direction:column;align-items:center;gap:4px;contain:inline-size;box-sizing:border-box;width:100%;min-width:0!important;max-width:min(100%,98vw,960px);margin:8px auto 4px;overflow:hidden;border-radius:8px;padding:0}
       .gxt-preview-gallery .gxt-preview-label{font:12px/1.4 system-ui,sans-serif;color:#4e6856;text-align:center}
       .gxt-preview-gallery a,.gxt-preview-gallery .gxt-preview-open{display:block;box-sizing:border-box;width:100%;min-width:0!important;max-width:100%;text-align:center;background:transparent!important;border:0!important;padding:0!important;margin:0!important}
       .gxt-preview-gallery img{display:block;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;max-height:none!important;border-radius:6px;object-fit:contain}
