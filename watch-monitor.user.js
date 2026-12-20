@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.6.4
+// @version      1.6.5
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -30,6 +30,7 @@
 // @grant        GM_xmlhttpRequest
 // @connect      sukebei.nyaa.si
 // @connect      fc2db.com
+// @connect      imgtraffic.com
 // @connect      javdb.com
 // @run-at       document-idle
 // @noframes
@@ -1389,7 +1390,7 @@
 
   // Automatic image previews for 1337x search pages. This operates on the
   // result table only; the monitor's database and scan queue are not changed.
-  const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v2';
+  const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v3';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
   let previewSession=null;
   function is1337SearchPage(){
@@ -1409,38 +1410,89 @@
     if(!url)return false;
     try{return /\.(?:jpe?g|png|webp|gif|avif|bmp)$/i.test(new URL(url).pathname);}catch{return false;}
   }
+  function imgtrafficPage(value){
+    if(!value)return null;
+    try{
+      const u=new URL(value);
+      if(!/(^|\.)imgtraffic\.com$/i.test(u.hostname)||!/^https?:$/.test(u.protocol))return null;
+      const match=u.pathname.match(/\/([a-z0-9_-]{6,})\.(?:jpe?g|png|webp|gif)\.html$/i);
+      return match?{url:u.href,token:match[1].toLowerCase()}:null;
+    }catch{return null;}
+  }
   function previewCandidates(doc,base){
     const section=doc.querySelector('#description,.torrent-description,.torrent-description-content');
     if(!section)throw new RequestError('无法识别详情页描述区',base,'PREVIEW_LAYOUT');
-    const images=[...section.querySelectorAll('img')];
     const fullSheet=/contact[\s_-]*sheet|thumbnail[\s_-]*sheet|full[\s_-]*(?:video[\s_-]*)?preview|全片预览|全片預覽|缩略图拼图|縮略圖拼圖/i;
-    function candidate(img){
-      if(!img)return null;
-      const a=img.closest('a[href]'),raw=img.getAttribute('data-src')||img.getAttribute('data-original')||img.getAttribute('data-lazy-src')||img.getAttribute('src');
+    // Count visual description images and direct image-host links once, using
+    // their original DOM order, even if the uploader omitted an inline img.
+    const nodes=[...section.querySelectorAll('img,a[href]')].filter(el=>{
+      if(el.tagName.toLowerCase()==='img')return true;
+      const href=previewSafeUrl(el.getAttribute('href'),base);
+      return !el.querySelector('img')&&(!!imgtrafficPage(href)||directImageUrl(href));
+    });
+    function candidate(el){
+      if(!el)return null;
+      const isImg=el.tagName.toLowerCase()==='img',a=isImg?el.closest('a[href]'):el;
+      const raw=isImg?(el.getAttribute('data-src')||el.getAttribute('data-original')||el.getAttribute('data-lazy-src')||el.getAttribute('src')):'';
       const thumb=previewSafeUrl(raw,base),large=previewSafeUrl(a?.getAttribute('href'),base);
-      const hint=[img.getAttribute('alt'),img.getAttribute('title'),a?.getAttribute('title'),img.parentElement?.getAttribute('class'),thumb,large].filter(Boolean).join(' ');
+      const wrapper=imgtrafficPage(large)||imgtrafficPage(thumb);
+      const hint=[el.getAttribute('alt'),el.getAttribute('title'),a?.getAttribute('title'),el.parentElement?.getAttribute('class'),thumb,large].filter(Boolean).join(' ');
+      if(wrapper)return {src:thumb&&!imgtrafficPage(thumb)?thumb:'',thumb:thumb&&!imgtrafficPage(thumb)?thumb:'',link:wrapper.url,wrapper:wrapper.url,hint};
       if(!thumb&&!directImageUrl(large))return null;
       if(/(?:\b(?:avatar|logo|banner|button|badge|pixel|spacer|favicon|smil(?:e|ey)|emoji|loading|placeholder)\b|\/avatars?\/|\/icons?\/)/i.test(hint)&&!fullSheet.test(hint))return null;
-      const w=Number(img.getAttribute('width')),h=Number(img.getAttribute('height'));
+      const w=Number(el.getAttribute('width')),h=Number(el.getAttribute('height'));
       if(((w>0&&w<80)||(h>0&&h<65))&&!directImageUrl(large))return null;
       const src=directImageUrl(large)?large:thumb;
       if(!src)return null;
       return {src,thumb:thumb||src,link:large||src,hint};
     }
-    // Count the original description images BEFORE filtering. The user
-    // identified image four as the usual contact-sheet position.
-    let chosen=candidate(images[3]);
-    // Without a usable fourth image, accept only an explicitly named full
-    // contact sheet, rather than guessing with a cover or generic screenshot.
+    const candidates=nodes.map(candidate),usable=candidates.filter(Boolean);
+    let chosen=candidates[3]||usable[3]||usable.find(c=>fullSheet.test(c.hint));
+    // Only if no fourth or labelled sheet is recognized, use a unique wrapper
+    // of the image host identified by the user. Don't substitute arbitrary covers.
     if(!chosen){
-      for(const img of images){
-        const c=candidate(img);
-        if(c&&fullSheet.test(c.hint)){chosen=c;break;}
-      }
+      const wrappers=usable.filter(c=>c.wrapper);
+      if(wrappers.length===1)chosen=wrappers[0];
     }
     if(!chosen)return [];
-    const {src,thumb,link}=chosen;
-    return [{src,thumb,link}];
+    const {src,thumb,link,wrapper}=chosen;
+    return [{src,thumb,link,...(wrapper?{wrapper}:{})}];
+  }
+  function imageFromHostPage(doc,base,token){
+    // Read only explicit image metadata and img elements already present in the
+    // host response. Never infer direct paths, execute scripts or bypass gates.
+    const found=[];
+    for(const meta of doc.querySelectorAll('meta[property="og:image"],meta[name="twitter:image"]')){
+      const src=previewSafeUrl(meta.getAttribute('content'),base);
+      if(src&&directImageUrl(src)&&src.toLowerCase().includes(token))found.push({src,score:3});
+    }
+    for(const img of doc.querySelectorAll('img')){
+      const raw=img.getAttribute('data-src')||img.getAttribute('data-original')||img.getAttribute('src');
+      const src=previewSafeUrl(raw,base);
+      if(!src||!directImageUrl(src)||!src.toLowerCase().includes(token))continue;
+      const score=/(?:thumb|thumbnail|small|\/t-1\/)/i.test(src)?0:5;
+      found.push({src,score});
+    }
+    return found.sort((a,b)=>b.score-a.score)[0]?.src||'';
+  }
+  async function resolvePreviewImages(list){
+    const out=[];
+    for(const candidate of list){
+      const wrapper=imgtrafficPage(candidate.wrapper);
+      if(!wrapper){if(candidate.src)out.push(candidate);continue;}
+      // This is an ordinary request for the publicly linked image-host page.
+      // If it requires verification, leave that action to the user.
+      try{
+        const {doc,url}=await fetchHtml(wrapper.url);
+        const direct=imageFromHostPage(doc,url,wrapper.token);
+        if(direct){out.push({src:direct,thumb:candidate.thumb||direct,link:wrapper.url});continue;}
+      }catch(err){
+        if(err.code==='VERIFY')throw err;
+      }
+      if(candidate.thumb&&directImageUrl(candidate.thumb))out.push({src:candidate.thumb,thumb:candidate.thumb,link:wrapper.url});
+      else throw new RequestError('图床未提供可识别的图片直链',wrapper.url,'PREVIEW_HOST');
+    }
+    return out;
   }
   function previewCacheRead(key){
     try{
@@ -1498,7 +1550,7 @@
   }
   function previewStatus(s,message=''){
     if(!s||s.stopped)return;
-    s.status.textContent='自动预览 '+s.index+'/'+s.items.length+' · '+(s.paused?(s.reason||'已暂停'):s.index>=s.items.length?'已完成':message||'准备加载')+(s.shown?' · 已显示 '+s.shown:'');
+    s.status.textContent='自动预览 '+s.index+'/'+s.items.length+' · '+(s.paused?(s.reason||'已暂停'):s.index>=s.items.length?'已完成':message||'准备加载')+' · 已显示 '+s.shown;
     s.toggle.hidden=s.index>=s.items.length;
     s.toggle.textContent=s.paused?'继续加载':'暂停';
     s.verify.hidden=!s.verifyUrl;
@@ -1521,7 +1573,7 @@
           if(images===null){
             usedNetwork=true;previewStatus(s,'读取详情页…');
             const {doc,url}=await fetchHtml(item.url);
-            images=previewCandidates(doc,url);
+            images=await resolvePreviewImages(previewCandidates(doc,url));
             if(s.stopped)break;
             previewCacheWrite(item.key,images);
           }
@@ -1538,7 +1590,7 @@
           // monitoring data or generate a fake preview.
           s.failures++;
           if(s.failures>=2){
-            s.paused=true;s.reason='连续读取失败，检查网络后再继续';s.verifyUrl=item.url;
+            s.paused=true;s.reason='连续读取失败，检查网络后再继续';s.verifyUrl=err.url||item.url;
             previewStatus(s);break;
           }
           s.index++;
