@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.2
+// @version      1.7.3
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -428,6 +428,17 @@
     }
     toast(label);
   }
+  function validMagnetUri(value){
+    if(typeof value!=='string'||value.length>32000||/[\u0000-\u001f\u007f]/.test(value))return '';
+    const uri=value.trim();
+    if(!/^magnet:\?/i.test(uri))return '';
+    try{
+      const u=new URL(uri);
+      return u.protocol==='magnet:'&&u.searchParams.getAll('xt').some(x=>/^urn:(?:btih|btmh):[a-z0-9]+$/i.test(x))?uri:'';
+    }catch{return '';}
+  }
+  const BROWSER_115_LABEL='115 / 系统打开';
+  const BROWSER_115_HINT='交给浏览器或手机已关联的应用；仅当115接管磁力链接时才进入115，不保证自动创建任务。';
   function openUrl(url) {
     try{const u=new URL(url,location.href);if(!['http:','https:'].includes(u.protocol))throw new Error('无效网址');window.open(u.href,'_blank','noopener');}
     catch(e){toast('网址无效');}
@@ -486,7 +497,8 @@
       .gxt-pill{background:#f3f4f6;border-radius:999px;padding:2px 7px;font-size:12px;color:#555}
       .gxt-magnet{font-size:12px;color:#444;word-break:break-all;margin-top:8px;background:#f8fafc;border-radius:8px;padding:8px;border:1px dashed #d7dee8}
       .gxt-item-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-      .gxt-item-actions button{border:1px solid #d0d7de;background:#fff;border-radius:999px;padding:7px 11px;font-size:13px}
+      .gxt-item-actions button,.gxt-item-actions .gxt-115-link{border:1px solid #d0d7de;background:#fff;border-radius:999px;padding:7px 11px;font-size:13px}
+      .gxt-item-actions .gxt-115-link{color:#087747;text-decoration:none;border-color:#a4dabc;background:#e6f6ee;font-weight:650;display:inline-flex;align-items:center}
       .gxt-item-actions button.primary{background:#087747;border-color:#087747;color:#fff}
       .gxt-empty{text-align:center;color:#777;padding:36px 16px;font-size:14px}
       .gxt-nav{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #dce7df;display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));z-index:5}
@@ -574,6 +586,7 @@
   function itemHtml(it,keyword,unread=false) {
     const fresh=it.isNew&&!it.seen;
     const magnet=typeof it.magnet==='string'&&it.magnet.startsWith('magnet:')?it.magnet:'';
+    const shareLink=validMagnetUri(magnet);
     return `<div class="gxt-item ${fresh?'fresh':''}">
       <div class="gxt-item-title">${fresh?'● ':''}${esc(it.title)}</div>
       <div class="gxt-item-meta">
@@ -588,6 +601,7 @@
       <div class="gxt-item-actions">
         <button class="primary" data-action="open-url" data-url="${esc(it.url)}">打开详情 ↗</button>
         ${magnet?`<button data-action="copy" data-text="${esc(magnet)}">复制磁力</button>`:it.source==='fc2db'?'':`<button data-action="get-magnet" data-id="${esc(it.fullId)}">抓取磁力</button>`}
+        ${it.source==='fc2db'?'':shareLink?`<a class="gxt-115-link" href="${esc(shareLink)}" title="${esc(BROWSER_115_HINT)}">${BROWSER_115_LABEL}</a>`:`<button data-action="prepare-115" data-id="${esc(it.fullId)}" title="${esc(BROWSER_115_HINT)}">115 · 准备链接</button>`}
         <button data-action="seen-item" data-id="${esc(it.fullId)}">标为已看</button>
       </div>
     </div>`;
@@ -1226,10 +1240,13 @@
     }
   }
 
-  async function fetchMagnetById(fullId,temporaryItem=null){
+  async function fetchMagnetById(fullId,temporaryItem=null,mode='copy'){
     let state=loadState(),it=state.items[fullId]||temporaryItem;
     if(!it)return;
-    if(it.magnet)return copyText(it.magnet,'已复制磁力链接');
+    if(it.magnet){
+      if(mode==='prepare'&&validMagnetUri(it.magnet))return validMagnetUri(it.magnet);
+      if(mode!=='prepare'){await copyText(it.magnet,'已复制磁力链接');return validMagnetUri(it.magnet);}
+    }
     if(it.source==='fc2db')return toast('FC2DB 仅记录发布信息，请打开详情查看');
     if(gettingMagnet.has(fullId))return toast('正在处理，请稍等');
     if(it.source==='1337x'&&!isEnSite())return toast('请切到 1337x 标签页再抓磁力');
@@ -1253,13 +1270,14 @@
       const {doc}=await fetchHtml(u.href);
       const a=doc.querySelector('a[href^="magnet:"]');
       const magnet=a?.getAttribute('href');
-      if(!magnet||!magnet.startsWith('magnet:'))throw new Error('详情页没找到磁力链接（可能需要登录/展开）');
+      if(!validMagnetUri(magnet))throw new Error('详情页没找到有效磁力链接（可能需要登录/展开）');
       state=loadState();
       if(state.items[fullId]){
         state.items[fullId].magnet=magnet;saveState(state);
         if(view.type!=='backup')render();
       }else if(!temporaryItem)throw new Error('该条目已不存在');
-      await copyText(magnet,'已复制磁力链接');
+      if(mode!=='prepare')await copyText(magnet,'已复制磁力链接');
+      return validMagnetUri(magnet);
     }catch(e){if(e.code==='VERIFY')manualVerification(e);else alert('抓取失败：'+e.message);}
     finally{gettingMagnet.delete(fullId);}
   }
@@ -1469,6 +1487,14 @@
       }
       if(action==='copy'){copyText(el.dataset.text,'已复制磁力链接');return;}
       if(action==='get-magnet'){fetchMagnetById(el.dataset.id);return;}
+      if(action==='prepare-115'){
+        if(scanning||foreignLease())return toast('请等待当前扫描完成');
+        el.disabled=true;
+        fetchMagnetById(el.dataset.id,null,'prepare').then(link=>{
+          if(link)toast('链接已准备，请点击「115 / 系统打开」');
+        }).finally(()=>{el.disabled=false;});
+        return;
+      }
       if(action==='remove-watch'){removeWatch(el.dataset.key);return;}
       if(action==='edit-watch'){editWatch(el.dataset.key);return;}
       if(action==='ext-edit'){view={type:'ext-edit',key:el.dataset.key};extScope='entry';render();return;}
@@ -1511,7 +1537,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
-  const PREVIEW_CONTROLLER_VERSION='1.7.2';
+  const PREVIEW_CONTROLLER_VERSION='1.7.3';
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
@@ -1895,14 +1921,48 @@
       n.node.replaceWith(fragment);
     }
   }
+  function ensure115Control(item,native=null){
+    if(!item.cell||!item.row.isConnected)return;
+    const nativeLink=native?['href','data-magnet','data-clipboard-text'].map(k=>validMagnetUri(native.getAttribute(k))).find(Boolean):'';
+    const uri=validMagnetUri(item.magnet)||nativeLink||'';
+    const old=item.cell.querySelector('[data-gxt-115-slot]');
+    if(old&&old._gxtLink===uri)return;
+    if(old)old.remove();
+    const slot=document.createElement('div');slot.className='gxt-115-slot';
+    slot.setAttribute('data-gxt-115-slot','1');slot._gxtLink=uri;
+    const control=document.createElement(uri?'a':'button');control.className='gxt-magnet-button gxt-115-control';
+    control.title=BROWSER_115_HINT;
+    if(uri){
+      control.setAttribute('href',uri);
+      control.textContent=BROWSER_115_LABEL;
+      // A real user click on the native link is required. The browser's
+      // associated application decides whether to open or create a task.
+      control.addEventListener('click',event=>event.stopPropagation());
+    }else{
+      control.type='button';control.textContent='115 · 准备链接';
+      control.addEventListener('click',async()=>{
+        if(control.disabled)return;
+        if(scanning||foreignLease())return toast('请等待当前扫描完成');
+        control.disabled=true;control.textContent='准备中…';
+        try{
+          const link=await fetchMagnetById('1337x:'+item.id,{source:'1337x',url:item.url,magnet:''},'prepare');
+          if(link){item.magnet=link;ensure115Control(item);toast('链接已准备，请点击「115 / 系统打开」');}
+        }finally{control.disabled=false;control.textContent='115 · 准备链接';}
+      });
+    }
+    slot.appendChild(control);
+    const gallery=item.cell.querySelector('[data-gxt-inline-preview]');
+    if(gallery)item.cell.insertBefore(slot,gallery);else item.cell.appendChild(slot);
+  }
   function existingMagnetControl(item){
     if(!item.cell)return;
     const old=item.cell.querySelector('[data-gxt-existing-magnet]');
     const native=[...item.row.querySelectorAll('a[href],button,[role="button"],[data-magnet],[data-clipboard-text]')].find(el=>{
-      if(el.closest('[data-gxt-existing-magnet],[data-gxt-inline-preview]'))return false;
+      if(el.closest('[data-gxt-existing-magnet],[data-gxt-inline-preview],[data-gxt-115-slot]'))return false;
       if(['href','data-magnet','data-clipboard-text'].some(k=>/^magnet:\?/i.test(el.getAttribute(k)||'')))return true;
       return [el.textContent,el.getAttribute('title'),el.getAttribute('aria-label')].some(v=>/^(?:复制|打开|获取|下载|copy|open)?\s*(?:磁力(?:链接)?|magnet(?: link)?)(?:\s*(?:链接|复制|下载|download|↗))?$/i.test(String(v||'').trim()));
     });
+    ensure115Control(item,native);
     // If already visible within the title cell, keep the original control.
     if(native){
       native.classList.add('gxt-original-magnet');
@@ -1925,7 +1985,8 @@
         // This is the same manual action already used in the local library.
         // It reads the original detail on demand; absent links and verification
         // are handled by that existing action, without background collection.
-        await fetchMagnetById('1337x:'+item.id,{source:'1337x',url:item.url,magnet:''});
+        const link=await fetchMagnetById('1337x:'+item.id,{source:'1337x',url:item.url,magnet:''});
+        if(link){item.magnet=link;ensure115Control(item);}
       }finally{button.disabled=false;button.textContent='复制磁力';}
     });
     wrapper.appendChild(button);
@@ -2034,8 +2095,8 @@
     if(!items.length)return;
     // This DOM-level lock is shared by isolated copies of the userscript.
     table.setAttribute('data-gxt-preview-controller',PREVIEW_CONTROLLER_VERSION);
-    const patterns=titleMatchers(loadState().watchlist);
-    for(const item of items)decorateResult(item,patterns);
+    const local=loadState(),patterns=titleMatchers(local.watchlist);
+    for(const item of items){item.magnet=validMagnetUri(local.items['1337x:'+item.id]?.magnet);decorateResult(item,patterns);}
     for(const body of table.querySelectorAll('tbody'))dedupePreviewRows(body);
     if(typeof MutationObserver==='function'){
       let pending=false;
@@ -2067,7 +2128,8 @@
       .gxt-title-person{color:#7042b6!important;background:#f4ecff;border-radius:3px}
       .gxt-title-series{color:#08734b!important;background:#e6f6ee;border-radius:3px}
       .gxt-title-date{color:#a5520a!important;background:#fff1df;border-radius:3px}
-      .gxt-magnet-slot{display:flex!important;clear:both;flex-wrap:wrap;align-items:center;gap:6px;margin:7px 0}
+      .gxt-magnet-slot,.gxt-115-slot{display:flex!important;clear:both;flex-wrap:wrap;align-items:center;gap:6px;margin:7px 0}
+      .gxt-115-slot .gxt-115-control{background:#edf3ff!important;border-color:#aac4ef!important;color:#205caa!important}
       .gxt-magnet-button,.gxt-original-magnet{visibility:visible!important;opacity:1!important;display:inline-flex!important;align-items:center;max-width:100%;white-space:normal!important;position:static!important}
       .gxt-magnet-button{background:#e6f6ee!important;color:#08734b!important;border:1px solid #a4dabc!important;border-radius:8px;padding:6px 10px!important;font:600 14px/1.4 system-ui,sans-serif!important;text-decoration:none!important}
       .gxt-native-preview-note{color:#666;font:12px/1.4 system-ui,sans-serif;margin:5px 0}
