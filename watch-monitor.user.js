@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.0
+// @version      1.7.1
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -1394,7 +1394,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
-  const PREVIEW_CONTROLLER_VERSION='1.7.0';
+  const PREVIEW_CONTROLLER_VERSION='1.7.1';
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
@@ -1670,19 +1670,23 @@
     const patterns=[];
     for(const e of watchlist||[]){
       if(!e||typeof e.name!=='string'||!/(?:actress|series)$/.test(e.catId||''))continue;
-      const name=e.name.trim();if(!name)continue;
-      const pattern=name.split(/[\s._·・-]+/).filter(Boolean).map(escapeRe).join('[\\s._·・-]*');
-      if(!pattern)continue;
-      try{patterns.push({kind:e.catId.endsWith('actress')?'person':'series',re:new RegExp(pattern,'giu'),nameLength:name.length,region:e.region});}catch{}
+      const region=e.region||categoryOf(e.catId)?.region;
+      const names=new Set([e.name.trim(),getSearchKeyword(e.name.trim(),region)]);
+      for(const name of names){
+        if(!name)continue;
+        const pattern=name.split(/[\s._·・-]+/).filter(Boolean).map(escapeRe).join('[\\s._·・-]*');
+        if(!pattern)continue;
+        try{patterns.push({kind:e.catId.endsWith('actress')?'person':'series',re:new RegExp(pattern,'giu'),nameLength:name.length,region});}catch{}
+      }
     }
     return patterns.sort((a,b)=>b.nameLength-a.nameLength);
   }
   function titleSegments(text,patterns,region){
     const hits=[];
     const date=/(?:\d{4}|\d{2})[.\/_\s-](?:1[0-2]|0?[1-9])[.\/_\s-](?:3[01]|[12]\d|0?[1-9])(?!\d)/g;
-    const add=(start,end,kind)=>{
-      if(hits.some(h=>start<h.end&&end>h.start))return;
-      hits.push({start,end,kind});
+    const add=(start,end,kind,inferred=false)=>{
+      if(start>=end||hits.some(h=>start<h.end&&end>h.start))return;
+      hits.push({start,end,kind,inferred});
     };
     for(const m of text.matchAll(date)){
       const a=m.index,z=a+m[0].length;
@@ -1697,10 +1701,41 @@
         add(a,z,p.kind);
       }
     }
+    // Common release naming template:
+    //   BrandOrSeries YY MM DD GivenName FamilyName remaining title...
+    // Recognized local names take precedence. With a clear series/date
+    // prefix, infer only the first plausible two-word name after the date.
+    // This is a title-format heuristic, not authoritative cast metadata.
+    if(region==='en'){
+      const dateHit=hits.find(h=>h.kind==='date'&&h.start>0&&h.start<=70);
+      if(dateHit){
+        const prefix=text.slice(0,dateHit.start).trim().replace(/[\s._/\-]+$/,'');
+        const normalizedPrefix=prefix.replace(/[^\p{L}\p{N}]/gu,'');
+        const compactPrefix=prefix.length<=48&&prefix.split(/[\s._-]+/).length<=5&&/^[\p{L}\p{N}][\p{L}\p{N} ._&'’-]*$/u.test(prefix)&&/\p{L}/u.test(normalizedPrefix);
+        const knownSeries=hits.find(h=>h.kind==='series'&&h.start===text.indexOf(prefix)&&/^[\s._/\-]*$/.test(text.slice(h.end,dateHit.start)));
+        if(!knownSeries&&compactPrefix)add(text.indexOf(prefix),text.indexOf(prefix)+prefix.length,'series',true);
+        if(knownSeries||compactPrefix){
+          const tail=text.slice(dateHit.end);
+          const separators=tail.match(/^[\s._/\-]+/)?.[0]||'';
+          const start=dateHit.end+separators.length;
+          // Do not overwrite an already recognized performer or a known
+          // series. Accept a conventional pair of alphabetic name tokens only.
+          const existing=hits.find(h=>h.kind==='person'&&h.start>=start&&h.start<=start+42);
+          if(separators&&!existing){
+            const m=text.slice(start).match(/^([\p{Lu}][\p{L}'’]{1,24})[\s._-]+([\p{Lu}][\p{L}'’]{1,24})(?=$|[\s._/\-&,])/u);
+            if(m){
+              const stop=new Set(['the','a','an','and','with','without','for','from','to','in','on','at','by','of','my','your','his','her','our','their','this','that','new','best','episode','season','part','chapter','official','full','video','clip','trailer','preview','scene','sample','exclusive','special','uncensored']);
+              const valid=t=>!stop.has(t.toLowerCase())&&!/^(?:HD|WEB|UHD|XXX|MP4|HEVC|AVC|HDR|DV|P2P|XC)$/i.test(t);
+              if(valid(m[1])&&valid(m[2]))add(start,start+m[0].length,'person',true);
+            }
+          }
+        }
+      }
+    }
     const out=[];let pos=0;
     for(const hit of hits.sort((a,b)=>a.start-b.start)){
       if(pos<hit.start)out.push({text:text.slice(pos,hit.start),kind:''});
-      out.push({text:text.slice(hit.start,hit.end),kind:hit.kind});pos=hit.end;
+      out.push({text:text.slice(hit.start,hit.end),kind:hit.kind,...(hit.inferred?{inferred:true}:{})});pos=hit.end;
     }
     if(pos<text.length)out.push({text:text.slice(pos),kind:''});
     return out;
@@ -1724,7 +1759,7 @@
     collect(anchor);
     const ranges=[];let pos=0;
     for(const part of titleSegments(all,patterns,region)){
-      ranges.push({start:pos,end:pos+part.text.length,kind:part.kind});pos+=part.text.length;
+      ranges.push({start:pos,end:pos+part.text.length,kind:part.kind,inferred:!!part.inferred});pos+=part.text.length;
     }
     const colors={person:['#7042b6','#f4ecff'],series:['#08734b','#e6f6ee'],date:['#a5520a','#fff1df']};
     for(const n of nodes){
@@ -1735,6 +1770,7 @@
         const value=all.slice(Math.max(r.start,n.start),Math.min(r.end,n.end));
         if(!r.kind){fragment.appendChild(document.createTextNode(value));continue;}
         const span=document.createElement('span');span.className='gxt-title-'+r.kind;span.textContent=value;
+        if(r.inferred)span.setAttribute('title',r.kind==='person'?'按标题格式推断的姓名':'按标题格式推断的系列');
         span.style.setProperty('color',colors[r.kind][0],'important');
         span.style.setProperty('background-color',colors[r.kind][1],'important');
         fragment.appendChild(span);
