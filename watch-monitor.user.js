@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.3
+// @version      1.7.4
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -438,7 +438,19 @@
     }catch{return '';}
   }
   const BROWSER_115_LABEL='115 / 系统打开';
-  const BROWSER_115_HINT='交给浏览器或手机已关联的应用；仅当115接管磁力链接时才进入115，不保证自动创建任务。';
+  const BROWSER_115_HINT='由浏览器交给已关联的115；首次读取链接后尝试直接打开。若浏览器阻止跳转，请再次点击系统打开。';
+  function tryBrowser115Handoff(uri,anchor,trustedClick){
+    // Never simulate a click after the browser has lost the user's activation,
+    // from background tabs, or from another script's synthetic initial click.
+    const link=validMagnetUri(uri);
+    if(!trustedClick||!link||document.hidden||typeof navigator==='undefined'||
+      navigator.userActivation?.isActive!==true||!anchor?.isConnected||
+      validMagnetUri(anchor.getAttribute('href'))!==link)return false;
+    try{anchor.click();return true;}catch{return false;}
+  }
+  function reportBrowser115Handoff(attempted){
+    toast(attempted?'已尝试打开115；若未跳转请点击「115 / 系统打开」':'链接已准备，请点击「115 / 系统打开」');
+  }
   function openUrl(url) {
     try{const u=new URL(url,location.href);if(!['http:','https:'].includes(u.protocol))throw new Error('无效网址');window.open(u.href,'_blank','noopener');}
     catch(e){toast('网址无效');}
@@ -601,7 +613,7 @@
       <div class="gxt-item-actions">
         <button class="primary" data-action="open-url" data-url="${esc(it.url)}">打开详情 ↗</button>
         ${magnet?`<button data-action="copy" data-text="${esc(magnet)}">复制磁力</button>`:it.source==='fc2db'?'':`<button data-action="get-magnet" data-id="${esc(it.fullId)}">抓取磁力</button>`}
-        ${it.source==='fc2db'?'':shareLink?`<a class="gxt-115-link" href="${esc(shareLink)}" title="${esc(BROWSER_115_HINT)}">${BROWSER_115_LABEL}</a>`:`<button data-action="prepare-115" data-id="${esc(it.fullId)}" title="${esc(BROWSER_115_HINT)}">115 · 准备链接</button>`}
+        ${it.source==='fc2db'?'':shareLink?`<a class="gxt-115-link" data-gxt-115-id="${esc(it.fullId)}" href="${esc(shareLink)}" title="${esc(BROWSER_115_HINT)}">${BROWSER_115_LABEL}</a>`:`<button data-action="prepare-115" data-id="${esc(it.fullId)}" title="${esc(BROWSER_115_HINT)}">115云下载</button>`}
         <button data-action="seen-item" data-id="${esc(it.fullId)}">标为已看</button>
       </div>
     </div>`;
@@ -1489,9 +1501,12 @@
       if(action==='get-magnet'){fetchMagnetById(el.dataset.id);return;}
       if(action==='prepare-115'){
         if(scanning||foreignLease())return toast('请等待当前扫描完成');
+        const id=el.dataset.id,trusted=event.isTrusted===true;
         el.disabled=true;
-        fetchMagnetById(el.dataset.id,null,'prepare').then(link=>{
-          if(link)toast('链接已准备，请点击「115 / 系统打开」');
+        fetchMagnetById(id,null,'prepare').then(link=>{
+          if(!link)return;
+          const anchor=root&&[...root.querySelectorAll('a[data-gxt-115-id]')].find(a=>a.getAttribute('data-gxt-115-id')===id);
+          reportBrowser115Handoff(tryBrowser115Handoff(link,anchor,trusted));
         }).finally(()=>{el.disabled=false;});
         return;
       }
@@ -1537,7 +1552,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
-  const PREVIEW_CONTROLLER_VERSION='1.7.3';
+  const PREVIEW_CONTROLLER_VERSION='1.7.4';
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
@@ -1926,7 +1941,7 @@
     const nativeLink=native?['href','data-magnet','data-clipboard-text'].map(k=>validMagnetUri(native.getAttribute(k))).find(Boolean):'';
     const uri=validMagnetUri(item.magnet)||nativeLink||'';
     const old=item.cell.querySelector('[data-gxt-115-slot]');
-    if(old&&old._gxtLink===uri)return;
+    if(old&&old._gxtLink===uri)return uri?old.querySelector('a[href]'):null;
     if(old)old.remove();
     const slot=document.createElement('div');slot.className='gxt-115-slot';
     slot.setAttribute('data-gxt-115-slot','1');slot._gxtLink=uri;
@@ -1939,20 +1954,22 @@
       // associated application decides whether to open or create a task.
       control.addEventListener('click',event=>event.stopPropagation());
     }else{
-      control.type='button';control.textContent='115 · 准备链接';
-      control.addEventListener('click',async()=>{
+      control.type='button';control.textContent='115云下载';
+      control.addEventListener('click',async event=>{
+        const trusted=event?.isTrusted===true;
         if(control.disabled)return;
         if(scanning||foreignLease())return toast('请等待当前扫描完成');
         control.disabled=true;control.textContent='准备中…';
         try{
           const link=await fetchMagnetById('1337x:'+item.id,{source:'1337x',url:item.url,magnet:''},'prepare');
-          if(link){item.magnet=link;ensure115Control(item);toast('链接已准备，请点击「115 / 系统打开」');}
-        }finally{control.disabled=false;control.textContent='115 · 准备链接';}
+          if(link){item.magnet=link;const anchor=ensure115Control(item);reportBrowser115Handoff(tryBrowser115Handoff(link,anchor,trusted));}
+        }finally{control.disabled=false;control.textContent='115云下载';}
       });
     }
     slot.appendChild(control);
     const gallery=item.cell.querySelector('[data-gxt-inline-preview]');
     if(gallery)item.cell.insertBefore(slot,gallery);else item.cell.appendChild(slot);
+    return uri?control:null;
   }
   function existingMagnetControl(item){
     if(!item.cell)return;
