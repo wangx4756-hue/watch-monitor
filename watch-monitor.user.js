@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.6.3
+// @version      1.6.4
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -1389,8 +1389,8 @@
 
   // Automatic image previews for 1337x search pages. This operates on the
   // result table only; the monitor's database and scan queue are not changed.
-  const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v1';
-  const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=4, PREVIEW_DELAY=1450;
+  const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v2';
+  const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
@@ -1412,32 +1412,35 @@
   function previewCandidates(doc,base){
     const section=doc.querySelector('#description,.torrent-description,.torrent-description-content');
     if(!section)throw new RequestError('无法识别详情页描述区',base,'PREVIEW_LAYOUT');
-    const found=new Map();
-    const add=(raw,full,hint,element)=>{
-      const thumb=previewSafeUrl(raw,base),large=previewSafeUrl(full,base);
-      if(!thumb)return;
-      // Ignore common uploader badges, tiny trackers, icons, and placeholders.
-      if(/(?:\b(?:avatar|logo|banner|button|badge|pixel|spacer|favicon|smil(?:e|ey)|emoji|loading|placeholder)\b|\/avatars?\/|\/icons?\/)/i.test(thumb+' '+hint)&&!/(?:screen|preview|contact.?sheet|thumbnail)/i.test(hint))return;
-      const w=Number(element?.getAttribute('width')),h=Number(element?.getAttribute('height'));
-      if((w>0&&w<80)||(h>0&&h<65)){if(!directImageUrl(large))return;}
-      const src=directImageUrl(large)?large:thumb;
-      const score=/(?:contact[\s_-]*sheet|preview|screen[\s_-]*shot|screens|thumbnail|thumbs|预览|截[图圖]|全片)/i.test(hint+' '+src)?5:0;
-      const old=found.get(src);
-      if(!old||score>old.score)found.set(src,{src,thumb,link:large||src,score});
-    };
-    for(const img of section.querySelectorAll('img')){
+    const images=[...section.querySelectorAll('img')];
+    const fullSheet=/contact[\s_-]*sheet|thumbnail[\s_-]*sheet|full[\s_-]*(?:video[\s_-]*)?preview|全片预览|全片預覽|缩略图拼图|縮略圖拼圖/i;
+    function candidate(img){
+      if(!img)return null;
       const a=img.closest('a[href]'),raw=img.getAttribute('data-src')||img.getAttribute('data-original')||img.getAttribute('data-lazy-src')||img.getAttribute('src');
-      const hints=[img.getAttribute('alt'),img.getAttribute('title'),a?.getAttribute('title'),img.parentElement?.getAttribute('class')].filter(Boolean).join(' ');
-      add(raw,a?.getAttribute('href'),hints,img);
+      const thumb=previewSafeUrl(raw,base),large=previewSafeUrl(a?.getAttribute('href'),base);
+      const hint=[img.getAttribute('alt'),img.getAttribute('title'),a?.getAttribute('title'),img.parentElement?.getAttribute('class'),thumb,large].filter(Boolean).join(' ');
+      if(!thumb&&!directImageUrl(large))return null;
+      if(/(?:\b(?:avatar|logo|banner|button|badge|pixel|spacer|favicon|smil(?:e|ey)|emoji|loading|placeholder)\b|\/avatars?\/|\/icons?\/)/i.test(hint)&&!fullSheet.test(hint))return null;
+      const w=Number(img.getAttribute('width')),h=Number(img.getAttribute('height'));
+      if(((w>0&&w<80)||(h>0&&h<65))&&!directImageUrl(large))return null;
+      const src=directImageUrl(large)?large:thumb;
+      if(!src)return null;
+      return {src,thumb:thumb||src,link:large||src,hint};
     }
-    // Some descriptions provide image links as text instead of inline images.
-    for(const a of section.querySelectorAll('a[href]')){
-      const url=previewSafeUrl(a.getAttribute('href'),base);
-      if(directImageUrl(url))add(url,url,(a.textContent||'')+' '+(a.getAttribute('title')||''),null);
+    // Count the original description images BEFORE filtering. The user
+    // identified image four as the usual contact-sheet position.
+    let chosen=candidate(images[3]);
+    // Without a usable fourth image, accept only an explicitly named full
+    // contact sheet, rather than guessing with a cover or generic screenshot.
+    if(!chosen){
+      for(const img of images){
+        const c=candidate(img);
+        if(c&&fullSheet.test(c.hint)){chosen=c;break;}
+      }
     }
-    // Preserve document order when evidence is equal. Preview-labelled images
-    // are preferred to generic covers; exact screenshot composition is not inferred.
-    return [...found.values()].sort((a,b)=>b.score-a.score).slice(0,PREVIEW_MAX_IMAGES).map(({src,thumb,link})=>({src,thumb,link}));
+    if(!chosen)return [];
+    const {src,thumb,link}=chosen;
+    return [{src,thumb,link}];
   }
   function previewCacheRead(key){
     try{
@@ -1474,13 +1477,13 @@
     const tr=document.createElement('tr');tr.className='gxt-preview-row';
     const cell=document.createElement('td');cell.colSpan=Math.max(1,item.row.cells?.length||6);
     const gallery=document.createElement('div');gallery.className='gxt-preview-gallery';
-    const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='详情页图片 · 点击查看原图';gallery.appendChild(label);
+    const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='预览图 · 点击查看原图';gallery.appendChild(label);
     let remaining=0;
     for(const data of images){
       const url=previewSafeUrl(data.src,location.href),link=previewSafeUrl(data.link,location.href)||url,thumb=previewSafeUrl(data.thumb,location.href);
       if(!url)continue;
       const a=document.createElement('a');a.href=link;a.target='_blank';a.rel='noopener noreferrer';
-      const img=document.createElement('img');img.alt='详情页预览图';img.decoding='async';img.loading='eager';img.referrerPolicy='no-referrer';
+      const img=document.createElement('img');img.alt='预览图';img.decoding='async';img.loading='eager';img.referrerPolicy='no-referrer';
       remaining++;
       let tried=false;
       img.addEventListener('error',()=>{
