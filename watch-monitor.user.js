@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.4
+// @version      1.7.5
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -437,6 +437,18 @@
       return u.protocol==='magnet:'&&u.searchParams.getAll('xt').some(x=>/^urn:(?:btih|btmh):[a-z0-9]+$/i.test(x))?uri:'';
     }catch{return '';}
   }
+  function downloadAvailability(it,now=Date.now()){
+    const day=calendarDay(it?.date),today=scanDay(now);
+    if((it?.source==='javdb'||it?.source==='fc2db')&&day&&today&&day>today)return 'future';
+    if(it?.source==='fc2db')return 'info';
+    if(validMagnetUri(it?.magnet))return 'available';
+    if(missingMagnetAt(it))return 'missing';
+    return 'unknown';
+  }
+  function missingMagnetAt(it){
+    const n=Number(it?.magnetMissingAt);
+    return Number.isFinite(n)&&n>0?n:0;
+  }
   const BROWSER_115_LABEL='115 / 系统打开';
   const BROWSER_115_HINT='由浏览器交给已关联的115；首次读取链接后尝试直接打开。若浏览器阻止跳转，请再次点击系统打开。';
   function tryBrowser115Handoff(uri,anchor,trustedClick){
@@ -510,6 +522,7 @@
       .gxt-magnet{font-size:12px;color:#444;word-break:break-all;margin-top:8px;background:#f8fafc;border-radius:8px;padding:8px;border:1px dashed #d7dee8}
       .gxt-item-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
       .gxt-item-actions button,.gxt-item-actions .gxt-115-link{border:1px solid #d0d7de;background:#fff;border-radius:999px;padding:7px 11px;font-size:13px}
+      .gxt-download-state{background:#edf3ee;color:#50745e;font-weight:600}
       .gxt-item-actions .gxt-115-link{color:#087747;text-decoration:none;border-color:#a4dabc;background:#e6f6ee;font-weight:650;display:inline-flex;align-items:center}
       .gxt-item-actions button.primary{background:#087747;border-color:#087747;color:#fff}
       .gxt-empty{text-align:center;color:#777;padding:36px 16px;font-size:14px}
@@ -597,12 +610,20 @@
 
   function itemHtml(it,keyword,unread=false) {
     const fresh=it.isNew&&!it.seen;
-    const magnet=typeof it.magnet==='string'&&it.magnet.startsWith('magnet:')?it.magnet:'';
-    const shareLink=validMagnetUri(magnet);
+    const availability=downloadAvailability(it);
+    const magnet=availability==='available'?validMagnetUri(it.magnet):'';
+    const shareLink=magnet;
+    const label=availability==='future'?'尚未发行':availability==='missing'?'暂无可读取磁力':availability==='available'?'已有磁力':'';
+    const downloadActions=availability==='available'?
+      `<button data-action="copy" data-text="${esc(magnet)}">复制磁力</button><a class="gxt-115-link" data-gxt-115-id="${esc(it.fullId)}" href="${esc(shareLink)}" title="${esc(BROWSER_115_HINT)}">${BROWSER_115_LABEL}</a>`:
+      availability==='missing'?`<button data-action="retry-magnet" data-id="${esc(it.fullId)}">重新检查磁力</button>`:
+      availability==='unknown'?`<button data-action="get-magnet" data-id="${esc(it.fullId)}">检查磁力</button><button data-action="prepare-115" data-id="${esc(it.fullId)}" title="${esc(BROWSER_115_HINT)}">115云下载</button>`:'';
+
     return `<div class="gxt-item ${fresh?'fresh':''}">
       <div class="gxt-item-title">${fresh?'● ':''}${esc(it.title)}</div>
       <div class="gxt-item-meta">
         ${fresh?'<span class="gxt-new">NEW</span>':''}
+        ${label?`<span class="gxt-pill gxt-download-state">${esc(label)}</span>`:''}
         ${it.size?`<span class="gxt-pill">${esc(it.size)}</span>`:''}
         ${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}
         ${it.seeds?`<span class="gxt-pill">做种 ${esc(it.seeds)}</span>`:''}
@@ -610,10 +631,10 @@
         ${it.source==='fc2db'?'<span class="gxt-pill">FC2DB · 发布信息</span>':it.source==='sukebei'?'<span class="gxt-pill">Sukebei</span>':''}
       </div>
       ${magnet?`<div class="gxt-magnet">${esc(magnet.slice(0,140))}${magnet.length>140?'…':''}</div>`:''}
+      ${availability==='missing'?'<div class="gxt-sub">原站暂未提供可读取的链接，也可能需要登录或展开；可打开详情查看。</div>':''}
       <div class="gxt-item-actions">
         <button class="primary" data-action="open-url" data-url="${esc(it.url)}">打开详情 ↗</button>
-        ${magnet?`<button data-action="copy" data-text="${esc(magnet)}">复制磁力</button>`:it.source==='fc2db'?'':`<button data-action="get-magnet" data-id="${esc(it.fullId)}">抓取磁力</button>`}
-        ${it.source==='fc2db'?'':shareLink?`<a class="gxt-115-link" data-gxt-115-id="${esc(it.fullId)}" href="${esc(shareLink)}" title="${esc(BROWSER_115_HINT)}">${BROWSER_115_LABEL}</a>`:`<button data-action="prepare-115" data-id="${esc(it.fullId)}" title="${esc(BROWSER_115_HINT)}">115云下载</button>`}
+        ${downloadActions}
         <button data-action="seen-item" data-id="${esc(it.fullId)}">标为已看</button>
       </div>
     </div>`;
@@ -1252,14 +1273,21 @@
     }
   }
 
-  async function fetchMagnetById(fullId,temporaryItem=null,mode='copy'){
+  async function fetchMagnetById(fullId,temporaryItem=null,mode='copy',force=false){
     let state=loadState(),it=state.items[fullId]||temporaryItem;
     if(!it)return;
-    if(it.magnet){
-      if(mode==='prepare'&&validMagnetUri(it.magnet))return validMagnetUri(it.magnet);
-      if(mode!=='prepare'){await copyText(it.magnet,'已复制磁力链接');return validMagnetUri(it.magnet);}
+    const availability=downloadAvailability(it);
+    if(availability==='future')return toast('尚未发行，请等待正式发行');
+    if(availability==='info')return toast('FC2DB 仅记录发布信息，请打开详情查看');
+    if(availability==='available'){
+      const link=validMagnetUri(it.magnet);
+      if(mode!=='prepare')await copyText(link,'已复制磁力链接');
+      return link;
     }
-    if(it.source==='fc2db')return toast('FC2DB 仅记录发布信息，请打开详情查看');
+    if(availability==='missing'&&!force){
+      if(temporaryItem)temporaryItem.magnetMissingAt=missingMagnetAt(it);
+      toast('暂时没有可读取磁力，可打开详情或重新检查');return '';
+    }
     if(gettingMagnet.has(fullId))return toast('正在处理，请稍等');
     if(it.source==='1337x'&&!isEnSite())return toast('请切到 1337x 标签页再抓磁力');
     if(it.source==='javdb'&&!isJpSite())return toast('请切到 JAVDB 标签页再抓磁力');
@@ -1280,12 +1308,21 @@
         if(u.hostname!=='sukebei.nyaa.si'||!/^\/view\//.test(u.pathname))throw new Error('详情页地址与来源不符');
       }else throw new Error('未知条目来源');
       const {doc}=await fetchHtml(u.href);
-      const a=doc.querySelector('a[href^="magnet:"]');
-      const magnet=a?.getAttribute('href');
-      if(!validMagnetUri(magnet))throw new Error('详情页没找到有效磁力链接（可能需要登录/展开）');
+      const links=[...doc.querySelectorAll('a[href^="magnet:"]')];
+      const magnet=links.map(a=>validMagnetUri(a.getAttribute('href'))).find(Boolean)||'';
       state=loadState();
+      if(!magnet){
+        const at=Date.now();
+        if(temporaryItem)temporaryItem.magnetMissingAt=at;
+        if(state.items[fullId]){
+          state.items[fullId].magnetMissingAt=at;
+          saveState(state);if(view.type!=='backup')render();
+        }
+        toast('暂无可读取磁力，可打开详情查看');return '';
+      }
+      if(temporaryItem){temporaryItem.magnet=magnet;delete temporaryItem.magnetMissingAt;}
       if(state.items[fullId]){
-        state.items[fullId].magnet=magnet;saveState(state);
+        state.items[fullId].magnet=magnet;delete state.items[fullId].magnetMissingAt;saveState(state);
         if(view.type!=='backup')render();
       }else if(!temporaryItem)throw new Error('该条目已不存在');
       if(mode!=='prepare')await copyText(magnet,'已复制磁力链接');
@@ -1499,6 +1536,12 @@
       }
       if(action==='copy'){copyText(el.dataset.text,'已复制磁力链接');return;}
       if(action==='get-magnet'){fetchMagnetById(el.dataset.id);return;}
+      if(action==='retry-magnet'){
+        if(scanning||foreignLease())return toast('请等待当前扫描完成');
+        el.disabled=true;
+        fetchMagnetById(el.dataset.id,null,'prepare',true).finally(()=>{el.disabled=false;});
+        return;
+      }
       if(action==='prepare-115'){
         if(scanning||foreignLease())return toast('请等待当前扫描完成');
         const id=el.dataset.id,trusted=event.isTrusted===true;
@@ -1552,7 +1595,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
-  const PREVIEW_CONTROLLER_VERSION='1.7.4';
+  const PREVIEW_CONTROLLER_VERSION='1.7.5';
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
@@ -1941,6 +1984,7 @@
     const nativeLink=native?['href','data-magnet','data-clipboard-text'].map(k=>validMagnetUri(native.getAttribute(k))).find(Boolean):'';
     const uri=validMagnetUri(item.magnet)||nativeLink||'';
     const old=item.cell.querySelector('[data-gxt-115-slot]');
+    if(!uri&&missingMagnetAt(item)){if(old)old.remove();return null;}
     if(old&&old._gxtLink===uri)return uri?old.querySelector('a[href]'):null;
     if(old)old.remove();
     const slot=document.createElement('div');slot.className='gxt-115-slot';
@@ -1961,8 +2005,10 @@
         if(scanning||foreignLease())return toast('请等待当前扫描完成');
         control.disabled=true;control.textContent='准备中…';
         try{
-          const link=await fetchMagnetById('1337x:'+item.id,{source:'1337x',url:item.url,magnet:''},'prepare');
-          if(link){item.magnet=link;const anchor=ensure115Control(item);reportBrowser115Handoff(tryBrowser115Handoff(link,anchor,trusted));}
+          const temp={source:'1337x',url:item.url,magnet:'',magnetMissingAt:item.magnetMissingAt};
+          const link=await fetchMagnetById('1337x:'+item.id,temp,'prepare');
+          if(link){item.magnet=link;delete item.magnetMissingAt;const anchor=ensure115Control(item);reportBrowser115Handoff(tryBrowser115Handoff(link,anchor,trusted));}
+          else if(temp.magnetMissingAt){item.magnetMissingAt=temp.magnetMissingAt;existingMagnetControl(item);}
         }finally{control.disabled=false;control.textContent='115云下载';}
       });
     }
@@ -1988,11 +2034,13 @@
     }
     // Otherwise, mirror only the EXISTING button. Do not fetch or invent
     // links, and keep any native third-party handlers unchanged.
-    if(old&&old._gxtOriginal===(native||null))return;
+    const missing=!native&&!validMagnetUri(item.magnet)&&!!missingMagnetAt(item);
+    if(old&&old._gxtOriginal===(native||null)&&old._gxtMissing===missing)return;
     if(old)old.remove();
     const wrapper=document.createElement('div');wrapper.className='gxt-magnet-slot';
-    wrapper.setAttribute('data-gxt-existing-magnet','1');wrapper._gxtOriginal=native||null;
-    const button=document.createElement('button');button.className='gxt-magnet-button';button.textContent=native?'磁力链接':'复制磁力';
+    wrapper.setAttribute('data-gxt-existing-magnet','1');wrapper._gxtOriginal=native||null;wrapper._gxtMissing=missing;
+    if(missing){const note=document.createElement('span');note.className='gxt-native-preview-note';note.textContent='暂无可读取磁力';wrapper.appendChild(note);}
+    const button=document.createElement('button');button.className='gxt-magnet-button';button.textContent=missing?'重新检查磁力':native?'磁力链接':'复制磁力';
     button.type='button';button.addEventListener('click',async()=>{
       if(native?.isConnected){native.click();return;}
       if(button.disabled)return;
@@ -2002,9 +2050,11 @@
         // This is the same manual action already used in the local library.
         // It reads the original detail on demand; absent links and verification
         // are handled by that existing action, without background collection.
-        const link=await fetchMagnetById('1337x:'+item.id,{source:'1337x',url:item.url,magnet:''});
-        if(link){item.magnet=link;ensure115Control(item);}
-      }finally{button.disabled=false;button.textContent='复制磁力';}
+        const temp={source:'1337x',url:item.url,magnet:item.magnet||'',magnetMissingAt:item.magnetMissingAt};
+        const link=await fetchMagnetById('1337x:'+item.id,temp,missing?'prepare':'copy',missing);
+        if(link){item.magnet=link;delete item.magnetMissingAt;existingMagnetControl(item);}
+        else if(temp.magnetMissingAt){item.magnetMissingAt=temp.magnetMissingAt;existingMagnetControl(item);}
+      }finally{button.disabled=false;button.textContent=missing?'重新检查磁力':'复制磁力';}
     });
     wrapper.appendChild(button);
     const gallery=item.cell.querySelector('[data-gxt-inline-preview]');
@@ -2113,7 +2163,7 @@
     // This DOM-level lock is shared by isolated copies of the userscript.
     table.setAttribute('data-gxt-preview-controller',PREVIEW_CONTROLLER_VERSION);
     const local=loadState(),patterns=titleMatchers(local.watchlist);
-    for(const item of items){item.magnet=validMagnetUri(local.items['1337x:'+item.id]?.magnet);decorateResult(item,patterns);}
+    for(const item of items){const cached=local.items['1337x:'+item.id];item.magnet=validMagnetUri(cached?.magnet);item.magnetMissingAt=missingMagnetAt(cached);decorateResult(item,patterns);}
     for(const body of table.querySelectorAll('tbody'))dedupePreviewRows(body);
     if(typeof MutationObserver==='function'){
       let pending=false;
