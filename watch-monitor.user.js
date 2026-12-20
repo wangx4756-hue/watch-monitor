@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.5
+// @version      1.7.6
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -236,12 +236,13 @@
   function scopeUrl(scope){return scope==='en'?(isEnSite()?location.origin+'/':'https://1337x.to/'):scope==='jp'?(isJpSite()?location.origin+'/':'https://javdb.com/'):FC2_URL;}
   function pendingCount(job){return job?Math.max(0,job.keys.length-job.cursor):0;}
   function failureKeys(state,scope){return scopeEntries(state,scope).map(keyOf).filter(k=>state.scanInfo[k]?.status==='failed');}
+  function coverageKeys(state,scope){return scopeEntries(state,scope).map(keyOf).filter(k=>state.scanInfo[k]?.coverage?.gap);}
   function scanInfoHtml(state,e){
     const k=keyOf(e),info=state.scanInfo[k];
     if(!info)return '<div class="gxt-scan-info">尚无成功扫描时间</div>';
     if(info.status==='failed')return `<div class="gxt-scan-info failed">⚠ 扫描失败：${esc(info.error||'请求失败')} · 上次成功 ${esc(fmtTime(info.lastSuccess))}</div>`;
     const origin=info.source==='fc2db'?' · FC2DB':info.source==='sukebei'?' · Sukebei备用':'';
-    return `<div class="gxt-scan-info">上次成功：${esc(fmtTime(info.lastSuccess))}${origin}</div>${info.fallbackReason?`<div class="gxt-scan-info failed">主站未成功：${esc(info.fallbackReason)}</div>`:''}`;
+    return `<div class="gxt-scan-info">上次成功：${esc(fmtTime(info.lastSuccess))}${origin}</div>${info.coverage?`<div class="gxt-scan-info ${info.coverage.gap?'failed':''}">本次 ${Number(info.coverage.pages)||0} 页 · ${Number(info.coverage.rows)||0} 条${info.coverage.gap?' · ⚠ 可能漏报':''}${info.diagnostics?' · NEW '+(Number(info.diagnostics.fresh)||0)+' · 待确认 '+(Number(info.diagnostics.review)||0):''}</div>${info.coverage.gap?`<div class="gxt-scan-info failed">${esc(info.coverage.reason||'历史结果未接上')}</div>`:''}`:''}${info.fallbackReason?`<div class="gxt-scan-info failed">主站未成功：${esc(info.fallbackReason)}</div>`:''}`;
   }
   function isEnSite() { return /(^|\.)(?:x?1337x)\.(?:to|st|ws|eu|se|cc|pro)$/i.test(location.hostname); }
   function isJpSite() { return /(^|\.)javdb\.com$/i.test(location.hostname); }
@@ -675,11 +676,12 @@
   function scanOverview(state){
     const failed=state.watchlist.filter(e=>state.scanInfo[keyOf(e)]?.status==='failed').length;
     const pending=Object.values(state.jobs).reduce((n,j)=>n+pendingCount(j),0);
-    return {failed,pending};
+    const coverage=state.watchlist.filter(e=>state.scanInfo[keyOf(e)]?.coverage?.gap).length;
+    return {failed,pending,coverage,review:pendingReviewIds(state).length};
   }
   function scanAreaHtml(state,scope){
     const list=scopeEntries(state,scope),job=state.jobs[scope],pending=pendingCount(job),failed=failureKeys(state,scope).length,
-      done=list.filter(e=>state.baselineKeys[keyOf(e)]).length,latest=scope==='en'?state.enUpdatedAt:scope==='jp'?state.jpUpdatedAt:Math.max(0,...list.map(e=>state.scanInfo[keyOf(e)]?.lastSuccess||0));
+      coverage=coverageKeys(state,scope).length,done=list.filter(e=>state.baselineKeys[keyOf(e)]).length,latest=scope==='en'?state.enUpdatedAt:scope==='jp'?state.jpUpdatedAt:Math.max(0,...list.map(e=>state.scanInfo[keyOf(e)]?.lastSuccess||0));
     const label=scopeLabel(scope),site=scope==='en'?'1337x':scope==='jp'?'JAVDB':isSukebeiSite()?'Sukebei（备用）':'FC2DB（首选）';
     return `<div class="gxt-link-row"><div class="gxt-name">${label} · ${site}${scope===scopeHere()?' <span class="gxt-pill">当前站点</span>':''}</div>
       <div class="gxt-sub">最近成功：${esc(fmtTime(latest))}</div>
@@ -687,12 +689,15 @@
       ${pending?`<div class="gxt-meter"><span style="width:${Math.round(job.cursor/job.keys.length*100)}%"></span></div><div class="gxt-sub">已处理 ${job.cursor}/${job.keys.length}</div>`:''}
       <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="${pending?'scan-resume':'scan-current'}" data-scope="${scope}">${pending?'继续扫描':'扫描此区'}</button>
       ${failed?`<button class="gxt-btn" data-action="scan-failed" data-scope="${scope}">重扫失败 ${failed}</button>`:''}
+      ${coverage?`<button class="gxt-btn" data-action="scan-coverage" data-scope="${scope}">补查覆盖不足 ${coverage}</button>`:''}
       <button class="gxt-btn" data-action="open-scope" data-scope="${scope}">${scope==='fc2'?'打开首选站':'打开站点'}</button>
       ${scope==='fc2'?`<button class="gxt-btn" data-action="open-url" data-url="${esc(FC2_BACKUP_URL+ENTRY_HASH)}">备用 Sukebei</button>`:''}</div></div>`;
   }
   function scanHistoryHtml(state){
     return state.scanHistory.map(x=>`<div class="gxt-link-row"><div class="gxt-name">${esc(scopeLabel(x.scope))} · ${esc(x.status||'扫描记录')}</div><div class="gxt-sub">${esc(fmtTime(x.endedAt))}</div><div class="gxt-sub">成功 ${Number(x.ok)||0} · 已跳过失败 ${Number(x.failed)||0} · 其他跳过 ${Number(x.skipped)||0} · 待继续 ${Number(x.pending)||0}</div>
-      ${Number.isFinite(x.newItems)?`<div class="gxt-sub">实际 NEW ${x.newItems} · 旧片或待确认 ${Number(x.heldOld)||0}</div>`:""}
+      ${Number.isFinite(x.newItems)?`<div class="gxt-sub">实际 NEW ${x.newItems}${Number(x.pages)>0?'':' · 旧片或待确认 '+(Number(x.heldOld)||0)}</div>`:""}
+      ${Number(x.pages)>0?`<div class="gxt-sub">共检查 ${Number(x.checkedRows)||0} 条（按关注计） · ${Number(x.pages)} 页 · 待确认 ${Number(x.reviewItems)||0} · 旧片 ${Number(x.oldItems)||0} · 尚未发行 ${Number(x.futureItems)||0}</div>`:''}
+      ${Array.isArray(x.coverageWarnings)&&x.coverageWarnings.length?`<div class="gxt-history-failure">可能漏报：${esc(x.coverageWarnings.join('、'))}（未充分接上历史结果）</div>`:''}
       ${x.fc2Fallback?`<div class="gxt-sub">FC2 已使用备用站 ${Number(x.fc2Fallback)} 项</div>`:''}
       ${x.pendingFailure?`<div class="gxt-history-failure">待处理失败项：${esc(x.pendingFailure)}</div>`:''}
       ${Array.isArray(x.failedNames)&&x.failedNames.length?`<div class="gxt-history-failure">失败项：${esc(x.failedNames.join('、'))}</div>`:''}
@@ -720,7 +725,7 @@
         <div class="gxt-overview"><div class="gxt-overview-grid"><div class="gxt-overview-cell">已入库<span class="gxt-overview-number">${g.total.toLocaleString('zh-CN')}</span></div><button class="gxt-overview-cell" data-action="go-unread">未读更新<span class="gxt-overview-number ${g.unread?'has-new':''}">${g.unread}</span></button></div><div class="gxt-overview-foot">最近成功扫描：${esc(fmtTime(state.updatedAt))}<br>欧美 ${g.en} · 日本 ${g.jp}</div></div>
         <div class="gxt-stats-grid">${cards}</div>
         ${!state.watchlist.length?'<div class="gxt-note">还没有关注项。可在备份中导入旧数据，或手动添加关注。</div>':''}
-        <div class="gxt-status ${scan.failed||scan.pending?'warn':''}"><span>${scanning?'正在扫描…':scan.failed||scan.pending?`失败 ${scan.failed} 项 · 待继续 ${scan.pending} 项`:'首次扫描建立底库，之后新增标 NEW'}</span><button data-action="go-scans">扫描状态 ›</button></div>
+        <div class="gxt-status ${scan.failed||scan.pending||scan.coverage||scan.review?'warn':''}"><span>${scanning?'正在扫描…':scan.failed||scan.pending||scan.coverage||scan.review?`失败 ${scan.failed} · 待继续 ${scan.pending}${scan.coverage?' · 覆盖不足 '+scan.coverage:''}${scan.review?' · 待确认 '+scan.review:''}`:'首次静默建库，之后核对新增'}</span><button data-action="go-scans">扫描状态 ›</button></div>
         <div class="gxt-section">快捷操作</div><div class="gxt-quick-grid">
           <button class="gxt-quick" data-action="add-watch"><i>＋</i>添加关注</button>
           <button class="gxt-quick" data-action="mark-all-seen"><i>✓</i>全部已读</button>
@@ -764,9 +769,14 @@
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">扫描记录</div><div class="gxt-sub">失败重扫 · 断点续扫</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div class="gxt-status"><span>${scanning?'本次扫描正在运行':foreignLease()?'其他标签页正在扫描':'请选择需要扫描的区域'}</span></div>
         ${['en','jp','fc2'].map(scope=>scanAreaHtml(state,scope)).join('')}
+        ${monitorReviewHtml(state)}
         ${jpRepairHtml(state)}
         ${state.lastError?`<div class="gxt-note">最近错误：${esc(state.lastError)}</div>`:''}
         <div class="gxt-section">最近扫描结果（最多 30 次）</div>${scanHistoryHtml(state)}`;
+    }else if(view.type==='monitor-review'){
+      const ids=pendingReviewIds(state);
+      topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">监控待确认</div><div class="gxt-sub">'+ids.length+' 条未确认</div></div><button class="gxt-back" data-action="go-scans">← 返回</button></div>';
+      bodyEl.innerHTML='<div class="gxt-note">这些条目暂未计入 NEW。请按实际情况确认；不处理也会保留。</div>'+ids.slice(0,100).map(id=>{const it=state.items[id];return `<div class="gxt-link-row"><div class="gxt-name">${esc(it.title)}</div><div class="gxt-sub">${esc(it.keyword||'')} · ${esc(it.date||'未知日期')}</div><div class="gxt-history-failure">${esc(it.monitorReview.reason)}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="monitor-confirm" data-id="${esc(id)}">确认新增</button><button class="gxt-btn" data-action="monitor-ignore" data-id="${esc(id)}">不是新增</button></div></div>`;}).join('')+(ids.length>100?'<div class="gxt-sub">当前显示前 100 条，处理后会显示后续。</div>':ids.length?'':'<div class="gxt-empty">没有待确认条目</div>');
     }else if(view.type==='ext-settings'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">站外搜索设置</div><div class="gxt-sub">按分类管理常用网站</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div class="gxt-sub" style="margin-bottom:10px">这里修改分类通用链接；每个关注仍可在详情页单独设置。</div>${CATS.map(c=>`<button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="ext-cat" data-cat="${esc(c.id)}"><span class="gxt-row-main"><span class="gxt-name">${esc(c.label)}</span><span class="gxt-count">${externalList(state,{catId:c.id,region:c.region,name:''},'global').length} 个网站</span></span><span class="gxt-arrow">›</span></button>`).join('')}`;
@@ -881,7 +891,7 @@
   function parseList(doc,selector,rowParser,site){
     const rows=[...doc.querySelectorAll(selector)];
     const out=[];
-    for(const row of rows.slice(0,30)){
+    for(const row of rows){
       const item=rowParser(row);
       if(item&&item.title&&item.id)out.push(item);
     }
@@ -891,14 +901,18 @@
       if(!rows.length&&/no (?:search )?results(?: found)?|no torrents found|nothing found|没有(?:搜索)?结果|沒有(?:搜尋)?結果|沒有找到|未找到|搜索结果为空|搜尋結果為空|該当する.*ありません/i.test(t))return [];
       throw new RequestError(site+' 结果结构无法识别，旧库已保留','','PARSE');
     }
+    if(rows.length-out.length>Math.max(2,Math.floor(rows.length/4)))throw new RequestError(site+' 部分结果无法识别，旧库已保留','','PARSE');
+    out.unparsedRows=rows.length-out.length;
     return out;
   }
   function parse1337(doc,base){
     return parseList(doc,'table.table-list tbody tr',row=>{
       const a=row.querySelector('td.name a[href*="/torrent/"]')||row.querySelector('a[href*="/torrent/"]');
       if(!a)return null;
-      const abs=new URL(a.getAttribute('href'),base).href;
-      return {source:'1337x',id:(abs.match(/\/torrent\/(\d+)/)||[])[1]||abs,title:(a.textContent||'').trim(),url:abs,
+      let u;try{u=new URL(a.getAttribute('href'),base);}catch{return null;}
+      const id=u.pathname.match(/^\/torrent\/(\d+)(?:\/|$)/)?.[1];
+      if(!id||u.hostname!==new URL(base).hostname||!/^https?:$/.test(u.protocol))return null;
+      return {source:'1337x',id,title:(a.textContent||'').trim(),url:u.href,
         seeds:(row.querySelector('td.seeds')?.textContent||'').trim(),size:(row.querySelector('td.size')?.textContent||'').trim(),date:(row.querySelector('td.coll-date')?.textContent||'').trim()};
     },'1337x');
   }
@@ -917,27 +931,13 @@
     return parseList(doc,'table.torrent-list tbody tr',row=>{
       const a=row.querySelector('td:nth-child(2) a[href*="/view/"]')||row.querySelector('a[href*="/view/"]');
       if(!a)return null;
-      const abs=new URL(a.getAttribute('href'),base).href;
-      return {source:'sukebei',id:(abs.match(/\/view\/(\d+)/)||[])[1]||abs,title:(a.getAttribute('title')||a.textContent||'').trim(),url:abs,
+      let u;try{u=new URL(a.getAttribute('href'),base);}catch{return null;}
+      const id=u.pathname.match(/^\/view\/(\d+)\/?$/)?.[1];
+      if(!id||u.hostname!==new URL(base).hostname||!/^https?:$/.test(u.protocol))return null;
+      return {source:'sukebei',id,title:(a.getAttribute('title')||a.textContent||'').trim(),url:u.href,
         size:(row.querySelector('td:nth-child(4)')?.textContent||'').trim(),date:(row.querySelector('td:nth-child(5)')?.textContent||'').trim(),seeds:(row.querySelector('td:nth-child(6)')?.textContent||'').trim()};
     },'Sukebei');
   }
-  async function fetch1337(entry){const {doc,url}=await fetchHtml(mainSearchUrl(entry),true);return parse1337(doc,url);}
-  function matchingJavdbSearch(expected,actual){
-    try{
-      const a=new URL(expected),b=new URL(actual);
-      const norm=x=>String(x||'').normalize('NFKC').trim().replace(/\s+/g,' ');
-      return /(^|\.)javdb\.com$/i.test(b.hostname)&&/^https?:$/.test(b.protocol)&&
-        /^\/search\/?$/i.test(b.pathname)&&norm(a.searchParams.get('q'))===norm(b.searchParams.get('q'))&&
-        a.searchParams.get('sb')===b.searchParams.get('sb');
-    }catch{return false;}
-  }
-  async function fetchJavdb(entry){
-    const requested=mainSearchUrl(entry),{doc,url}=await fetchHtml(requested,true);
-    if(!matchingJavdbSearch(requested,url))throw new RequestError('搜索被重定向或排序改变，已保留原库',requested,'SEARCH_REDIRECT');
-    return parseJavdb(doc,url);
-  }
-  async function fetchSukebeiFC2(){const {doc,url}=await fetchHtml(FC2_BACKUP_URL,true);return parseSukebei(doc,url);}
   // The live site could not be inspected in the development environment.
   // Accept only actual same-site links with an identifiable FC2 record ID.
   // Never treat an unknown layout, blocked page, ad, or blank list as a successful baseline.
@@ -960,20 +960,91 @@
       if(numberInPath&&code&&numberInPath!==code&&!heading)continue;
       ids.add(id);u.hash='';
       out.push({source:'fc2db',id,title:explicitId(title)?title:'FC2-PPV-'+id+' '+title,url:u.href,date:textOf(card?.querySelector('time,.date,.release-date')),size:'',seeds:''});
-      if(out.length>=30)break;
     }
     if(out.length<2)throw new RequestError('FC2DB 列表结构尚未识别，旧底库已保留',FC2_URL,'PARSE');
     return out;
   }
-  async function fetchFc2db(){const {doc,url}=await fetchHtml(FC2_URL,true);return parseFc2db(doc,url);}
-  async function fetchFc2Preferred(){
-    // Opening the backup website explicitly requests same-site backup scanning.
-    if(isSukebeiSite())return {results:await fetchSukebeiFC2(),source:'sukebei',fallbackReason:''};
-    try{return {results:await fetchFc2db(),source:'fc2db',fallbackReason:''};}
+  // Follow only genuine, same-search pagination links supplied by the page.
+  // Never assume an unknown URL format or silently call a different search.
+  const MAX_SCAN_PAGES=4;
+  const resultId=r=>r.source+':'+r.id;
+  function searchPageIdentity(value,source){
+    try{
+      const u=new URL(value);if(!/^https?:$/.test(u.protocol))return null;
+      let path=decodeURIComponent(u.pathname).replace(/\/+$/,'')||'/',page=Number(u.searchParams.get('page')||1);
+      if(source==='1337x'){
+        const m=path.match(/^(\/sort-search\/.+\/time\/desc)\/(\d+)$/);if(!m)return null;
+        path=m[1];page=Number(m[2]);
+      }
+      if(!Number.isSafeInteger(page)||page<1)return null;
+      if(source==='javdb'&&!u.searchParams.has('f'))u.searchParams.set('f','all');
+      const params=[...u.searchParams.entries()].filter(([k])=>k!=='page').sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
+      return {signature:JSON.stringify([u.hostname.toLowerCase().replace(/^www\./,''),path,params]),page};
+    }catch{return null;}
+  }
+  function sameScanPage(requested,actual,source){
+    const a=searchPageIdentity(requested,source),b=searchPageIdentity(actual,source);
+    return !!a&&!!b&&a.signature===b.signature&&a.page===b.page;
+  }
+  function nextScanPage(doc,current,source){
+    const a=searchPageIdentity(current,source);if(!a)return '';
+    const links=doc.querySelectorAll('a[rel~="next"][href],link[rel~="next"][href],.pagination a[href],.pager a[href],a.pagination-next[href],a.next[href],li.next a[href]');
+    for(const link of links){
+      let href;try{href=new URL(link.getAttribute('href'),current).href;}catch{continue;}
+      const b=searchPageIdentity(href,source);
+      if(b&&b.signature===a.signature&&b.page===a.page+1)return href;
+    }
+    return '';
+  }
+  function sourceHistory(state,entry,source){
+    const k=keyOf(entry),snapshot=state.jpScanSnapshots?.[k+'::'+source];
+    const known=(state.keywordItems[k]||[]).filter(id=>state.items[id]?.source===source);
+    const ids=Array.isArray(snapshot?.ids)?snapshot.ids:[...known].sort((a,b)=>(Number(state.items[b]?.addedAt)||0)-(Number(state.items[a]?.addedAt)||0));
+    const gapIds=Array.isArray(snapshot?.gapIds)?snapshot.gapIds:[];
+    return {snapshot,known,ids,target:gapIds.length?gapIds:ids};
+  }
+  async function fetchScanPages(entry,state,source,initialUrl,parser){
+    const history=sourceHistory(state,entry,source),target=new Set(history.target);
+    const needed=Math.min(2,target.size),results=new Map();
+    let requested=initialUrl,pages=0,headIds=[],overlap=0,joined=false,reason='',unparsedRows=0;
+    const first=source==='fc2db'||source==='sukebei'?!hasFc2SourceBaseline(state,keyOf(entry),source):!state.baselineKeys[keyOf(entry)];
+    while(requested){
+      const {doc,url}=await fetchHtml(requested,true);
+      if(!sameScanPage(requested,url,source))throw new RequestError('搜索词、排序或页码发生变化，旧库未修改',requested,'SEARCH_REDIRECT');
+      const page=parser(doc,url);pages++;unparsedRows+=Number(page.unparsedRows)||0;
+      const oldSize=results.size;
+      if(pages===1)headIds=[...new Set(page.map(resultId))];
+      for(const r of page)if(!results.has(resultId(r)))results.set(resultId(r),r);
+      overlap=[...results.keys()].filter(id=>target.has(id)).length;
+      // An isolated pinned old result at the top is not sufficient coverage.
+      // Require a connection to the previous list near the end of the scanned window.
+      const window=[...results.keys()];
+      const tail=window.slice(-Math.max(3,Math.ceil(page.length/3)));
+      joined=overlap>=needed&&tail.some(id=>target.has(id));
+      if(first||!needed||joined)break;
+      if(pages>1&&results.size===oldSize){reason='下一页没有新结果，可能重复返回同一页';break;}
+      const next=nextScanPage(doc,url,source);
+      if(!next){reason='未充分接上历史结果，未识别到下一页';break;}
+      if(pages>=MAX_SCAN_PAGES){reason='已达到安全翻页上限，仍未充分接上历史结果';break;}
+      setProgress(entry.name+' · 正在核对第 '+(pages+1)+' 页');
+      await pauseScan(1700+Math.random()*1100);if(stopScan)throw cancelled();
+      requested=next;
+    }
+    const gap=(!first&&needed>0&&!joined)||unparsedRows>0;
+    if(unparsedRows)reason+=(reason?'；':'')+unparsedRows+' 条列表记录未解析成功';
+    return {results:[...results.values()],source,coverage:{pages,rows:results.size,headIds,overlap,gap,reason:gap?reason:'',gapIds:gap?[...target].slice(0,120):[]}};
+  }
+  async function fetch1337(entry,state){return fetchScanPages(entry,state,'1337x',mainSearchUrl(entry),parse1337);}
+  async function fetchJavdb(entry,state){return fetchScanPages(entry,state,'javdb',mainSearchUrl(entry),parseJavdb);}
+  async function fetchSukebeiFC2(entry,state){return fetchScanPages(entry,state,'sukebei',FC2_BACKUP_URL,parseSukebei);}
+  async function fetchFc2db(entry,state){return fetchScanPages(entry,state,'fc2db',FC2_URL,parseFc2db);}
+  async function fetchFc2Preferred(entry,state){
+    if(isSukebeiSite())return {...await fetchSukebeiFC2(entry,state),fallbackReason:''};
+    try{return {...await fetchFc2db(entry,state),fallbackReason:''};}
     catch(primary){
       if(stopScan||primary.code==='STOP')throw primary;
       setProgress('FC2DB 未成功，正在尝试备用 Sukebei…');
-      try{return {results:await fetchSukebeiFC2(),source:'sukebei',fallbackReason:primary.message||String(primary)};}
+      try{return {...await fetchSukebeiFC2(entry,state),fallbackReason:primary.message||String(primary)};}
       catch(backup){
         if(stopScan||backup.code==='STOP')throw backup;
         const err=new RequestError('FC2DB：'+(primary.message||String(primary))+'；Sukebei：'+(backup.message||String(backup)),primary.url||FC2_URL,primary.code==='VERIFY'||backup.code==='VERIFY'?'VERIFY':'FC2_BOTH');
@@ -1005,54 +1076,103 @@
       return values.year+'-'+values.month+'-'+values.day;
     }catch{return '';}
   }
-  function jpFreshGuard(state,entry,results,first,now,sourceHint=''){
-    const k=keyOf(entry),source=results[0]?.source||sourceHint||(!isFc2(entry)?'javdb':'');
-    const snapKey=k+'::'+source;
-    const snapshot=state.jpScanSnapshots?.[snapKey];
-    const previousInfo=state.scanInfo?.[k];
-    const priorSameSource=previousInfo?.source===source||(!previousInfo?.source&&source==='javdb');
-    const lastCheck=Number(snapshot?.at)||(priorSameSource?Number(previousInfo?.lastSuccess):0);
-    const previousDay=scanDay(lastCheck),today=scanDay(now);
-    const oldIds=new Set(Array.isArray(snapshot?.ids)?snapshot.ids:state.keywordItems[k]||[]);
-    const fullId=r=>r.source+':'+r.id;
-    const anchor=results.findIndex(r=>oldIds.has(fullId(r)));
-    const validDates=results.map(r=>calendarDay(r.date)).filter(Boolean);
-    const sorted=validDates.every((d,i)=>i===0||validDates[i-1]>=d);
-    const isFresh=(r,i)=>{
-      if(first||!previousDay)return false;
-      const day=calendarDay(r.date);
-      if(day){
-        if(day>today||day<previousDay)return false;
-        if(day>previousDay)return true;
-        // On the same day, a new ID must precede an existing result in an
-        // actually date-ordered list. A completely different page is not proof.
-        return sorted&&anchor>=0&&i<anchor;
-      }
-      // JAVDB without a recognizable date is not labeled as a new release.
-      // FC2 feeds can omit dates: require overlap with the prior actual page.
-      return source!=='javdb'&&!!snapshot&&anchor>=0&&i<anchor;
-    };
-    return {isFresh,snapKey,source,ids:results.map(fullId)};
+  function monitorDay(value){
+    const plain=calendarDay(value);if(plain)return plain;
+    // Accept complete English month/day/year dates, never infer a year for a partial date.
+    const m=String(value||'').trim().match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+['’]?(\d{2}|\d{4})(?:\s|$)/i);
+    if(!m)return '';
+    const month=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[1].slice(0,3).toLowerCase())+1;
+    return month?calendarDay((m[3].length===2?'20'+m[3]:m[3])+'-'+month+'-'+m[2]):'';
   }
-  function mergeResults(state,entry,results,isFirstBaseline,sourceHint=''){
+  // Date, identity and the previous actual page are independent evidence.
+  // Uncertain discoveries remain visible for review, never silently become NEW.
+  function scanFreshGuard(state,entry,results,first,now,sourceHint='',coverage={}){
+    const k=keyOf(entry),source=results[0]?.source||sourceHint||(entry.region==='en'?'1337x':!isFc2(entry)?'javdb':'');
+    const snapKey=k+'::'+source,{snapshot,ids:previousIds}=sourceHistory(state,entry,source);
+    const info=state.scanInfo[k],priorSameSource=info?.source===source||(!info?.source&&source===(entry.region==='en'?'1337x':'javdb'));
+    const lastCheck=Number(snapshot?.at)||(priorSameSource?Number(info?.lastSuccess):0)||0;
+    const previousDay=scanDay(lastCheck),today=scanDay(now),oldIds=new Set(previousIds);
+    // The verified pages are in sequence; an anchor on page two is equally useful.
+    const anchor=results.findIndex(r=>oldIds.has(resultId(r)));
+    const common=results.filter(r=>oldIds.has(resultId(r))).map(resultId);
+    const positions=new Map(previousIds.map((id,i)=>[id,i]));
+    const stableOrder=common.every((id,i)=>i===0||positions.get(common[i-1])<positions.get(id));
+    const dates=results.map(r=>monitorDay(r.date)).filter(Boolean);
+    const sorted=dates.every((day,i)=>i===0||dates[i-1]>=day);
+    const headProof=!!snapshot&&sorted&&stableOrder&&common.length>=Math.min(2,oldIds.size)&&anchor>=0;
+    const decide=(r,i)=>{
+      const day=monitorDay(r.date),beforeAnchor=headProof&&i<anchor;
+      const decision=(kind,reason)=>({kind,reason,day,from:lastCheck});
+      if(day>today&&entry.region==='jp'&&source!=='sukebei')return decision('future','尚未到预计发行日期');
+      if(first)return decision('baseline','首次静默建立底库');
+      if(day>today)return decision('review','日期晚于今天');
+      if(!previousDay)return decision('review','缺少上次成功扫描时间');
+      if(day&&day<previousDay)return decision(beforeAnchor?'review':'old',beforeAnchor?'日期较旧但出现在历史结果之前':'早于上次扫描日期');
+      if(day&&day>previousDay)return decision(sorted?'new':'review',sorted?'日期晚于上次扫描':'页面日期顺序异常');
+      if(day&&day===previousDay)return decision(beforeAnchor?'new':'review',beforeAnchor?'同日且位于已知结果之前':'同日但缺少可靠历史位置');
+      if(!day&&beforeAnchor&&(source==='1337x'||source==='fc2db'))return decision('new','最新排序页位于已知结果之前');
+      return decision('review',day?'日期无法确认':'日期缺失或格式无法确认');
+    };
+    return {decide,snapKey,source,snapshot,lastCheck};
+  }
+  function mergeResults(state,entry,results,isFirstBaseline,sourceHint='',coverage={}){
     const k=keyOf(entry),ids=new Set(state.keywordItems[k]||[]),now=Date.now();
-    const guard=entry.region==='jp'?jpFreshGuard(state,entry,results,isFirstBaseline,now,sourceHint):null;
-    let fresh=0,held=0;
+    results=[...new Map(results.map(r=>[resultId(r),r])).values()];
+    const guard=scanFreshGuard(state,entry,results,isFirstBaseline,now,sourceHint,coverage);
+    let fresh=0,held=0,review=0,old=0,future=0,duplicate=0,baseline=0;
     for(let i=0;i<results.length;i++){
-      const r=results[i],fullId=r.source+':'+r.id;
-      if(!has(state.items,fullId)){
-        const isNew=!isFirstBaseline&&(!guard||guard.isFresh(r,i));
-        if(isNew)fresh++;else if(guard&&!isFirstBaseline)held++;
-        state.items[fullId]={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew,seen:false,addedAt:now-i,magnet:''};
+      const r=results[i],fullId=resultId(r),d=guard.decide(r,i),existing=state.items[fullId];
+      const remember=(it,decision)=>{it.monitorReview={kind:decision.kind,reason:decision.reason,releaseDay:decision.day,foundAt:now,from:decision.from};};
+      if(!existing){
+        const it={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew:d.kind==='new',seen:false,addedAt:now-i,magnet:''};
+        if(d.kind==='new')fresh++;
+        else if(d.kind==='review'){review++;held++;remember(it,d);}
+        else if(d.kind==='future'){future++;held++;remember(it,d);}
+        else if(d.kind==='old'){old++;held++;}
+        else {baseline++;it.monitorBaseline=true;}
+        state.items[fullId]=it;
       }else{
-        // Existing NEW/seen flags and local metadata are not overwritten.
-        state.items[fullId]={...state.items[fullId],...r,fullId};
+        const it={...existing,...r,fullId};
+        const pending=existing.monitorReview;
+        // Future records were already cached. Promote only when actually observed
+        // again at or after their recorded release day, not merely when the clock changes.
+        const priorDate=monitorDay(existing.date),oldCheckDay=scanDay(guard.lastCheck);
+        const legacyFuture=!pending&&entry.region==='jp'&&r.source!=='sukebei'&&ids.has(fullId)&&oldCheckDay&&priorDate>oldCheckDay&&priorDate===d.day&&priorDate<=scanDay(now);
+        if(!it.seen&&!it.isNew&&!isFirstBaseline&&(legacyFuture||pending?.kind==='future'&&d.kind!=='future'&&d.day&&d.day>=pending.releaseDay&&d.day<=scanDay(now))){
+          it.isNew=true;delete it.monitorReview;fresh++;
+        }else if(!it.seen&&!it.isNew&&pending?.kind==='future'&&!isFirstBaseline){
+          if(d.kind==='future'){remember(it,d);future++;}
+          else {remember(it,{...d,kind:'review',reason:'原预计发行日期已变化，需要确认'});review++;held++;}
+        }else if(!it.seen&&!it.isNew&&pending?.kind==='review'&&!pending.releaseDay&&d.kind==='new'&&d.day&&d.day>scanDay(pending.from)&&pending.from){
+          it.isNew=true;delete it.monitorReview;fresh++;
+        }else if(!it.seen&&!it.isNew&&existing.monitorBaseline&&d.kind==='new'&&!ids.has(fullId)&&Number(existing.addedAt)>guard.lastCheck&&guard.lastCheck){
+          it.isNew=true;delete it.monitorBaseline;fresh++;
+        }else duplicate++;
+        state.items[fullId]=it;
       }
       ids.add(fullId);
     }
     state.keywordItems[k]=[...ids];state.counts[k]=ids.size;
-    if(guard?.source){state.jpScanSnapshots||={};state.jpScanSnapshots[guard.snapKey]={at:now,ids:guard.ids};}
-    return {fresh,held};
+    if(guard.source){
+      state.jpScanSnapshots||={};
+      const headIds=Array.isArray(coverage.headIds)?coverage.headIds:results.map(resultId);
+      // Preserve the earlier cutoff and missing anchor across incomplete scans.
+      state.jpScanSnapshots[guard.snapKey]={at:coverage.gap&&guard.lastCheck?guard.lastCheck:now,checkedAt:now,ids:headIds.length?headIds:guard.snapshot?.ids||[],gapIds:coverage.gap?coverage.gapIds||[]:[]};
+    }
+    return {fresh,held,review,old,future,duplicate,baseline};
+  }
+  function pendingReviewIds(state){
+    return listedIds(state).filter(id=>state.items[id]?.monitorReview?.kind==='review'&&!state.items[id].seen&&!state.items[id].isNew)
+      .sort((a,b)=>(state.items[b].monitorReview.foundAt||0)-(state.items[a].monitorReview.foundAt||0));
+  }
+  function monitorReviewHtml(state){
+    const ids=pendingReviewIds(state);
+    return '<div class="gxt-link-row"><div class="gxt-name">监控待确认</div><div class="gxt-sub">'+ids.length+' 条 · 有疑问的结果不计入 NEW，保留供核对</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="go-monitor-review">查看待确认</button></div></div>';
+  }
+  function resolveMonitorReview(id,isNew){
+    if(scanning||foreignLease())return toast('请等待扫描完成');
+    const state=loadState(),it=state.items[id];if(!it||it.monitorReview?.kind!=='review'||it.seen||it.isNew||!listedIds(state).includes(id))return;
+    it.isNew=isNew;it.seen=!isNew;delete it.monitorReview;delete it.monitorBaseline;saveState(state);render();
   }
   // Repair only unread flags on older dated JAVDB records added between the
   // two most recent recorded Japan scan runs. Never remove database records.
@@ -1143,7 +1263,7 @@
     const state=loadState();
     const previous=state.jobs[scope];
     if(mode==='resume')return pendingCount(previous)?previous:null;
-    const keys=mode==='single'?[key]:mode==='failed'?failureKeys(state,scope):scopeEntries(state,scope).map(keyOf);
+    const keys=mode==='single'?[key]:mode==='failed'?failureKeys(state,scope):mode==='coverage'?coverageKeys(state,scope):scopeEntries(state,scope).map(keyOf);
     if(!keys.length){toast(mode==='failed'?'当前区域没有失败项':'当前没有可扫描的关注项');return null;}
     if(pendingCount(previous)&&!confirm('该区域还有未完成扫描。开始新的扫描会替换旧扫描计划（已保存的结果不会丢失），确定？'))return null;
     state.jobs[scope]=newJob(scope,keys,mode);
@@ -1196,11 +1316,11 @@
           job.cursor++;job.skipped=(job.skipped||0)+1;saveState(before);lastJob=job;continue;
         }
         setProgress(`正在扫描 ${scopeLabel(scope)} ${job.cursor+1}/${job.keys.length}\n${e.name}\n${e.region==='jp'&&isFc2(e)?'按来源检查新增 / 首次静默建库':before.baselineKeys[k]?'检查新增':'首次：静默建底库（不标 NEW）'}`);
-        let results,source='',fallbackReason='';
+        let results,source='',fallbackReason='',coverage={};
         const fc2=e.region==='jp'&&isFc2(e);
         try{
-          if(fc2){const fetched=await fetchFc2Preferred();({results,source,fallbackReason}=fetched);}
-          else results=e.region==='en'?await fetch1337(e):await fetchJavdb(e);
+          const fetched=fc2?await fetchFc2Preferred(e,before):e.region==='en'?await fetch1337(e,before):await fetchJavdb(e,before);
+          ({results,source,coverage,fallbackReason=''}=fetched);
         }catch(err){
           if(stopScan||err.code==='STOP')break;
           if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
@@ -1226,12 +1346,15 @@
         if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
         if(entry){
           const first=fc2?!hasFc2SourceBaseline(current,k,source):!current.baselineKeys[k];
-          const merged=mergeResults(current,entry,results,first,source);
+          const merged=mergeResults(current,entry,results,first,source,coverage);
           j.newItems=(j.newItems||0)+merged.fresh;j.heldOld=(j.heldOld||0)+merged.held;
+          j.reviewItems=(j.reviewItems||0)+merged.review;j.oldItems=(j.oldItems||0)+merged.old;j.futureItems=(j.futureItems||0)+merged.future;
+          j.checkedRows=(j.checkedRows||0)+coverage.rows;j.pages=(j.pages||0)+coverage.pages;
+          if(coverage.gap)j.coverageWarnings=[...new Set([...(j.coverageWarnings||[]),entry.name])];
           if(fc2)current.fc2SourceBaselines[fc2SourceKey(k,source)]=true;
           const now=Date.now();
           current.baselineKeys[k]=true;current.updatedAt=now;
-          current.scanInfo[k]={status:'ok',lastAttempt:now,lastSuccess:now,error:'',...(fc2?{source,fallbackReason}:{})};
+          current.scanInfo[k]={status:'ok',lastAttempt:now,lastSuccess:now,error:'',source,...(fc2?{fallbackReason}:{}),coverage:{pages:coverage.pages,rows:coverage.rows,overlap:coverage.overlap,gap:coverage.gap,reason:coverage.reason},diagnostics:merged};
           if(entry.region==='en')current.enUpdatedAt=now;else current.jpUpdatedAt=now;
           current.lastError='';
           j.ok=(j.ok||0)+1;
@@ -1259,7 +1382,7 @@
           const state=loadState();lastJob=state.jobs[scope]||lastJob;
           const remaining=pendingCount(lastJob);
           if(lastJob&&!remaining)delete state.jobs[scope];
-          state.scanHistory.unshift({scope,startedAt:lastJob?.createdAt||0,endedAt:Date.now(),newItems:lastJob?.newItems||0,heldOld:lastJob?.heldOld||0,status:runtimeError?'异常暂停':stopped?'已停止':remaining?'暂停':'扫描完成',fc2Fallback:lastJob?.fc2Fallback||0,ok:lastJob?.ok||0,failed:lastJob?.failed||0,skipped:lastJob?.skipped||0,pending:remaining,failedNames:Array.isArray(lastJob?.failedNames)?lastJob.failedNames:[],pendingFailure:remaining&&state.scanInfo[lastJob.keys[lastJob.cursor]]?.status==='failed'?(entryByKey(state,lastJob.keys[lastJob.cursor])?.name||''): '',error:runtimeError||state.lastError||''});
+          state.scanHistory.unshift({scope,startedAt:lastJob?.createdAt||0,endedAt:Date.now(),newItems:lastJob?.newItems||0,heldOld:lastJob?.heldOld||0,reviewItems:lastJob?.reviewItems||0,oldItems:lastJob?.oldItems||0,futureItems:lastJob?.futureItems||0,checkedRows:lastJob?.checkedRows||0,pages:lastJob?.pages||0,coverageWarnings:lastJob?.coverageWarnings||[],status:runtimeError?'异常暂停':stopped?'已停止':remaining?'暂停':'扫描完成',fc2Fallback:lastJob?.fc2Fallback||0,ok:lastJob?.ok||0,failed:lastJob?.failed||0,skipped:lastJob?.skipped||0,pending:remaining,failedNames:Array.isArray(lastJob?.failedNames)?lastJob.failedNames:[],pendingFailure:remaining&&state.scanInfo[lastJob.keys[lastJob.cursor]]?.status==='failed'?(entryByKey(state,lastJob.keys[lastJob.cursor])?.name||''): '',error:runtimeError||state.lastError||''});
           state.scanHistory=state.scanHistory.slice(0,30);
           saveState(state);
           if(successfulThisRun>0)safeAutoBackup(state,backupId,backupLabel);
@@ -1267,7 +1390,7 @@
       }catch(err){runtimeError=runtimeError||err.message;}
       finally{releaseLease();}
       const pending=pendingCount(lastJob);
-      const summary=`扫描${runtimeError?'异常暂停':stopped?'已停止':pending?'已暂停':'完成'}：成功 ${lastJob?.ok||0}，失败 ${lastJob?.failed||0}，实际 NEW ${lastJob?.newItems||0}${lastJob?.heldOld?'，旧片或待确认 '+lastJob.heldOld:''}${lastJob?.skipped?'，跳过 '+lastJob.skipped:''}${lastJob?.fc2Fallback?'，FC2备用 '+lastJob.fc2Fallback:''}${pending?'，未完成 '+pending+'，下次可继续扫描':''}${Array.isArray(lastJob?.failedNames)&&lastJob.failedNames.length?'\n失败项：'+lastJob.failedNames.join('、'):''}${runtimeError?'\n'+runtimeError:''}`;
+      const summary=`扫描${runtimeError?'异常暂停':stopped?'已停止':pending?'已暂停':'完成'}：成功 ${lastJob?.ok||0}，失败 ${lastJob?.failed||0}，实际 NEW ${lastJob?.newItems||0}${lastJob?.reviewItems?'，待确认 '+lastJob.reviewItems:''}${lastJob?.oldItems?'，旧片 '+lastJob.oldItems:''}${lastJob?.futureItems?'，尚未发行 '+lastJob.futureItems:''}${lastJob?.coverageWarnings?.length?'\n可能漏报（覆盖不足）：'+lastJob.coverageWarnings.join('、'):''}${lastJob?.skipped?'，跳过 '+lastJob.skipped:''}${lastJob?.fc2Fallback?'，FC2备用 '+lastJob.fc2Fallback:''}${pending?'，未完成 '+pending+'，下次可继续扫描':''}${Array.isArray(lastJob?.failedNames)&&lastJob.failedNames.length?'\n失败项：'+lastJob.failedNames.join('、'):''}${runtimeError?'\n'+runtimeError:''}`;
       try{render();}catch(err){console.warn('[gxt] render',err);}
       toast(summary);alert(summary);
     }
@@ -1332,13 +1455,13 @@
   }
   function markSeenByKey(key){
     const state=loadState();
-    for(const id of state.keywordItems[key]||[]){const it=state.items[id];if(it){it.seen=true;it.isNew=false;}}
+    for(const id of state.keywordItems[key]||[]){const it=state.items[id];if(it&&!it.monitorReview){it.seen=true;it.isNew=false;}}
     saveState(state);render();
   }
   function markAllSeen(){
     const state=loadState();
     if(globalStats(state).unread&&!confirm('将所有未读标为已看？'))return;
-    for(const id of Object.keys(state.items)){state.items[id].seen=true;state.items[id].isNew=false;}
+    for(const id of Object.keys(state.items)){if(!state.items[id].monitorReview){state.items[id].seen=true;state.items[id].isNew=false;}}
     saveState(state);render();toast('已全部标为已看');
   }
   function addWatch(){
@@ -1385,6 +1508,7 @@
       if(state.baselineKeys[key])state.baselineKeys[next]=true;
       for(const source of ['fc2db','sukebei'])if(state.fc2SourceBaselines[fc2SourceKey(key,source)])state.fc2SourceBaselines[fc2SourceKey(next,source)]=true;
       if(state.scanInfo[key])state.scanInfo[next]={...state.scanInfo[key]};
+      for(const source of ['1337x','javdb','fc2db','sukebei']){const snap=state.jpScanSnapshots[fc2SourceKey(key,source)];if(snap&&e.name===updated.name)state.jpScanSnapshots[fc2SourceKey(next,source)]=snap;}
       for(const id of ids){
         const it=state.items[id];
         if(it&&it.keyword===e.name&&it.catId===e.catId){it.keyword=updated.name;it.catId=updated.catId;}
@@ -1510,6 +1634,8 @@
       if(action==='repair-jp-new'){repairJapaneseNew();return;}
       if(action==='undo-jp-new'){undoJapaneseNewRepair();return;}
       if(action==='go-scans'){view={type:'scans'};render();return;}
+      if(action==='go-monitor-review'){view={type:'monitor-review'};render();return;}
+      if(action==='monitor-confirm'||action==='monitor-ignore'){resolveMonitorReview(el.dataset.id,action==='monitor-confirm');return;}
       if(action==='go-ext-settings'){view={type:'ext-settings'};render();return;}
       if(action==='ext-cat'){view={type:'ext-edit',catId:el.dataset.cat};extScope='global';render();return;}
       if(action==='open-scope'){const scope=el.dataset.scope;if(['en','jp','fc2'].includes(scope))openUrl(scopeUrl(scope)+ENTRY_HASH);return;}
@@ -1532,7 +1658,7 @@
       if(action==='mark-all-seen'){markAllSeen();return;}
       if(action==='seen-item'){
         const state=loadState(),it=state.items[el.dataset.id];
-        if(it){it.seen=true;it.isNew=false;saveState(state);render();}return;
+        if(it){it.seen=true;it.isNew=false;delete it.monitorReview;saveState(state);render();}return;
       }
       if(action==='copy'){copyText(el.dataset.text,'已复制磁力链接');return;}
       if(action==='get-magnet'){fetchMagnetById(el.dataset.id);return;}
@@ -1559,8 +1685,8 @@
       if(action==='ext-scope'){extScope=view.catId||el.dataset.scope==='global'?'global':'entry';render();return;}
       if(['ext-add','ext-change','ext-delete','ext-up','ext-down','ext-reset'].includes(action)){editExternal(action,Number(el.dataset.index));return;}
       if(action==='add-watch'){addWatch();return;}
-      if(['scan-current','scan-one','scan-failed','scan-resume'].includes(action)){
-        const mode=action==='scan-one'?'single':action==='scan-failed'?'failed':action==='scan-resume'?'resume':'all';
+      if(['scan-current','scan-one','scan-failed','scan-resume','scan-coverage'].includes(action)){
+        const mode=action==='scan-one'?'single':action==='scan-failed'?'failed':action==='scan-resume'?'resume':action==='scan-coverage'?'coverage':'all';
         scanRequested(mode,el.dataset.key,el.dataset.scope).catch(err=>{alert('扫描失败：'+err.message);try{render();}catch{}});
         return;
       }
