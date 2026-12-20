@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.6
+// @version      1.7.7
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -41,6 +41,7 @@
 
   const STORE_KEY = 'gxt_watch_state_v2';
   const LOCK_KEY = STORE_KEY + '_scan_lease';
+  const STOP_REQUEST_KEY = STORE_KEY + '_scan_stop_request';
   const UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_6_0';
   const ENTRY_HASH = '#gxt-nav';
   const BEFORE_RESTORE_KEY = STORE_KEY + '_before_restore';
@@ -50,6 +51,8 @@
   const TAB_ID = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   const LEASE_MS = 180000;
   let leaseTimer = null, failureDecision = null, activeScope = null, extScope = 'entry';
+  let activeLeaseId=null,handoffLeaseId=null,handoffOp='',handoffBusy=false,handoffStatus='',remoteStop=false;
+  const HANDOFF_WAIT_MS=3500, HANDOFF_RESERVE_MS=20000;
   const JP_KEYWORD_MAP = {
     'Caribbeancom': 'カリビアンコム',
     '1pondo': '一本道',
@@ -166,9 +169,15 @@
       GM_setValue(UPGRADE_BACKUP_KEY,{createdAt:Date.now(),state:JSON.parse(JSON.stringify(old))});
     }catch(err){console.warn('[gxt] upgrade backup',err);}
   }
-  function readLease(){const l=GM_getValue(LOCK_KEY,null);return isRecord(l)&&Number(l.expires)>Date.now()?l:null;}
-  function foreignLease(){const l=readLease();return l&&l.owner!==TAB_ID;}
-  function requireWritable(){if(foreignLease())throw new Error('另一个标签页正在扫描，请先在该标签页停止扫描');}
+  function readLease(){const l=GM_getValue(LOCK_KEY,null);return isRecord(l)&&typeof l.owner==='string'&&Number(l.expires)>Date.now()?l:null;}
+  function foreignLease(){const l=readLease();return l&&l.owner!==TAB_ID?l:null;}
+  function sameLease(a,b){return !!a&&!!b&&a.owner===b.owner&&(a.leaseId||'')===(b.leaseId||'');}
+  function leaseToken(){return TAB_ID+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
+  function requireWritable(){
+    if(handoffBusy)throw new Error('正在停止其他扫描，请稍候');
+    if((scanning||activeLeaseId)&&!ownsLease())throw new Error('扫描锁已失效，已保存的进度保留');
+    if(foreignLease())throw new Error('另一个标签页正在扫描，请使用“停止其他标签页扫描”');
+  }
   function saveState(s) {requireWritable();GM_setValue(STORE_KEY,JSON.parse(JSON.stringify(s)));}
   // Frequency affects only the navigation order, never scanning order or baseline IDs.
   function clickCount(state,key){return Number(state.clickStats?.[key]?.count)||0;}
@@ -214,20 +223,87 @@
       return false;
     }
   }
+  function ownsLease(){const l=readLease();return !!activeLeaseId&&l?.owner===TAB_ID&&l.leaseId===activeLeaseId;}
+  function checkRemoteStop(){
+    const req=GM_getValue(STOP_REQUEST_KEY,null);
+    if(!activeLeaseId||!isRecord(req)||!(Number(req.expires)>Date.now())||req.owner!==TAB_ID||req.leaseId!==activeLeaseId)return false;
+    requestStop(true);return true;
+  }
+  function leaseHeartbeat(){
+    if(!ownsLease()){if(scanning)requestStop(true);return;}
+    if(checkRemoteStop()||stopScan)return;
+    const lease=readLease();
+    if(lease?.owner===TAB_ID&&lease.leaseId===activeLeaseId&&Number(lease.expires)-Date.now()<=LEASE_MS-15000){
+      GM_setValue(LOCK_KEY,{owner:TAB_ID,leaseId:activeLeaseId,expires:Date.now()+LEASE_MS});
+    }
+  }
   function acquireLease(){
-    if(foreignLease())return false;
-    GM_setValue(LOCK_KEY,{owner:TAB_ID,expires:Date.now()+LEASE_MS});
-    if(readLease()?.owner!==TAB_ID)return false;
-    leaseTimer=setInterval(()=>{
-      if(readLease()?.owner===TAB_ID)GM_setValue(LOCK_KEY,{owner:TAB_ID,expires:Date.now()+LEASE_MS});
-      else if(scanning)requestStop();
-    },15000);
+    if(handoffBusy||foreignLease()||activeLeaseId)return false;
+    const leaseId=leaseToken();
+    GM_setValue(LOCK_KEY,{owner:TAB_ID,leaseId,expires:Date.now()+LEASE_MS});
+    const l=readLease();if(l?.owner!==TAB_ID||l.leaseId!==leaseId)return false;
+    activeLeaseId=leaseId;handoffLeaseId=null;handoffStatus='';
+    // Poll only while scanning; no additional extension permissions required.
+    leaseTimer=setInterval(leaseHeartbeat,1000);
     return true;
   }
-  function ownsLease(){return readLease()?.owner===TAB_ID;}
   function releaseLease(){
     if(leaseTimer!==null){clearInterval(leaseTimer);leaseTimer=null;}
     if(ownsLease())GM_setValue(LOCK_KEY,null);
+    activeLeaseId=null;
+  }
+  function releaseHandoffReservation(){
+    const l=readLease();
+    if(handoffLeaseId&&l?.owner===TAB_ID&&l.leaseId===handoffLeaseId)GM_setValue(LOCK_KEY,null);
+    handoffLeaseId=null;
+  }
+  function handoffDelay(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
+  function scanLockHtml(){
+    if(handoffBusy)return '<div class="gxt-note">正在停止其他标签页扫描… 已保存的进度不会删除。</div>';
+    if(foreignLease())return '<div class="gxt-note"><b>其他标签页占用了扫描</b><div>可在这里停止旧扫描并保留断点。</div><div class="gxt-btn-row"><button class="gxt-btn red" data-action="stop-other-scan">停止其他标签页扫描</button></div></div>';
+    return handoffStatus?'<div class="gxt-status"><span>'+esc(handoffStatus)+'</span></div>':'';
+  }
+  function refreshLeaseView(){
+    if(!root||root.style.display!=='flex'||scanning)return;
+    try{
+      const box=root.querySelector('#gxt-scan-lock-state');if(box)box.innerHTML=scanLockHtml();
+      const state=loadState();renderNav(state,globalStats(state));
+    }catch(err){console.warn('[gxt] scan lock status',err);}
+  }
+  async function stopOtherScan(){
+    if(scanning)return toast('本标签页正在扫描，请点停止');
+    if(handoffBusy)return;
+    const target=foreignLease();
+    if(!target){handoffStatus='没有其他扫描占用，可继续扫描';refreshLeaseView();return toast(handoffStatus);}
+    const op=leaseToken();handoffOp=op;handoffBusy=true;handoffStatus='';refreshLeaseView();
+    let status='';
+    try{
+      // Target the exact old scan, not every scan that tab may start in future.
+      GM_setValue(STOP_REQUEST_KEY,{owner:target.owner,leaseId:target.leaseId||'',requestId:op,expires:Date.now()+LEASE_MS});
+      const start=Date.now();
+      for(let i=0;i<7;i++){
+        await handoffDelay(500);if(handoffOp!==op)return;
+        const current=foreignLease();
+        if(!current){status='其他扫描已停止，可继续扫描';return;}
+        if(!sameLease(target,current)){status='扫描占用已变化，请再次确认';return;}
+        if(Date.now()-start>=HANDOFF_WAIT_MS)break;
+      }
+      // An unrefreshed older script may not understand STOP_REQUEST_KEY. Do not
+      // clear the lock: reserve it for this tab, so legacy ownership checks fail
+      // and an in-flight legacy scan cannot proceed into its next write.
+      const current=foreignLease();
+      if(!current){status='其他扫描已停止，可继续扫描';return;}
+      if(!sameLease(target,current)){status='扫描占用已变化，请再次确认';return;}
+      const reservation={owner:TAB_ID,leaseId:leaseToken(),expires:Date.now()+HANDOFF_RESERVE_MS,kind:'handoff'};
+      handoffLeaseId=reservation.leaseId;GM_setValue(LOCK_KEY,reservation);
+      await handoffDelay(1500);if(handoffOp!==op)return;
+      if(sameLease(readLease(),reservation))status='旧扫描锁已接管，可继续扫描；原进度已保留';
+      else if(!foreignLease())status='扫描锁已释放，可继续扫描';
+      else status='仍有其他扫描占用，请再试一次';
+    }catch(err){status='停止其他扫描失败：'+(err.message||String(err));console.warn('[gxt] scan handoff',err);}
+    finally{
+      if(handoffOp===op){handoffOp='';handoffBusy=false;handoffStatus=status;refreshLeaseView();if(status)toast(status);}
+    }
   }
   function scopeHere(){return isEnSite()?'en':isJpSite()?'jp':(isFc2dbSite()||isSukebeiSite())?'fc2':null;}
   function scopeFor(e){return e.region==='en'?'en':isFc2(e)?'fc2':'jp';}
@@ -721,7 +797,7 @@
         return `<button class="gxt-stat-card" data-action="open-cat" data-cat="${c.id}"><span class="gxt-stat-top"><span class="gxt-stat-mark" aria-hidden="true">${c.unit==='位'?'人':'▤'}</span><span class="big">${esc(c.label)}</span>${fresh?`<span class="gxt-badge">NEW ${fresh}</span>`:''}</span><span class="small">${list.length} ${c.unit} · 入库 ${total} 部</span></button>`;
       }).join('');
       const scan=scanOverview(state);
-      bodyEl.innerHTML=`${searchField(watchQuery,'搜索关注名称或系列')}<div id="gxt-search-results" hidden></div><div id="gxt-home-dashboard">
+      bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${searchField(watchQuery,'搜索关注名称或系列')}<div id="gxt-search-results" hidden></div><div id="gxt-home-dashboard">
         <div class="gxt-overview"><div class="gxt-overview-grid"><div class="gxt-overview-cell">已入库<span class="gxt-overview-number">${g.total.toLocaleString('zh-CN')}</span></div><button class="gxt-overview-cell" data-action="go-unread">未读更新<span class="gxt-overview-number ${g.unread?'has-new':''}">${g.unread}</span></button></div><div class="gxt-overview-foot">最近成功扫描：${esc(fmtTime(state.updatedAt))}<br>欧美 ${g.en} · 日本 ${g.jp}</div></div>
         <div class="gxt-stats-grid">${cards}</div>
         ${!state.watchlist.length?'<div class="gxt-note">还没有关注项。可在备份中导入旧数据，或手动添加关注。</div>':''}
@@ -767,7 +843,7 @@
       bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${items.map(it=>itemHtml(it,it.keyword,true)).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
     }else if(view.type==='scans'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">扫描记录</div><div class="gxt-sub">失败重扫 · 断点续扫</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
-      bodyEl.innerHTML=`<div class="gxt-status"><span>${scanning?'本次扫描正在运行':foreignLease()?'其他标签页正在扫描':'请选择需要扫描的区域'}</span></div>
+      bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div><div class="gxt-status"><span>${scanning?'本次扫描正在运行':'请选择需要扫描的区域'}</span></div>
         ${['en','jp','fc2'].map(scope=>scanAreaHtml(state,scope)).join('')}
         ${monitorReviewHtml(state)}
         ${jpRepairHtml(state)}
@@ -818,7 +894,8 @@
   }
   function renderNav(state,g){
     const scope=scopeHere(),label=pendingCount(state.jobs[scope])?'继续扫描':isEnSite()?'扫描欧美':isJpSite()?'扫描日本':(isFc2dbSite()||isSukebeiSite())?'扫描FC2':'扫描';
-    navEl.innerHTML=`<button class="${view.type==='home'?'active':''}" data-action="back-home"><span class="gxt-nav-icon">⌂</span>首页</button><button class="${view.type==='unread'?'active':''}" data-action="go-unread"><span class="gxt-nav-icon">◉</span>未读 ${g.unread}</button><button class="primary" data-action="scan-current" ${scanning?'disabled':''}><span class="gxt-nav-icon">▣</span>${scanning?'扫描中…':label}</button>${scanning?'<button data-action="stop-scan"><span class="gxt-nav-icon">■</span>停止</button>':''}<button class="${view.type==='backup'?'active':''}" data-action="go-backup"><span class="gxt-nav-icon">▤</span>备份</button>`;
+    const other=!!foreignLease(),scanAction=other&&!scanning?'stop-other-scan':'scan-current';
+    navEl.innerHTML=`<button class="${view.type==='home'?'active':''}" data-action="back-home"><span class="gxt-nav-icon">⌂</span>首页</button><button class="${view.type==='unread'?'active':''}" data-action="go-unread"><span class="gxt-nav-icon">◉</span>未读 ${g.unread}</button><button class="primary" data-action="${scanAction}" ${scanning||handoffBusy?'disabled':''}><span class="gxt-nav-icon">▣</span>${scanning?'扫描中…':handoffBusy?'正在停止…':other?'停止其他扫描':label}</button>${scanning?'<button data-action="stop-scan"><span class="gxt-nav-icon">■</span>停止</button>':''}<button class="${view.type==='backup'?'active':''}" data-action="go-backup"><span class="gxt-nav-icon">▤</span>备份</button>`;
   }
   function setProgress(text){
     if(!progressEl)return;
@@ -834,7 +911,7 @@
   async function fetchWithTimeout(url,timeout=15000,scanRequest=false){
     const u=new URL(url,location.href);
     if(!['https:','http:'].includes(u.protocol))throw new Error('无效请求地址');
-    if(scanRequest&&stopScan)throw cancelled();
+    if(scanRequest&&(stopScan||scanning&&(checkRemoteStop()||!ownsLease()))){if(scanning&&!ownsLease())requestStop(true);throw cancelled();}
     if(u.origin!==location.origin){
       if(typeof GM_xmlhttpRequest!=='function')throw new RequestError('浏览器不支持跨域请求，请打开目标网站后再试',u.href,'CROSS_ORIGIN');
       return await new Promise((resolve,reject)=>{
@@ -1248,13 +1325,15 @@
     setProgress('等待处理失败项：'+e.name);
     return new Promise(resolve=>{failureDecision=resolve;});
   }
-  function requestStop(){
+  function requestStop(remote=false){
     if(!scanning)return;
+    if(remote)remoteStop=true;
+    if(stopScan)return;
     stopScan=true;
     if(activeAbort)activeAbort();
     if(waitCancel)waitCancel();
     if(failureDecision)finishFailureDecision('stop');
-    toast('正在停止扫描，断点将保留…');
+    if(!remote)toast('正在停止扫描，断点将保留…');
   }
   function newJob(scope,keys,mode){
     return {scope,keys:[...new Set(keys)],cursor:0,mode,createdAt:Date.now(),ok:0,failed:0,skipped:0,failedNames:[]};
@@ -1272,6 +1351,8 @@
   }
   async function scanRequested(mode='all',key=null,requestedScope=null){
     if(scanning){toast('正在扫描，请先停止');return;}
+    if(handoffBusy){toast('正在停止其他扫描，请稍候');return;}
+    if(foreignLease()){refreshLeaseView();toast('请点击“停止其他标签页扫描”');return;}
     requireWritable();
     const here=scopeHere(),state=loadState();
     let scope=requestedScope||here;
@@ -1282,24 +1363,30 @@
     }
     if(!['en','jp','fc2'].includes(scope)){alert('请先到目标站点再扫描');return;}
     if(mode==='all'&&pendingCount(state.jobs[scope]))mode='resume';
-    // If a different source page is needed, persist the queue before navigating.
+    if(!acquireLease()){refreshLeaseView();toast('扫描锁已被占用，请点击停止其他扫描');return;}
+    // Short handover stabilization for actual scanning, including competing clicks.
+    // Keep navigation to another site synchronous with the original click.
+    if(scope===here){
+      await handoffDelay(200);
+      if(!ownsLease()){releaseLease();refreshLeaseView();toast('扫描锁已变化，请再试');return;}
+    }
+    if(checkRemoteStop()){releaseLease();refreshLeaseView();return;}
+    let job;
+    try{
+      job=ensureJob(scope,mode,key);
+      if(!job){releaseLease();return;}
+    }catch(e){releaseLease();throw e;}
     if(scope!==here){
-      const job=ensureJob(scope,mode,key);
-      if(!job)return;
+      releaseLease();
       alert('已准备扫描任务。打开目标站点后，点击“继续扫描”即可。');
       openUrl(scopeUrl(scope)+ENTRY_HASH);
       return;
     }
-    if(!acquireLease()){toast('另一个标签页正在扫描，请先停止它');return;}
-    try{
-      const job=ensureJob(scope,mode,key);
-      if(!job){releaseLease();return;}
-    }catch(e){releaseLease();throw e;}
     await runScan(scope);
   }
   async function scanCurrentSite(){return scanRequested('all');}
   async function runScan(scope){
-    scanning=true;stopScan=false;activeScope=scope;
+    scanning=true;stopScan=false;remoteStop=false;activeScope=scope;
     let runtimeError='',successfulThisRun=0;
     const backupId=TAB_ID+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
     const backupLabel=scopeLabel(scope)+'扫描自动备份';
@@ -1307,7 +1394,8 @@
     try{
       render();
       while(!stopScan){
-        if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
+        if(checkRemoteStop())break;
+        if(!ownsLease()){requestStop(true);break;}
         const before=loadState(),job=before.jobs[scope];
         if(!pendingCount(job)){lastJob=job||lastJob;break;}
         lastJob=job;
@@ -1322,17 +1410,17 @@
           const fetched=fc2?await fetchFc2Preferred(e,before):e.region==='en'?await fetch1337(e,before):await fetchJavdb(e,before);
           ({results,source,coverage,fallbackReason=''}=fetched);
         }catch(err){
-          if(stopScan||err.code==='STOP')break;
-          if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
+          if(stopScan||err.code==='STOP'||checkRemoteStop())break;
+          if(!ownsLease()){requestStop(true);break;}
           const current=loadState();
           current.scanInfo[k]={...current.scanInfo[k],status:'failed',lastAttempt:Date.now(),error:err.message||String(err)};
           current.lastError=e.name+': '+(err.message||String(err));
           saveState(current);
           console.warn('[gxt]',e.name,err);
           const decision=await askScanFailure(e,err);
-          if(decision==='stop'||stopScan)break;
+          if(decision==='stop'||stopScan||checkRemoteStop())break;
           if(decision==='retry')continue;
-          if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
+          if(!ownsLease()){requestStop(true);break;}
           const after=loadState(),j=after.jobs[scope];
           if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
           j.cursor++;j.failed=(j.failed||0)+1;j.failedNames=[...(Array.isArray(j.failedNames)?j.failedNames:[]),e.name];
@@ -1340,8 +1428,8 @@
           if(pendingCount(j))await pauseScan(1700);
           continue;
         }
-        if(stopScan)break;
-        if(!ownsLease())throw new Error('扫描锁已失效，已保留进度');
+        if(stopScan||checkRemoteStop())break;
+        if(!ownsLease()){requestStop(true);break;}
         const current=loadState(),j=current.jobs[scope],entry=entryByKey(current,k);
         if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
         if(entry){
@@ -1374,8 +1462,9 @@
       runtimeError=err.message||String(err);
       console.error('[gxt] scan',err);
     }finally{
-      const stopped=stopScan;
-      scanning=false;stopScan=false;activeScope=null;activeAbort=null;waitCancel=null;
+      const stoppedElsewhere=remoteStop||!ownsLease();
+      const stopped=stopScan||stoppedElsewhere;
+      scanning=false;stopScan=false;remoteStop=false;activeScope=null;activeAbort=null;waitCancel=null;
       finishFailureDecision('stop');setProgress('');
       try{
         if(ownsLease()){
@@ -1392,7 +1481,7 @@
       const pending=pendingCount(lastJob);
       const summary=`扫描${runtimeError?'异常暂停':stopped?'已停止':pending?'已暂停':'完成'}：成功 ${lastJob?.ok||0}，失败 ${lastJob?.failed||0}，实际 NEW ${lastJob?.newItems||0}${lastJob?.reviewItems?'，待确认 '+lastJob.reviewItems:''}${lastJob?.oldItems?'，旧片 '+lastJob.oldItems:''}${lastJob?.futureItems?'，尚未发行 '+lastJob.futureItems:''}${lastJob?.coverageWarnings?.length?'\n可能漏报（覆盖不足）：'+lastJob.coverageWarnings.join('、'):''}${lastJob?.skipped?'，跳过 '+lastJob.skipped:''}${lastJob?.fc2Fallback?'，FC2备用 '+lastJob.fc2Fallback:''}${pending?'，未完成 '+pending+'，下次可继续扫描':''}${Array.isArray(lastJob?.failedNames)&&lastJob.failedNames.length?'\n失败项：'+lastJob.failedNames.join('、'):''}${runtimeError?'\n'+runtimeError:''}`;
       try{render();}catch(err){console.warn('[gxt] render',err);}
-      toast(summary);alert(summary);
+      if(!stoppedElsewhere){toast(summary);alert(summary);}else if(root&&root.style.display==='flex')toast('扫描已在其他标签页停止，已保存进度保留');
     }
   }
 
@@ -1691,6 +1780,7 @@
         return;
       }
       if(action==='stop-scan'){requestStop();return;}
+      if(action==='stop-other-scan'){void stopOtherScan();return;}
       if(action==='go-1337'){openUrl(scopeUrl('en')+ENTRY_HASH);return;}
       if(action==='go-javdb'){openUrl(scopeUrl('jp')+ENTRY_HASH);return;}
       if(action==='backup-download'){downloadBackup(loadState(),'关注库备份');return;}
@@ -2511,6 +2601,7 @@
   if(typeof GM_registerMenuCommand==='function'){
     GM_registerMenuCommand('打开新种导航',openPanel);
     GM_registerMenuCommand('复制固定入口',copyEntry);
+    GM_registerMenuCommand('停止其他标签页扫描',()=>{openPanel();void stopOtherScan();});
   }
   injectFab();
   openEntryIfRequested();
@@ -2518,8 +2609,12 @@
   setTimeout(injectFab,500);setTimeout(injectFab,1500);setTimeout(injectFab,3000);
   window.addEventListener('pagehide',()=>{
     if(previewSession)previewSession.stopped=true;
-    if(scanning){requestStop();releaseLease();}
+    handoffOp='';handoffBusy=false;
+    if(scanning)requestStop(true);
+    if(activeLeaseId)releaseLease();
+    releaseHandoffReservation();
   });
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(scanning)leaseHeartbeat();else refreshLeaseView();}});
   init1337Previews();
   initPreviewCalibration();
   initJpLargeCards();
