@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.1
+// @version      1.7.2
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -44,6 +44,7 @@
   const UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_6_0';
   const ENTRY_HASH = '#gxt-nav';
   const BEFORE_RESTORE_KEY = STORE_KEY + '_before_restore';
+  const JP_NEW_REPAIR_KEY = STORE_KEY + '_jp_new_repair_v1';
   const AUTO_BACKUP_KEYS = [0,1,2].map(i=>STORE_KEY+'_auto_backup_'+i);
   const AUTO_BACKUP_ERROR = STORE_KEY + '_auto_backup_error';
   const TAB_ID = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
@@ -113,7 +114,7 @@
     return result;
   }
   function emptyState() {
-    return {watchlist:defaultWatchlist(), baselineKeys:{}, fc2SourceBaselines:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, external:{entries:{},categories:{},migrationVersion:5}, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
+    return {watchlist:defaultWatchlist(), baselineKeys:{}, fc2SourceBaselines:{}, jpScanSnapshots:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, external:{entries:{},categories:{},migrationVersion:5}, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
   }
   function normalizeState(s) {
     if (!isRecord(s)) return emptyState();
@@ -122,6 +123,7 @@
     s.watchlist=raw.filter(e => isRecord(e) && categoryOf(e.catId) && typeof e.name==='string' && e.name.trim()).map(e=>({catId:e.catId,region:categoryOf(e.catId).region,name:e.name.trim()})).filter(e=>{const k=keyOf(e);if(seen.has(k))return false;seen.add(k);return true;});
     s.baselineKeys=record(s.baselineKeys);
     s.fc2SourceBaselines=record(s.fc2SourceBaselines);
+    s.jpScanSnapshots=record(s.jpScanSnapshots);
     s.counts=record(s.counts);
     s.keywordItems=record(s.keywordItems);
     s.items=record(s.items);
@@ -643,6 +645,7 @@
   }
   function scanHistoryHtml(state){
     return state.scanHistory.map(x=>`<div class="gxt-link-row"><div class="gxt-name">${esc(scopeLabel(x.scope))} · ${esc(x.status||'扫描记录')}</div><div class="gxt-sub">${esc(fmtTime(x.endedAt))}</div><div class="gxt-sub">成功 ${Number(x.ok)||0} · 已跳过失败 ${Number(x.failed)||0} · 其他跳过 ${Number(x.skipped)||0} · 待继续 ${Number(x.pending)||0}</div>
+      ${Number.isFinite(x.newItems)?`<div class="gxt-sub">实际 NEW ${x.newItems} · 旧片或待确认 ${Number(x.heldOld)||0}</div>`:""}
       ${x.fc2Fallback?`<div class="gxt-sub">FC2 已使用备用站 ${Number(x.fc2Fallback)} 项</div>`:''}
       ${x.pendingFailure?`<div class="gxt-history-failure">待处理失败项：${esc(x.pendingFailure)}</div>`:''}
       ${Array.isArray(x.failedNames)&&x.failedNames.length?`<div class="gxt-history-failure">失败项：${esc(x.failedNames.join('、'))}</div>`:''}
@@ -714,6 +717,7 @@
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">扫描记录</div><div class="gxt-sub">失败重扫 · 断点续扫</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div class="gxt-status"><span>${scanning?'本次扫描正在运行':foreignLease()?'其他标签页正在扫描':'请选择需要扫描的区域'}</span></div>
         ${['en','jp','fc2'].map(scope=>scanAreaHtml(state,scope)).join('')}
+        ${jpRepairHtml(state)}
         ${state.lastError?`<div class="gxt-note">最近错误：${esc(state.lastError)}</div>`:''}
         <div class="gxt-section">最近扫描结果（最多 30 次）</div>${scanHistoryHtml(state)}`;
     }else if(view.type==='ext-settings'){
@@ -855,8 +859,11 @@
     return parseList(doc,'.movie-list .item',node=>{
       const box=node.querySelector('a.box')||node.querySelector('a[href*="/v/"]');
       if(!box)return null;
-      const abs=new URL(box.getAttribute('href'),base).href;
-      return {source:'javdb',id:(abs.match(/\/v\/([^/?#]+)/)||[])[1]||abs,title:(node.querySelector('.video-title')?.textContent||box.getAttribute('title')||box.textContent||'').trim(),url:abs,date:(node.querySelector('.meta')?.textContent||'').trim(),size:'',seeds:''};
+      let u;try{u=new URL(box.getAttribute('href'),base);}catch{return null;}
+      const id=u.pathname.match(/^\/v\/([^/?#]+)\/?$/)?.[1];
+      if(!id||!/(^|\.)javdb\.com$/i.test(u.hostname)||!/^https?:$/.test(u.protocol))return null;
+      const abs=u.href;
+      return {source:'javdb',id,title:(node.querySelector('.video-title')?.textContent||box.getAttribute('title')||box.textContent||'').trim(),url:abs,date:(node.querySelector('.meta')?.textContent||'').trim(),size:'',seeds:''};
     },'JAVDB');
   }
   function parseSukebei(doc,base){
@@ -869,7 +876,20 @@
     },'Sukebei');
   }
   async function fetch1337(entry){const {doc,url}=await fetchHtml(mainSearchUrl(entry),true);return parse1337(doc,url);}
-  async function fetchJavdb(entry){const {doc,url}=await fetchHtml(mainSearchUrl(entry),true);return parseJavdb(doc,url);}
+  function matchingJavdbSearch(expected,actual){
+    try{
+      const a=new URL(expected),b=new URL(actual);
+      const norm=x=>String(x||'').normalize('NFKC').trim().replace(/\s+/g,' ');
+      return /(^|\.)javdb\.com$/i.test(b.hostname)&&/^https?:$/.test(b.protocol)&&
+        /^\/search\/?$/i.test(b.pathname)&&norm(a.searchParams.get('q'))===norm(b.searchParams.get('q'))&&
+        a.searchParams.get('sb')===b.searchParams.get('sb');
+    }catch{return false;}
+  }
+  async function fetchJavdb(entry){
+    const requested=mainSearchUrl(entry),{doc,url}=await fetchHtml(requested,true);
+    if(!matchingJavdbSearch(requested,url))throw new RequestError('搜索被重定向或排序改变，已保留原库',requested,'SEARCH_REDIRECT');
+    return parseJavdb(doc,url);
+  }
   async function fetchSukebeiFC2(){const {doc,url}=await fetchHtml(FC2_BACKUP_URL,true);return parseSukebei(doc,url);}
   // The live site could not be inspected in the development environment.
   // Accept only actual same-site links with an identifiable FC2 record ID.
@@ -920,21 +940,115 @@
       !!state.baselineKeys[key]&&(state.keywordItems[key]||[]).some(id=>state.items[id]?.source===source);
   }
 
-  function mergeResults(state,entry,results,isFirstBaseline){
-    const k=keyOf(entry);
-    const ids=new Set(state.keywordItems[k]||[]);
-    const now=Date.now();
+  // JP search results may be reshuffled to include old releases. ID novelty
+  // alone is not evidence of a new publication. Work with calendar days in the
+  // same timezone used by the interface, and keep the previous page per source.
+  function calendarDay(value){
+    const m=String(value||'').match(/(?:^|\D)((?:19|20)\d{2})[-./年](\d{1,2})[-./月](\d{1,2})(?!\d)/);
+    if(!m)return '';
+    const y=Number(m[1]),mo=Number(m[2]),d=Number(m[3]),utc=new Date(Date.UTC(y,mo-1,d));
+    if(utc.getUTCFullYear()!==y||utc.getUTCMonth()!==mo-1||utc.getUTCDate()!==d)return '';
+    return [String(y),String(mo).padStart(2,'0'),String(d).padStart(2,'0')].join('-');
+  }
+  function scanDay(timestamp){
+    if(!Number.isFinite(Number(timestamp))||Number(timestamp)<=0)return '';
+    try{
+      const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Number(timestamp)));
+      const values=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+      return values.year+'-'+values.month+'-'+values.day;
+    }catch{return '';}
+  }
+  function jpFreshGuard(state,entry,results,first,now,sourceHint=''){
+    const k=keyOf(entry),source=results[0]?.source||sourceHint||(!isFc2(entry)?'javdb':'');
+    const snapKey=k+'::'+source;
+    const snapshot=state.jpScanSnapshots?.[snapKey];
+    const previousInfo=state.scanInfo?.[k];
+    const priorSameSource=previousInfo?.source===source||(!previousInfo?.source&&source==='javdb');
+    const lastCheck=Number(snapshot?.at)||(priorSameSource?Number(previousInfo?.lastSuccess):0);
+    const previousDay=scanDay(lastCheck),today=scanDay(now);
+    const oldIds=new Set(Array.isArray(snapshot?.ids)?snapshot.ids:state.keywordItems[k]||[]);
+    const fullId=r=>r.source+':'+r.id;
+    const anchor=results.findIndex(r=>oldIds.has(fullId(r)));
+    const validDates=results.map(r=>calendarDay(r.date)).filter(Boolean);
+    const sorted=validDates.every((d,i)=>i===0||validDates[i-1]>=d);
+    const isFresh=(r,i)=>{
+      if(first||!previousDay)return false;
+      const day=calendarDay(r.date);
+      if(day){
+        if(day>today||day<previousDay)return false;
+        if(day>previousDay)return true;
+        // On the same day, a new ID must precede an existing result in an
+        // actually date-ordered list. A completely different page is not proof.
+        return sorted&&anchor>=0&&i<anchor;
+      }
+      // JAVDB without a recognizable date is not labeled as a new release.
+      // FC2 feeds can omit dates: require overlap with the prior actual page.
+      return source!=='javdb'&&!!snapshot&&anchor>=0&&i<anchor;
+    };
+    return {isFresh,snapKey,source,ids:results.map(fullId)};
+  }
+  function mergeResults(state,entry,results,isFirstBaseline,sourceHint=''){
+    const k=keyOf(entry),ids=new Set(state.keywordItems[k]||[]),now=Date.now();
+    const guard=entry.region==='jp'?jpFreshGuard(state,entry,results,isFirstBaseline,now,sourceHint):null;
+    let fresh=0,held=0;
     for(let i=0;i<results.length;i++){
-      const r=results[i],fullId=`${r.source}:${r.id}`;
+      const r=results[i],fullId=r.source+':'+r.id;
       if(!has(state.items,fullId)){
-        state.items[fullId]={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew:!isFirstBaseline,seen:false,addedAt:now-i,magnet:''};
+        const isNew=!isFirstBaseline&&(!guard||guard.isFresh(r,i));
+        if(isNew)fresh++;else if(guard&&!isFirstBaseline)held++;
+        state.items[fullId]={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew,seen:false,addedAt:now-i,magnet:''};
       }else{
-        // Do not reset the existing NEW, seen, addedAt or magnet fields.
+        // Existing NEW/seen flags and local metadata are not overwritten.
         state.items[fullId]={...state.items[fullId],...r,fullId};
       }
       ids.add(fullId);
     }
     state.keywordItems[k]=[...ids];state.counts[k]=ids.size;
+    if(guard?.source){state.jpScanSnapshots||={};state.jpScanSnapshots[guard.snapKey]={at:now,ids:guard.ids};}
+    return {fresh,held};
+  }
+  // Repair only unread flags on older dated JAVDB records added between the
+  // two most recent recorded Japan scan runs. Never remove database records.
+  function jpRepairCandidates(state){
+    const runs=state.scanHistory.filter(x=>x.scope==='jp'&&Number(x.endedAt)>0&&Number(x.ok)>0)
+      .sort((a,b)=>b.endedAt-a.endedAt);
+    const latest=runs[0],previous=latest&&runs.find(x=>x.endedAt<latest.endedAt-1000);
+    if(!latest||!previous)return {ids:[],cutoff:'',reason:'需要至少两次日本扫描记录'};
+    const cutoff=scanDay(previous.endedAt),from=Math.max(previous.endedAt,Number(latest.startedAt)||0),to=latest.endedAt;
+    const ids=listedIds(state).filter(id=>{
+      const it=state.items[id],added=Number(it?.addedAt),day=calendarDay(it?.date);
+      return it?.source==='javdb'&&it.region==='jp'&&it.isNew&&!it.seen&&
+        added>from&&added<=to&&!!day&&day<cutoff;
+    });
+    return {ids,cutoff,from,to};
+  }
+  function repairJapaneseNew(){
+    if(scanning||gettingMagnet.size)return toast('请先停止扫描并等待请求结束');
+    requireWritable();
+    const state=loadState(),repair=jpRepairCandidates(state);
+    if(!repair.ids.length)return alert(repair.reason||'没有发现符合条件的上次日本扫描旧片误报。原记录未改变。');
+    if(!confirm('检测到 '+repair.ids.length+' 条最近一次日本扫描加入的未读作品，发行日期早于 '+repair.cutoff+'（上一次日本扫描日期）。\n\n仅取消这些作品的 NEW 标记；不删除作品、不改已读状态，也不改其他区域。\n可以在本页面撤销。确定修正？'))return;
+    const entries=repair.ids.map(id=>({id,addedAt:state.items[id].addedAt}));
+    GM_setValue(JP_NEW_REPAIR_KEY,{createdAt:Date.now(),entries});
+    for(const {id} of entries)state.items[id].isNew=false;
+    saveState(state);render();toast('已取消 '+entries.length+' 条疑似旧片误报');
+  }
+  function undoJapaneseNewRepair(){
+    if(scanning||gettingMagnet.size)return toast('请先停止扫描并等待请求结束');
+    requireWritable();
+    const undo=GM_getValue(JP_NEW_REPAIR_KEY,null);
+    if(!Array.isArray(undo?.entries)||!undo.entries.length)return toast('没有可撤销的修正');
+    const state=loadState();
+    let n=0;
+    for(const {id,addedAt} of undo.entries){
+      const it=state.items[id];
+      if(it&&it.addedAt===addedAt&&!it.seen&&!it.isNew){it.isNew=true;n++;}
+    }
+    saveState(state);GM_setValue(JP_NEW_REPAIR_KEY,null);render();toast('已恢复 '+n+' 条 NEW 标记');
+  }
+  function jpRepairHtml(state){
+    const repair=jpRepairCandidates(state),undo=GM_getValue(JP_NEW_REPAIR_KEY,null);
+    return '<div class="gxt-link-row"><div class="gxt-name">日本旧片误报修正</div><div class="gxt-sub">'+(repair.ids.length?'可修正 '+repair.ids.length+' 条最近扫描旧片 NEW':'仅检查最近两次日本扫描，保留全部作品')+'</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="repair-jp-new">检查并修正</button>'+(Array.isArray(undo?.entries)&&undo.entries.length?'<button class="gxt-btn" data-action="undo-jp-new">撤销上次修正</button>':'')+'</div></div>';
   }
   function pauseScan(ms){
     return new Promise(resolve=>{
@@ -1065,7 +1179,8 @@
         if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
         if(entry){
           const first=fc2?!hasFc2SourceBaseline(current,k,source):!current.baselineKeys[k];
-          mergeResults(current,entry,results,first);
+          const merged=mergeResults(current,entry,results,first,source);
+          j.newItems=(j.newItems||0)+merged.fresh;j.heldOld=(j.heldOld||0)+merged.held;
           if(fc2)current.fc2SourceBaselines[fc2SourceKey(k,source)]=true;
           const now=Date.now();
           current.baselineKeys[k]=true;current.updatedAt=now;
@@ -1097,7 +1212,7 @@
           const state=loadState();lastJob=state.jobs[scope]||lastJob;
           const remaining=pendingCount(lastJob);
           if(lastJob&&!remaining)delete state.jobs[scope];
-          state.scanHistory.unshift({scope,endedAt:Date.now(),status:runtimeError?'异常暂停':stopped?'已停止':remaining?'暂停':'扫描完成',fc2Fallback:lastJob?.fc2Fallback||0,ok:lastJob?.ok||0,failed:lastJob?.failed||0,skipped:lastJob?.skipped||0,pending:remaining,failedNames:Array.isArray(lastJob?.failedNames)?lastJob.failedNames:[],pendingFailure:remaining&&state.scanInfo[lastJob.keys[lastJob.cursor]]?.status==='failed'?(entryByKey(state,lastJob.keys[lastJob.cursor])?.name||''): '',error:runtimeError||state.lastError||''});
+          state.scanHistory.unshift({scope,startedAt:lastJob?.createdAt||0,endedAt:Date.now(),newItems:lastJob?.newItems||0,heldOld:lastJob?.heldOld||0,status:runtimeError?'异常暂停':stopped?'已停止':remaining?'暂停':'扫描完成',fc2Fallback:lastJob?.fc2Fallback||0,ok:lastJob?.ok||0,failed:lastJob?.failed||0,skipped:lastJob?.skipped||0,pending:remaining,failedNames:Array.isArray(lastJob?.failedNames)?lastJob.failedNames:[],pendingFailure:remaining&&state.scanInfo[lastJob.keys[lastJob.cursor]]?.status==='failed'?(entryByKey(state,lastJob.keys[lastJob.cursor])?.name||''): '',error:runtimeError||state.lastError||''});
           state.scanHistory=state.scanHistory.slice(0,30);
           saveState(state);
           if(successfulThisRun>0)safeAutoBackup(state,backupId,backupLabel);
@@ -1105,7 +1220,7 @@
       }catch(err){runtimeError=runtimeError||err.message;}
       finally{releaseLease();}
       const pending=pendingCount(lastJob);
-      const summary=`扫描${runtimeError?'异常暂停':stopped?'已停止':pending?'已暂停':'完成'}：成功 ${lastJob?.ok||0}，失败 ${lastJob?.failed||0}${lastJob?.skipped?'，跳过 '+lastJob.skipped:''}${lastJob?.fc2Fallback?'，FC2备用 '+lastJob.fc2Fallback:''}${pending?'，未完成 '+pending+'，下次可继续扫描':''}${Array.isArray(lastJob?.failedNames)&&lastJob.failedNames.length?'\n失败项：'+lastJob.failedNames.join('、'):''}${runtimeError?'\n'+runtimeError:''}`;
+      const summary=`扫描${runtimeError?'异常暂停':stopped?'已停止':pending?'已暂停':'完成'}：成功 ${lastJob?.ok||0}，失败 ${lastJob?.failed||0}，实际 NEW ${lastJob?.newItems||0}${lastJob?.heldOld?'，旧片或待确认 '+lastJob.heldOld:''}${lastJob?.skipped?'，跳过 '+lastJob.skipped:''}${lastJob?.fc2Fallback?'，FC2备用 '+lastJob.fc2Fallback:''}${pending?'，未完成 '+pending+'，下次可继续扫描':''}${Array.isArray(lastJob?.failedNames)&&lastJob.failedNames.length?'\n失败项：'+lastJob.failedNames.join('、'):''}${runtimeError?'\n'+runtimeError:''}`;
       try{render();}catch(err){console.warn('[gxt] render',err);}
       toast(summary);alert(summary);
     }
@@ -1325,6 +1440,8 @@
         const input=root.querySelector('#gxt-watch-search');if(input){input.value='';input.focus();}refreshSearch();return;
       }
       if(action==='copy-entry'){copyEntry();return;}
+      if(action==='repair-jp-new'){repairJapaneseNew();return;}
+      if(action==='undo-jp-new'){undoJapaneseNewRepair();return;}
       if(action==='go-scans'){view={type:'scans'};render();return;}
       if(action==='go-ext-settings'){view={type:'ext-settings'};render();return;}
       if(action==='ext-cat'){view={type:'ext-edit',catId:el.dataset.cat};extScope='global';render();return;}
@@ -1394,7 +1511,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
-  const PREVIEW_CONTROLLER_VERSION='1.7.1';
+  const PREVIEW_CONTROLLER_VERSION='1.7.2';
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
