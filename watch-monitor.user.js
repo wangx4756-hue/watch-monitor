@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.9
+// @version      1.8.0
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -120,7 +120,7 @@
     return result;
   }
   function emptyState() {
-    return {watchlist:defaultWatchlist(), baselineKeys:{}, fc2SourceBaselines:{}, jpScanSnapshots:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, navigationEntries:{}, external:{entries:{},categories:{},migrationVersion:5}, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
+    return {watchlist:defaultWatchlist(), baselineKeys:{}, fc2SourceBaselines:{}, jpScanSnapshots:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, navigationEntries:{}, supplementalChecks:[], external:{entries:{},categories:{},migrationVersion:5}, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
   }
   function normalizeState(s) {
     if (!isRecord(s)) return emptyState();
@@ -139,7 +139,8 @@
     s.clickStats=record(s.clickStats);
     // A manual entrance is a local bookmark, never a parser or a scan endpoint.
     const entrances=record(s.navigationEntries);s.navigationEntries={};
-    for(const scope of ['en','jp','fc2']){const url=validNavigationEntry(entrances[scope]);if(url)s.navigationEntries[scope]=url;}
+    for(const scope of ['en','jp','fc2','en2']){const url=validNavigationEntry(entrances[scope]);if(url)s.navigationEntries[scope]=url;}
+    s.supplementalChecks=Array.isArray(s.supplementalChecks)?s.supplementalChecks.filter(x=>isRecord(x)&&typeof x.id==='string'&&!!validNavigationEntry(x.url)&&Number.isFinite(x.openedAt)&&x.openedAt>0).map(x=>({id:x.id,url:validNavigationEntry(x.url),openedAt:x.openedAt,checkedAt:Number.isFinite(x.checkedAt)&&x.checkedAt>=x.openedAt?x.checkedAt:0,result:['update','same','failed'].includes(x.result)&&Number.isFinite(x.checkedAt)&&x.checkedAt>=x.openedAt?x.result:''})).slice(0,30):[];
     for(const [k,v] of Object.entries(s.clickStats)){
       const n=Number(isRecord(v)?v.count:v);
       if(!Number.isFinite(n)||n<0)delete s.clickStats[k];
@@ -314,7 +315,7 @@
   function scopeHere(){return isEnSite()?'en':isJpSite()?'jp':(isFc2dbSite()||isSukebeiSite())?'fc2':null;}
   function scopeFor(e){return e.region==='en'?'en':isFc2(e)?'fc2':'jp';}
   function scopeEntries(state,scope){return state.watchlist.filter(e=>scope==='en'?e.region==='en':scope==='jp'?e.region==='jp':scope==='fc2'?e.region==='jp'&&isFc2(e):false);}
-  function scopeLabel(scope){return scope==='en'?'欧美':scope==='jp'?'日本':'FC2';}
+  function scopeLabel(scope){return scope==='en'?'欧美':scope==='en2'?'欧美二':scope==='jp'?'日本':'FC2';}
   function scopeUrl(scope){return scope==='en'?(isEnSite()?location.origin+'/':'https://1337x.to/'):scope==='jp'?(isJpSite()?location.origin+'/':'https://javdb.com/'):FC2_URL;}
   function validNavigationEntry(value){
     if(typeof value!=='string')return '';
@@ -322,26 +323,50 @@
     try{const u=new URL(raw);return ['https:','http:'].includes(u.protocol)&&u.hostname&&!u.username&&!u.password?u.href:'';}catch{return '';}
   }
   function customNavigationEntry(state,scope){
-    return ['en','jp','fc2'].includes(scope)?validNavigationEntry(state.navigationEntries?.[scope]):'';
+    return ['en','jp','fc2','en2'].includes(scope)?validNavigationEntry(state.navigationEntries?.[scope]):'';
   }
-  function manualNavigationEntry(state,scope){return customNavigationEntry(state,scope)||scopeUrl(scope)+ENTRY_HASH;}
+  function manualNavigationEntry(state,scope){return customNavigationEntry(state,scope)||(['en','jp','fc2'].includes(scope)?scopeUrl(scope)+ENTRY_HASH:'');}
   function watchNavigationUrl(state,entry){
     // The site's keyword search is unchanged. A watch that originally opened a
     // fixed region landing page may use the user's local bookmark instead.
     return entry.region==='jp'&&isFc2(entry)?customNavigationEntry(state,'fc2')||mainSearchUrl(entry):mainSearchUrl(entry);
   }
   function changeNavigationEntry(scope){
-    if(!['en','jp','fc2'].includes(scope))return;
+    if(!['en','jp','fc2','en2'].includes(scope))return;
     if(scanning||handoffBusy||foreignLease())return toast('请先停止扫描再修改入口');
-    const previous=customNavigationEntry(loadState(),scope);
-    const value=prompt(scopeLabel(scope)+' 主入口（仅导航）\n输入完整 http/https 网址；留空恢复默认。\n不会改变自动扫描来源或历史记录。',previous||scopeUrl(scope));
+    const previous=customNavigationEntry(loadState(),scope),defaultUrl=scope==='en2'?'':scopeUrl(scope);
+    const value=prompt(scopeLabel(scope)+' '+(scope==='en2'?'补充入口（手动核对）':'主入口（仅导航）')+'\n输入完整 http/https 网址；留空'+(scope==='en2'?'清除入口':'恢复默认')+'。\n不会改变自动扫描来源或历史记录。',previous||defaultUrl);
     if(value===null)return;
     const url=value.trim()?validNavigationEntry(value):'';
     if(value.trim()&&!url)return alert('请输入有效的完整 http/https 网址，不要包含账号密码。');
     requireWritable();const state=loadState();state.navigationEntries||={};
-    const custom=url&&url!==validNavigationEntry(scopeUrl(scope));
+    const custom=url&&url!==validNavigationEntry(defaultUrl);
     if(custom)state.navigationEntries[scope]=url;else delete state.navigationEntries[scope];
-    saveState(state);render();toast(custom?'主入口已保存（仅导航）':'已恢复默认主入口');
+    saveState(state);render();toast(scope==='en2'?(custom?'欧美二入口已保存（手动核对）':'已清除欧美二入口'):(custom?'主入口已保存（仅导航）':'已恢复默认主入口'));
+  }
+  // A supplementary bookmark deliberately records manual checks separately from
+  // verified scan jobs. A mere page opening is never counted as a successful scan.
+  function supplementalChecksFor(state){
+    const url=customNavigationEntry(state,'en2');return url?(state.supplementalChecks||[]).filter(x=>x.url===url):[];
+  }
+  const SUPPLEMENTAL_RESULTS={update:'人工确认有更新',same:'人工确认无更新',failed:'访问失败'};
+  function openSupplementalEntry(){
+    if(scanning||handoffBusy||foreignLease())return toast('请等待当前扫描结束');
+    const state=loadState(),url=customNavigationEntry(state,'en2');
+    if(!url){changeNavigationEntry('en2');return;}
+    requireWritable();state.supplementalChecks=[{id:leaseToken(),url,openedAt:Date.now(),checkedAt:0,result:''},...(state.supplementalChecks||[])].slice(0,30);saveState(state);
+    view={type:'scans'};render();openUrl(url);
+  }
+  function recordSupplementalResult(id,result){
+    if(!has(SUPPLEMENTAL_RESULTS,result))return;
+    if(scanning||handoffBusy||foreignLease())return toast('请等待当前扫描结束');
+    const state=loadState(),latest=supplementalChecksFor(state)[0];
+    if(!latest||latest.id!==id)return toast('请先打开欧美二入口，再记录人工核对结果');
+    latest.checkedAt=Date.now();latest.result=result;saveState(state);render();toast('人工核对结果已保存');
+  }
+  function supplementalCheckHtml(state){
+    const url=customNavigationEntry(state,'en2'),checks=supplementalChecksFor(state),latest=checks[0];
+    return `<div class="gxt-link-row"><div class="gxt-name">欧美二 · 手动补充入口</div><div class="gxt-sub">${url?esc(new URL(url).hostname):'尚未设置网址'} · 独立记录，不计入自动扫描和 NEW</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="open-supplemental">${url?'打开欧美二':'设置入口'}</button>${url?'<button class="gxt-btn" data-action="edit-nav-entry" data-scope="en2">修改入口</button>':''}</div>${latest?`<div class="gxt-sub">最近打开：${esc(fmtTime(latest.openedAt))}</div><div class="gxt-sub">${latest.result?esc(fmtTime(latest.checkedAt))+' · '+esc(SUPPLEMENTAL_RESULTS[latest.result]):'尚未记录人工核对结果'}</div><div class="gxt-btn-row">${Object.entries(SUPPLEMENTAL_RESULTS).map(([key,label])=>`<button class="gxt-btn" data-action="supplemental-result" data-id="${esc(latest.id)}" data-result="${key}">${esc(label)}</button>`).join('')}</div>`:''}${checks.length>1?`<div class="gxt-sub">此前人工记录</div>${checks.slice(1,6).map(x=>`<div class="gxt-sub">${esc(fmtTime(x.checkedAt||x.openedAt))} · ${esc(SUPPLEMENTAL_RESULTS[x.result]||'未核对')}</div>`).join('')}`:''}</div>`;
   }
   function pendingCount(job){return job?Math.max(0,job.keys.length-job.cursor):0;}
   function failureKeys(state,scope){return scopeEntries(state,scope).map(keyOf).filter(k=>state.scanInfo[k]?.status==='failed');}
@@ -578,8 +603,6 @@
     try{const u=new URL(url,location.href);if(!['http:','https:'].includes(u.protocol))throw new Error('无效网址');window.open(u.href,'_blank','noopener');}
     catch(e){toast('网址无效');}
   }
-  function entryUrl(){return location.origin+'/'+ENTRY_HASH;}
-  function copyEntry(){copyText(entryUrl(),'已复制固定入口：粘贴到地址栏打开，再添加书签');}
   function makeScanLaunch(scope,job){
     if(!['en','jp','fc2'].includes(scope)||!pendingCount(job))throw new Error('没有可继续的扫描任务');
     const token=leaseToken();
@@ -830,7 +853,8 @@
   }
   function scanPickerHtml(state){
     const here=scopeHere();
-    return ['en','jp'].map(scope=>{
+    return ['en','en2','jp'].map(scope=>{
+      if(scope==='en2'){const url=customNavigationEntry(state,'en2');return `<button class="gxt-link-row" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer" data-action="open-supplemental" ${scanning||handoffBusy?'disabled':''}><div class="gxt-row-main"><div><div class="gxt-name">欧美二</div><div class="gxt-sub">${url?esc(new URL(url).hostname):'自定义网址'} · 手动核对</div></div><span class="gxt-count">${url?'打开入口':'设置入口'} ›</span></div></button>`;}
       const list=scopeEntries(state,scope),pending=pendingCount(state.jobs[scope]);
       const title=scope==='en'?'欧美 · 1337x':'日本 · JAVDB（含 FC2）';
       return `<button class="gxt-link-row" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer" data-action="scan-current" data-scope="${scope}" ${!list.length||scanning||handoffBusy?'disabled':''}><div class="gxt-row-main"><div><div class="gxt-name">${esc(title)}${scope===here?' <span class="gxt-pill">当前站点</span>':''}</div><div class="gxt-sub">${list.length} 项关注${pending?' · '+pending+' 项待继续':''}</div></div><span class="gxt-count">${pending?'继续扫描':'开始扫描'} ›</span></div></button>`;
@@ -875,7 +899,7 @@
           <button class="gxt-quick" data-action="go-scans"><i>≡</i>扫描记录</button>
           <button class="gxt-quick" data-action="go-ext-settings"><i>⚙</i>站外设置</button>
         </div>
-        <div class="gxt-btn-row"><button class="gxt-btn green" data-action="copy-entry">复制固定入口</button></div></div>`;
+        </div>`;
     }else if(view.type==='cat'){
       const c=categoryOf(view.catId);
       if(!c){view={type:'home'};return render();}
@@ -915,6 +939,7 @@
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">扫描记录</div><div class="gxt-sub">失败重扫 · 断点续扫</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div><div class="gxt-status"><span>${scanning?'本次扫描正在运行':'请选择需要扫描的区域'}</span></div>
         ${['en','jp','fc2'].map(scope=>scanAreaHtml(state,scope)).join('')}
+        ${supplementalCheckHtml(state)}
         ${monitorReviewHtml(state)}
         ${jpRepairHtml(state)}
         ${state.lastError?`<div class="gxt-note">最近错误：${esc(state.lastError)}</div>`:''}
@@ -948,16 +973,16 @@
       const old=GM_getValue(BEFORE_RESTORE_KEY,null);
       const upgrade=GM_getValue(UPGRADE_BACKUP_KEY,null);
       const autos=readAutoBackups(),backupError=GM_getValue(AUTO_BACKUP_ERROR,'');
-      bodyEl.innerHTML=`<div class="gxt-note">导出会生成带日期的 JSON 备份文件，请保存到手机；导入时选择之前导出的文件，恢复前自动保留一份现有数据副本。</div>
+      bodyEl.innerHTML=`<div class="gxt-note">保存备份会在本机生成带日期的 JSON 文件。浏览器可能弹出“下载”提示，确认即可保存到手机，不是从网站下载。恢复时选择已保存的备份文件。</div>
         <div class="gxt-card"><div class="gxt-row-main"><div class="gxt-name">当前关注 ${state.watchlist.length} 项</div><div class="gxt-count">${g.total} 条入库</div></div></div>
-        <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="backup-download">导出备份</button><button class="gxt-btn green" data-action="backup-import">导入备份</button></div>
-        ${old?`<div class="gxt-section">恢复前自动保留的副本</div><div class="gxt-sub">${esc(fmtTime(old.createdAt))}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-before-restore">恢复上一份数据</button><button class="gxt-btn" data-action="backup-before">导出恢复前备份</button></div>`:''}
-        ${upgrade?.state?`<div class="gxt-section">1.6.0 升级前快照</div><div class="gxt-link-row"><div class="gxt-sub">${esc(fmtTime(upgrade.createdAt))} · 升级前的数据</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-upgrade-restore">恢复升级前数据</button><button class="gxt-btn" data-action="backup-upgrade-export">导出快照</button></div></div>`:''}
+        <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="backup-download">保存备份到手机</button><button class="gxt-btn green" data-action="backup-import">从手机恢复</button></div>
+        ${old?`<div class="gxt-section">恢复前自动保留的副本</div><div class="gxt-sub">${esc(fmtTime(old.createdAt))}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-before-restore">恢复上一份数据</button><button class="gxt-btn" data-action="backup-before">保存恢复前备份</button></div>`:''}
+        ${upgrade?.state?`<div class="gxt-section">1.6.0 升级前快照</div><div class="gxt-link-row"><div class="gxt-sub">${esc(fmtTime(upgrade.createdAt))} · 升级前的数据</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-upgrade-restore">恢复升级前数据</button><button class="gxt-btn" data-action="backup-upgrade-export">保存快照</button></div></div>`:''}
         <div class="gxt-section">自动备份（最近 3 次扫描）</div>
-        <div class="gxt-sub">扫描成功后自动保存到油猴内；中途停止也保留已完成部分。清除浏览器或卸载油猴可能同时清除此处副本，建议偶尔导出文件。</div>
-        ${backupError?`<div class="gxt-note">最近自动备份失败：${esc(backupError)}。现有关注库仍可手动导出。</div>`:''}
-        ${autos.map(x=>`<div class="gxt-link-row"><div class="gxt-name">${esc(fmtTime(x.createdAt))}</div><div class="gxt-sub">${esc(x.label||'自动备份')} · ${x.watchCount||0} 项关注 · ${x.total||0} 条入库</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-auto-restore" data-slot="${x.slot}" data-id="${esc(x.id)}">恢复此版本</button><button class="gxt-btn" data-action="backup-auto-export" data-slot="${x.slot}" data-id="${esc(x.id)}">导出文件</button></div></div>`).join('')||'<div class="gxt-empty">首次成功扫描后会自动生成备份</div>'}
-        <div class="gxt-sub">备份包含关注列表、点击次数、底库、已读 / NEW 状态、站外链接、自定义主入口、失败项及断点进度。</div>`;
+        <div class="gxt-sub">扫描成功后自动保存到油猴内；中途停止也保留已完成部分。清除浏览器或卸载油猴可能同时清除此处副本，建议偶尔保存一份备份到手机。</div>
+        ${backupError?`<div class="gxt-note">最近自动备份失败：${esc(backupError)}。现有关注库仍可手动保存。</div>`:''}
+        ${autos.map(x=>`<div class="gxt-link-row"><div class="gxt-name">${esc(fmtTime(x.createdAt))}</div><div class="gxt-sub">${esc(x.label||'自动备份')} · ${x.watchCount||0} 项关注 · ${x.total||0} 条入库</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-auto-restore" data-slot="${x.slot}" data-id="${esc(x.id)}">恢复此版本</button><button class="gxt-btn" data-action="backup-auto-export" data-slot="${x.slot}" data-id="${esc(x.id)}">保存到手机</button></div></div>`).join('')||'<div class="gxt-empty">首次成功扫描后会自动生成备份</div>'}
+        <div class="gxt-sub">备份包含关注列表、点击次数、底库、已读 / NEW 状态、站外链接、自定义主入口、人工核对记录、失败项及断点进度。</div>`;
     }
     if(view.type==='home'||view.type==='cat')refreshSearch(state);
     renderNav(state,g);
@@ -1735,7 +1760,7 @@
     const url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download=backupFilename(label);a.style.display='none';
     document.documentElement.appendChild(a);
-    try{a.click();toast('已请求下载备份，请查看手机下载记录');}
+    try{a.click();toast('本地备份文件已生成，请确认浏览器保存提示；可在文件管理中查看');}
     finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
   }
   function restoreBackupData(parsed,source){
@@ -1792,7 +1817,6 @@
         if(view.type==='home')watchQuery='';else catQuery='';
         const input=root.querySelector('#gxt-watch-search');if(input){input.value='';input.focus();}refreshSearch();return;
       }
-      if(action==='copy-entry'){copyEntry();return;}
       if(action==='repair-jp-new'){repairJapaneseNew();return;}
       if(action==='undo-jp-new'){undoJapaneseNewRepair();return;}
       if(action==='go-scans'){view={type:'scans'};render();return;}
@@ -1804,6 +1828,8 @@
       if(action==='open-scope'){const scope=el.dataset.scope;if(['en','jp','fc2'].includes(scope))openUrl(scopeUrl(scope)+ENTRY_HASH);return;}
       if(action==='open-nav-entry'){const scope=el.dataset.scope;if(['en','jp','fc2'].includes(scope))openUrl(manualNavigationEntry(loadState(),scope));return;}
       if(action==='edit-nav-entry'){changeNavigationEntry(el.dataset.scope);return;}
+      if(action==='open-supplemental'){openSupplementalEntry();return;}
+      if(action==='supplemental-result'){recordSupplementalResult(el.dataset.id,el.dataset.result);return;}
       if(action==='go-unread'){view={type:'unread'};render();return;}
       if(action==='go-backup'){view={type:'backup'};render();return;}
       if(action==='go-search'){
@@ -2675,7 +2701,6 @@
   captureUpgradeBackup();
   if(typeof GM_registerMenuCommand==='function'){
     GM_registerMenuCommand('打开新种导航',openPanel);
-    GM_registerMenuCommand('复制固定入口',copyEntry);
     GM_registerMenuCommand('停止其他标签页扫描',()=>{openPanel();void stopOtherScan();});
   }
   injectFab();
