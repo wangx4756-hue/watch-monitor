@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.10
+// @version      1.8.11
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
@@ -33,6 +33,30 @@
 // @connect      fc2db.com
 // @connect      imgtraffic.com
 // @connect      javdb.com
+// @match        *://bt4gprx.com/*
+// @match        *://*.bt4gprx.com/*
+// @match        *://bt4g.org/*
+// @match        *://*.bt4g.org/*
+// @match        *://bt4g.com/*
+// @match        *://*.bt4g.com/*
+// @match        *://btsow.com/*
+// @match        *://*.btsow.com/*
+// @match        *://knaben.org/*
+// @match        *://*.knaben.org/*
+// @match        *://avsox.shop/*
+// @match        *://*.avsox.shop/*
+// @match        *://javbus.com/*
+// @match        *://*.javbus.com/*
+// @match        *://theporndb.net/*
+// @match        *://*.theporndb.net/*
+// @match        *://iafd.com/*
+// @match        *://*.iafd.com/*
+// @match        *://data18.com/*
+// @match        *://*.data18.com/*
+// @match        *://babepedia.com/*
+// @match        *://*.babepedia.com/*
+// @match        *://freeones.com/*
+// @match        *://*.freeones.com/*
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -3317,6 +3341,12 @@
     });
   }
 
+  // External search pages only get the selection shortcut. Do not run scanners or navigation UI there.
+  const externalSelectionHosts=["bt4gprx.com","bt4g.org","bt4g.com","btsow.com","knaben.org","avsox.shop","javbus.com","theporndb.net","iafd.com","data18.com","babepedia.com","freeones.com"];
+  if(externalSelectionHosts.some(h=>location.hostname===h||location.hostname.endsWith('.'+h))){
+    initSelectionWatchShortcut();
+    return;
+  }
   captureUpgradeBackup();
   if(typeof GM_registerMenuCommand==='function'){
     GM_registerMenuCommand('打开新种导航',openPanel);
