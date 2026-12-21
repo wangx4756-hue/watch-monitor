@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.12
+// @version      1.8.13
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
@@ -2973,6 +2973,10 @@
       }finally{button.disabled=false;button.textContent=missing?'重新检查磁力':'复制磁力';}
     });
     wrapper.appendChild(button);
+    // Keep copy-title beside magnet and 115 without changing either download handler.
+    const copyTitle=document.createElement('button');copyTitle.type='button';copyTitle.className='gxt-magnet-button gxt-copy-title-inline';copyTitle.textContent='复制标题';
+    copyTitle.addEventListener('click',()=>copyText(String(item.title?.textContent||'').trim(),'已复制标题'));
+    wrapper.appendChild(copyTitle);
     const gallery=item.cell.querySelector('[data-gxt-inline-preview]');
     if(gallery)item.cell.insertBefore(wrapper,gallery);else item.cell.appendChild(wrapper);moveRowToolsLast(item.cell);
   }
@@ -3111,7 +3115,7 @@
       .gxt-title-person{color:#7042b6!important;background:#f4ecff;border-radius:3px}
       .gxt-title-series{color:#08734b!important;background:#e6f6ee;border-radius:3px}
       .gxt-title-date{color:#a5520a!important;background:#fff1df;border-radius:3px}
-      .gxt-magnet-slot,.gxt-115-slot{display:flex!important;clear:both;flex-wrap:wrap;align-items:center;gap:6px;margin:7px 0}
+      .gxt-magnet-slot,.gxt-115-slot{display:inline-flex!important;clear:none!important;vertical-align:middle;flex-wrap:wrap;align-items:center;gap:6px;margin:7px 6px 7px 0}
       .gxt-115-slot .gxt-115-control{background:#edf3ff!important;border-color:#aac4ef!important;color:#205caa!important}
       .gxt-magnet-button,.gxt-original-magnet{visibility:visible!important;opacity:1!important;display:inline-flex!important;align-items:center;max-width:100%;white-space:normal!important;position:static!important}
       .gxt-magnet-button{background:#e6f6ee!important;color:#08734b!important;border:1px solid #a4dabc!important;border-radius:8px;padding:6px 10px!important;font:600 14px/1.4 system-ui,sans-serif!important;text-decoration:none!important}
