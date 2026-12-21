@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.8
+// @version      1.7.9
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -830,9 +830,9 @@
   }
   function scanPickerHtml(state){
     const here=scopeHere();
-    return ['en','jp','fc2'].map(scope=>{
+    return ['en','jp'].map(scope=>{
       const list=scopeEntries(state,scope),pending=pendingCount(state.jobs[scope]);
-      const title=scope==='en'?'欧美 · 1337x':scope==='jp'?'日本 · JAVDB（含 FC2）':'FC2 · '+(isSukebeiSite()?'备用站':'首选站');
+      const title=scope==='en'?'欧美 · 1337x':'日本 · JAVDB（含 FC2）';
       return `<button class="gxt-link-row" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer" data-action="scan-current" data-scope="${scope}" ${!list.length||scanning||handoffBusy?'disabled':''}><div class="gxt-row-main"><div><div class="gxt-name">${esc(title)}${scope===here?' <span class="gxt-pill">当前站点</span>':''}</div><div class="gxt-sub">${list.length} 项关注${pending?' · '+pending+' 项待继续':''}</div></div><span class="gxt-count">${pending?'继续扫描':'开始扫描'} ›</span></div></button>`;
     }).join('');
   }
@@ -875,7 +875,7 @@
           <button class="gxt-quick" data-action="go-scans"><i>≡</i>扫描记录</button>
           <button class="gxt-quick" data-action="go-ext-settings"><i>⚙</i>站外设置</button>
         </div>
-        <div class="gxt-btn-row"><button class="gxt-btn green" data-action="copy-entry">复制固定入口</button><button class="gxt-btn" data-action="go-1337">去 1337x</button><button class="gxt-btn" data-action="go-javdb">去 JAVDB</button></div></div>`;
+        <div class="gxt-btn-row"><button class="gxt-btn green" data-action="copy-entry">复制固定入口</button></div></div>`;
     }else if(view.type==='cat'){
       const c=categoryOf(view.catId);
       if(!c){view={type:'home'};return render();}
@@ -1858,8 +1858,6 @@
       }
       if(action==='stop-scan'){requestStop();return;}
       if(action==='stop-other-scan'){void stopOtherScan();return;}
-      if(action==='go-1337'){openUrl(scopeUrl('en')+ENTRY_HASH);return;}
-      if(action==='go-javdb'){openUrl(scopeUrl('jp')+ENTRY_HASH);return;}
       if(action==='backup-download'){downloadBackup(loadState(),'关注库备份');return;}
       if(action==='backup-import'){
         if(scanning||gettingMagnet.size)return toast('请先停止扫描并等待请求结束');
