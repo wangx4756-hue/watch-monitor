@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.14
+// @version      1.8.15
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
@@ -2993,13 +2993,37 @@
     button.addEventListener('click',event=>{
       event.preventDefault();event.stopPropagation();
       const raw=String(item.title.textContent||'').trim();
-      const suggested=raw.match(/^(.+?)\s+\d{2}[ ._-]\d{2}[ ._-]\d{2}(?:\s|$)/)?.[1]||raw;
-      const name=prompt('输入要关注的系列或人名（可修改）：',suggested.slice(0,180));
-      if(!name||!name.trim())return;
-      const choice=prompt('选择分类：\n1 日本女优\n2 日本系列\n3 欧美女优\n4 欧美系列','4');
-      if(choice===null)return;
-      const cat=CATS[Number(choice)-1];if(!cat)return toast('分类无效');
-      try{requireWritable();const state=loadState(),clean=name.trim();if(state.watchlist.some(x=>x.catId===cat.id&&sameWatchName(x.name,clean)))return toast('该分类已关注');state.watchlist.push({catId:cat.id,region:cat.region,name:clean});saveState(state);toast('已加入关注：'+clean);}catch(err){toast('添加失败：'+(err.message||String(err)));}
+      const state=loadState();
+      const segments=titleSegments(raw,titleMatchers(state.watchlist),'en');
+      const found=kind=>[...new Set(segments.filter(p=>p.kind===kind).map(p=>p.text.trim()).filter(Boolean))];
+      const series=found('series'),people=found('person');
+      const prefix=raw.match(/^(.+?)\s+\d{2}[ ._-]\d{2}[ ._-]\d{2}(?:\s|$)/)?.[1]?.trim()||'';
+      if(!series.length&&prefix&&prefix.length<=65)series.push(prefix);
+      const selection=prompt('选择关注内容：\n1 只关注系列\n2 只关注人物\n3 系列和人物都关注\n（未识别的名称可以手动输入）','3');
+      if(selection===null)return;
+      if(!['1','2','3'].includes(selection.trim()))return toast('请选择 1、2 或 3');
+      const both=selection.trim()==='3',wantsSeries=both||selection.trim()==='1',wantsPerson=both||selection.trim()==='2';
+      const additions=[];
+      if(wantsSeries){
+        const value=prompt('欧美系列名称（可修改）：',series[0]||'');
+        if(value===null)return;
+        if(value.trim())additions.push({catId:'en_series',region:'en',name:value.trim()});
+      }
+      if(wantsPerson){
+        const value=prompt('欧美人物姓名（可修改）：',people[0]||'');
+        if(value===null)return;
+        if(value.trim())additions.push({catId:'en_actress',region:'en',name:value.trim()});
+      }
+      if(!additions.length)return toast('未填写关注名称，未保存');
+      try{
+        requireWritable();const current=loadState();let added=0,skipped=0;
+        for(const entry of additions){
+          if(current.watchlist.some(x=>x.catId===entry.catId&&sameWatchName(x.name,entry.name))){skipped++;continue;}
+          current.watchlist.push(entry);added++;
+        }
+        if(added)saveState(current);
+        toast('已新增 '+added+' 项关注'+(skipped?'，跳过重复 '+skipped+' 项':''));
+      }catch(err){toast('添加失败：'+(err.message||String(err)));}
     });
     item.title.insertAdjacentElement('afterend',button);
   }
