@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.7
+// @version      1.8.8
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  资料检索模板版：列表和详情直接显示自定义资料检索站点、当前标题关键词、收藏及已读
+// @description  共享资料检索配置版：列表、详情及收藏共用已保存的自定义资料检索链接，独立设置界面
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
@@ -807,7 +807,7 @@
     if(matchesSaved.length>1)return null;const saved=matchesSaved[0]||null;
     if(!page.recognized&&!item&&!saved)return null;
     const keys=item?recordKeys(state,item.fullId):[];
-    return {page,item,saved,keys,title:item?.title||saved?.title||'',scope:page.source==='1337x'?'en':'jp'};
+    const context={page,item,saved,keys,title:item?.title||saved?.title||'',scope:page.source==='1337x'?'en':'jp'};context.links=sharedReferenceLinks(state,archive,context);return context;
   }
   function nativeRead(id){
     if(scanning||gettingMagnet.size||foreignLease())throw new Error('扫描或请求正在进行，请结束后再修改已读状态');
@@ -848,13 +848,47 @@
     const draft={title:collectionText(context.title||document.title,500),url:context.page.url,date:collectionText(context.item?.date,100),keys:context.keys,status:desiredStatus};
     view={type:'collection-edit',key:'',id:'',native:true,draft};openPanel();
   }
-  function editReferenceLinks(archive,scope){
-    if(!['en','jp'].includes(scope))return;
-        const links=archive.referenceLinks[scope],choice=prompt('管理站外资料链接（最多 6 项）\n'+links.map((x,i)=>(i+1)+' '+x.name).join('\n')+'\n输入编号编辑，输入 0 新增，输入 -编号 删除','0');if(choice===null)return;
-        const n=Number(choice);if(!Number.isInteger(n)||n>links.length||n< -links.length)return toast('编号不正确');
-        if(n<0){if(!confirm('删除此站外链接？'))return;links.splice(-n-1,1);}
-        else{if(n===0&&links.length>=6)return toast('最多可保存 6 个链接');const prior=n?links[n-1]:null,name=prompt('站点名称',prior?.name||'');if(name===null)return;const raw=prompt('输入资料检索地址，用 {keyword} 表示当前标题。例：https://example.org/search?q={keyword}\n无占位符时作为普通书签。',prior?.url||'');if(raw===null)return;const url=validReferenceTemplate(raw);if(!collectionText(name,35)||!url)return toast('请输入有效名称及检索模板');const row={name:collectionText(name,35),url};if(n)links[n-1]=row;else links.push(row);}
-        saveCollection(archive);nativeFingerprint='';
+  function sharedReferenceLinks(state,archive,context){
+    const scope=context.scope==='jp'?'jp':'en',explicit=archive.referenceLinks?.[scope]||[];
+    const out=[],names=new Set(),urls=new Set();
+    function add(x){
+      const url=validReferenceTemplate(x.url||x.template),name=collectionText(x.name,35),label=name.toLowerCase();
+      if(!url||!name||names.has(label)||urls.has(url)||out.length>=6)return;
+      names.add(label);urls.add(url);out.push({name,url});
+    }
+    // User-maintained templates only: do not repurpose built-in or person-only presets.
+    const keys=(context.keys||[]).filter(k=>entryByKey(state,k)?.region===scope);
+    const categories=[...new Set([...keys.map(k=>entryByKey(state,k)?.catId),...CATS.filter(c=>c.region===scope).map(c=>c.id)].filter(Boolean))];
+    const inherited=[...keys.flatMap(k=>state.external.entries?.[k]||[]),...categories.flatMap(k=>state.external.categories?.[k]||[])].filter(x=>isRecord(x)&&x.kind==='自定义'&&validReferenceTemplate(x.template)?.includes(REFERENCE_TOKEN));
+    for(const x of explicit.filter(x=>x.url.includes(REFERENCE_TOKEN)))add(x);
+    for(const x of inherited)add(x);
+    for(const x of explicit.filter(x=>!x.url.includes(REFERENCE_TOKEN)))add(x);
+    return out;
+  }
+  function referenceForRecord(state,archive,x){
+    const keys=x.keys||recordKeys(state,x.fullId||x.sourceId||'');
+    const region=x.region||entryByKey(state,keys[0])?.region||nativeIdentity(x.url)?.source;
+    const scope=region==='jp'||['javdb','fc2db','sukebei'].includes(region)?'jp':'en';
+    return {scope,keys,title:x.title||'',links:sharedReferenceLinks(state,archive,{scope,keys})};
+  }
+  function openReferenceSettings(scope,keys=[],native=false){
+    const a=loadCollection(),region=scope==='jp'?'jp':'en',rows=a.referenceLinks[region].map(x=>({...x}));
+    if(rows.length<6)rows.push({name:'',url:''});
+    view={type:'reference-settings',scope:region,keys,native,parent:view,draft:rows};openPanel();
+  }
+  function referenceDraftFromUI(){
+    return [...root.querySelectorAll('[data-gxt-ref-row]')].map(el=>({name:el.querySelector('[data-ref-name]')?.value||'',url:el.querySelector('[data-ref-url]')?.value||''}));
+  }
+  function referenceSettingsHtml(state,archive,v){
+    const inherited=sharedReferenceLinks(state,{...archive,referenceLinks:{...archive.referenceLinks,[v.scope]:[]}},v);
+    return `<div class="gxt-note">一次设置，列表、单条详情和收藏共用。搜索地址中的 {keyword} 会替换为当前资料标题。</div>${inherited.length?`<div class="gxt-link-row"><div class="gxt-name">已同步的自定义资料站点</div><div class="gxt-sub">${esc(inherited.map(x=>x.name).join(' · '))}</div></div>`:''}
+    ${v.draft.map((x,i)=>`<div class="gxt-link-row" data-gxt-ref-row><label class="gxt-collect-field">站点名称<input data-ref-name value="${esc(x.name)}" maxlength="35" placeholder="资料检索站点"></label><label class="gxt-collect-field">检索模板<input data-ref-url value="${esc(x.url)}" maxlength="2048" placeholder="https://example.org/search?q={keyword}"></label><button class="gxt-btn red" data-action="reference-row-delete" data-index="${i}">移除</button></div>`).join('')}
+    <div class="gxt-btn-row">${v.draft.length<6?'<button class="gxt-btn green" data-action="reference-row-add">＋ 添加站点</button>':''}<button class="gxt-btn blue" data-action="reference-save">保存设置</button></div>`;
+  }
+  function leaveReferenceSettings(){const v=view;view=v.parent||{type:'home'};if(v.native){closePanel();refreshNativeToolbar();refreshNativeRows();}else render();}
+  function recordReferencesHtml(state,archive,x){
+    const c=referenceForRecord(state,archive,x);
+    return `<div class="gxt-section">资料检索</div><div class="gxt-ext-wrap">${c.links.map((l,i)=>`<button class="gxt-ext" data-action="record-reference" data-index="${i}" data-ref-url="${esc(l.url)}">${esc(referenceLabel(l))}</button>`).join('')}<button class="gxt-btn green" data-action="record-reference-settings">设置检索站点</button></div>`;
   }
   function nativeAction(event){
     const button=event.target.closest('[data-native-action]');if(!button||button.disabled)return;const action=button.dataset.nativeAction;
@@ -864,8 +898,8 @@
       else if(action==='more'){nativeMore=!nativeMore;nativeCollapsed=false;}
       else if(action==='return'){nativeReturn(context,state);return;}
       else if(action==='external-settings'){view={type:'ext-settings'};openPanel();return;}
-      else if(action==='reference-edit'){editReferenceLinks(archive,context.scope);}
-      else if(action==='reference-open'){const link=archive.referenceLinks[context.scope][Number(button.dataset.index)];if(link)openReference(link,context.title||document.title);return;}
+      else if(action==='reference-edit'){openReferenceSettings(context.scope,context.keys,true);return;}
+      else if(action==='reference-open'){const link=button.dataset.refUrl?context.links.find(x=>x.url===button.dataset.refUrl):context.links[Number(button.dataset.index)];if(link)openReference(link,context.title||document.title);return;}
       else if(action==='copy'){void copyText(context.title||document.title,'已复制资料标题');return;}
       else if(action==='local-search'){resetCollectionFilters();collectionQuery=context.title||document.title;view={type:'collection'};openPanel();return;}
       else if(action==='read'){if(context.item&&nativeRead(context.item.fullId))toast(context.item.seen?'已撤销已读':'已标为已读');}
@@ -899,7 +933,7 @@
       if(archived.size>1)return null;
       const saved=[...archived][0]||null;
       if(!page.recognized&&!item&&!saved&&!allowKnownCard)return null;
-      return {page,item,saved,keys:item?[...(keys.get(item.fullId)||[])]:[],title:collectionText(title||item?.title||saved?.title,500),scope:page.source==='1337x'?'en':'jp'};
+      const context={page,item,saved,keys:item?[...(keys.get(item.fullId)||[])]:[],title:collectionText(title||item?.title||saved?.title,500),scope:page.source==='1337x'?'en':'jp'};context.links=sharedReferenceLinks(state,archive,context);return context;
     };
   }
   function nativeRowButton(action,label,active=false,disabled=false){
@@ -907,8 +941,8 @@
   }
   function rowToolbarHtml(context,archive,opened){
     if(!context)return '<span>资料无法准确匹配</span>';
-    const b=nativeRowButton,read=!!context.item?.seen,saved=context.saved,links=archive.referenceLinks[context.scope];
-    return `<div class="gxt-row-controls">${b('read',read?'✓ 已读':'标为已读',read,!context.item||!!context.item.monitorReview)}${b('save',saved?'★ 已收藏':'☆ 收藏',!!saved)}${b('copy','复制标题')}</div><div class="gxt-row-controls gxt-row-reference">${links.map((x,i)=>`<button type="button" data-row-action="reference" data-index="${i}" ${x.url.includes(REFERENCE_TOKEN)&&!context.title?'disabled':''}>${esc(referenceLabel(x))}</button>`).join('')}${b('edit-reference',links.length?'设置':'设置检索站点')}${b('local','查本地资料')}</div>`;
+    const b=nativeRowButton,read=!!context.item?.seen,saved=context.saved,links=context.links||archive.referenceLinks[context.scope];
+    return `<div class="gxt-row-controls">${b('read',read?'✓ 已读':'标为已读',read,!context.item||!!context.item.monitorReview)}${b('save',saved?'★ 已收藏':'☆ 收藏',!!saved)}${b('copy','复制标题')}</div><div class="gxt-row-controls gxt-row-reference">${links.map((x,i)=>`<button type="button" data-row-action="reference" data-index="${i}" data-ref-url="${esc(x.url)}" ${x.url.includes(REFERENCE_TOKEN)&&!context.title?'disabled':''}>${esc(referenceLabel(x))}</button>`).join('')}${b('edit-reference',links.length?'设置':'设置检索站点')}${b('local','查本地资料')}</div>`;
   }
   function rowToolbarAction(event,entry){
     const b=event.target.closest('[data-row-action]');if(!b||b.disabled)return;
@@ -919,8 +953,8 @@
       const action=b.dataset.rowAction;
       if(action==='search'){entry.opened=!entry.opened;}
       else if(action==='copy'){if(context.title)void copyText(context.title,'已复制当前条目标题');else toast('未识别到标题');return;}
-      else if(action==='reference'){const link=archive.referenceLinks[context.scope][Number(b.dataset.index)];if(link)openReference(link,context.title);return;}
-      else if(action==='edit-reference'){editReferenceLinks(archive,context.scope);}
+      else if(action==='reference'){const link=b.dataset.refUrl?context.links.find(x=>x.url===b.dataset.refUrl):context.links[Number(b.dataset.index)];if(link)openReference(link,context.title);return;}
+      else if(action==='edit-reference'){openReferenceSettings(context.scope,context.keys,true);return;}
       else if(action==='local'){if(!context.title)return toast('未识别到标题');resetCollectionFilters();collectionQuery=context.title;view={type:'collection'};openPanel();return;}
       else if(action==='read'){if(context.item&&nativeRead(context.item.fullId))toast(context.item.seen?'已撤销已读':'已标为已读');}
       else if(action==='save'){
@@ -1034,7 +1068,7 @@
     if(!context){if(nativeBar){nativeBar.remove();nativeBar=null;}nativeFingerprint='';const fab=document.getElementById('gxt-fab');if(fab)fab.style.display='';return;}
     const fab=document.getElementById('gxt-fab');if(fab)fab.style.display='none';
     const status=context.saved?COLLECTION_STATUS[context.saved.status]:'',read=context.item?.seen;
-    const fingerprint=JSON.stringify([context.page.url,context.item?.fullId,context.saved?.id,status,read,context.item?.isNew,nativeCollapsed,nativeMore,archive.referenceLinks[context.scope]]);
+    const fingerprint=JSON.stringify([context.page.url,context.item?.fullId,context.saved?.id,status,read,context.item?.isNew,nativeCollapsed,nativeMore,context.links]);
     if(nativeBar?.isConnected&&nativeFingerprint===fingerprint){placeNativeToolbar();return;}
     if(!nativeBar?.isConnected){
       nativeBar=document.createElement('div');nativeBar.id='gxt-native-toolbar';nativeBar.addEventListener('click',nativeAction);
@@ -1057,13 +1091,13 @@
     const btn=(action,label,active=false,disabled=false)=>`<button type="button" data-native-action="${action}" data-active="${active?'1':'0'}" ${disabled?'disabled':''}>${esc(label)}</button>`;
     nativeBar.innerHTML=nativeCollapsed?btn('collapse','关注工具 ▴'):`<div class="gxt-native-row">${btn('read',read?'✓ 已读':'标为已读',!!read,!context.item||!!context.item.monitorReview)}${btn('save',context.saved?'★ 已收藏':'☆ 收藏',!!context.saved)}${btn('copy','复制标题')}${btn('return','导航')}${btn('more',nativeMore?'收起更多':'更多')}${btn('collapse','▾')}</div>${nativeMore?`<div class="gxt-native-note">${context.item?'匹配到本地资料':'未入监控库，可手动收藏'}${status?' · '+status:''}</div><div class="gxt-native-row gxt-native-more">${btn('saved','已保存',status==='已保存')}${btn('broken','链接失效',status==='链接失效')}${btn('edit','编辑收藏')}${btn('local-search','查本地资料')}${btn('external-settings','站外设置')}</div>`:''}`;
     if(!nativeCollapsed){
-      const direct=`<div class="gxt-native-row gxt-native-more">${archive.referenceLinks[context.scope].map((x,i)=>`<button type="button" data-native-action="reference-open" data-index="${i}">${esc(referenceLabel(x))}</button>`).join('')}${btn('reference-edit',archive.referenceLinks[context.scope].length?'设置':'设置检索站点')}</div>`;
+      const direct=`<div class="gxt-native-row gxt-native-more">${context.links.map((x,i)=>`<button type="button" data-native-action="reference-open" data-index="${i}" data-ref-url="${esc(x.url)}">${esc(referenceLabel(x))}</button>`).join('')}${btn('reference-edit',context.links.length?'设置':'设置检索站点')}</div>`;
       nativeBar.innerHTML+=direct;
     }
     placeNativeToolbar();
   }
   function refreshNativePanel(){
-    if(root?.style.display==='flex'&&!scanning&&!handoffBusy&&!collectionBusy&&!['collection-edit','collection-link','ext-edit'].includes(view.type)){const active=document.activeElement;if(!active||!root.contains(active)||!['INPUT','TEXTAREA','SELECT'].includes(active.tagName))render();}
+    if(root?.style.display==='flex'&&!scanning&&!handoffBusy&&!collectionBusy&&!['collection-edit','collection-link','ext-edit','reference-settings'].includes(view.type)){const active=document.activeElement;if(!active||!root.contains(active)||!['INPUT','TEXTAREA','SELECT'].includes(active.tagName))render();}
   }
   function nativeSync(){
     if(document.hidden)return;
@@ -1413,6 +1447,10 @@
       const saved=view.kind==='saved'?x:findCollection(a,x),keys=view.kind==='scan'?recordKeys(state,view.id):[];
       if(view.kind==='scan'&&!keys.includes(view.key))view.key=keys[0]||'';
       bodyEl.innerHTML=(view.kind==='saved'?collectionCardHtml(x,state,view.key,true):itemHtml(x,collectionName(state,view.key||''),false,!!saved?.keys.includes(view.key)))+`<div class="gxt-btn-row"><button class="gxt-btn" data-action="record-copy-title">复制资料标题</button>${view.kind==='saved'&&x.sourceId&&state.items[x.sourceId]?`<button class="gxt-btn" data-action="seen-item" data-id="${esc(x.sourceId)}">${state.items[x.sourceId].seen?'已读':'标为已读'}</button>`: ''}${view.kind==='scan'&&view.key&&saved?`<button class="gxt-btn" data-action="record-open" data-kind="saved" data-id="${esc(saved.id)}" data-key="${esc(view.key||'')}">查看收藏资料</button>`:''}</div>`+(saved?`<div class="gxt-section">收藏状态</div><div class="gxt-btn-row">${Object.entries(COLLECTION_STATUS).map(([v,t])=>`<button class="gxt-btn ${saved.status===v?'blue':''}" data-action="record-status" data-id="${esc(saved.id)}" data-status="${v}">${t}</button>`).join('')}</div>`:'');
+      bodyEl.innerHTML+=recordReferencesHtml(state,a,x);
+    }else if(view.type==='reference-settings'){
+      topEl.innerHTML=`<div class="gxt-headline"><div class="gxt-title">${view.scope==='jp'?'日本':'欧美'} · 资料检索设置</div><button class="gxt-back" data-action="reference-cancel">← 返回</button></div>`;
+      bodyEl.innerHTML=referenceSettingsHtml(state,loadCollection(),view);
     }else if(view.type==='collection-link'){
       topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">批量归类</div><button class="gxt-back" data-action="record-back">← 返回</button></div>';
       bodyEl.innerHTML=`<div class="gxt-link-row"><div class="gxt-sub">为所选 ${collectionSelected.size} 条资料追加关联，不删除原来的分类。</div>${CATS.map(c=>`<div class="gxt-section">${esc(c.label)}</div>`+state.watchlist.filter(e=>e.catId===c.id).map(e=>`<label style="display:block;padding:8px 4px"><input type="checkbox" name="gxt-bulk-key" value="${esc(keyOf(e))}"> ${esc(e.name)}</label>`).join('')).join('')}<button class="gxt-btn blue" data-action="collection-link-save">保存分类</button></div>`;
@@ -1443,7 +1481,7 @@
       bodyEl.innerHTML='<div class="gxt-note">这些条目暂未计入 NEW。请按实际情况确认；不处理也会保留。</div>'+ids.slice(0,100).map(id=>{const it=state.items[id];return `<div class="gxt-link-row"><div class="gxt-name">${esc(it.title)}</div><div class="gxt-sub">${esc(it.keyword||'')} · ${esc(it.date||'未知日期')}</div><div class="gxt-history-failure">${esc(it.monitorReview.reason)}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="monitor-confirm" data-id="${esc(id)}">确认新增</button><button class="gxt-btn" data-action="monitor-ignore" data-id="${esc(id)}">不是新增</button></div></div>`;}).join('')+(ids.length>100?'<div class="gxt-sub">当前显示前 100 条，处理后会显示后续。</div>':ids.length?'':'<div class="gxt-empty">没有待确认条目</div>');
     }else if(view.type==='ext-settings'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">站外搜索设置</div><div class="gxt-sub">按分类管理常用网站</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
-      bodyEl.innerHTML=`<div class="gxt-sub" style="margin-bottom:10px">这里修改分类通用链接；每个关注仍可在详情页单独设置。</div>${CATS.map(c=>`<button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="ext-cat" data-cat="${esc(c.id)}"><span class="gxt-row-main"><span class="gxt-name">${esc(c.label)}</span><span class="gxt-count">${externalList(state,{catId:c.id,region:c.region,name:''},'global').length} 个网站</span></span><span class="gxt-arrow">›</span></button>`).join('')}`;
+      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="reference-settings" data-scope="en">欧美资料检索</button><button class="gxt-btn green" data-action="reference-settings" data-scope="jp">日本资料检索</button></div><div class="gxt-sub" style="margin-bottom:10px">这里修改分类通用链接；每个关注仍可在详情页单独设置。</div>${CATS.map(c=>`<button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="ext-cat" data-cat="${esc(c.id)}"><span class="gxt-row-main"><span class="gxt-name">${esc(c.label)}</span><span class="gxt-count">${externalList(state,{catId:c.id,region:c.region,name:''},'global').length} 个网站</span></span><span class="gxt-arrow">›</span></button>`).join('')}`;
     }else if(view.type==='ext-edit'){
       const e=externalContext(state);
       if(!e){view={type:'home'};return render();}
@@ -2343,6 +2381,18 @@
       if(action==='collection-key'){resetCollectionFilters();view={type:'collection-key',key:el.dataset.key,catId:el.dataset.cat};render();return;}
       if(action==='record-open'){recordOpen(el.dataset.kind,el.dataset.id,el.dataset.key||'');return;}
       if(action==='record-back'){recordBack();return;}
+      if(action==='reference-settings'){openReferenceSettings(el.dataset.scope);return;}
+      if(action==='reference-cancel'){leaveReferenceSettings();return;}
+      if(action==='reference-row-add'||action==='reference-row-delete'){view.draft=referenceDraftFromUI();if(action==='reference-row-delete')view.draft.splice(Number(el.dataset.index),1);else if(view.draft.length<6)view.draft.push({name:'',url:''});if(!view.draft.length)view.draft.push({name:'',url:''});render();return;}
+      if(action==='reference-save'){
+        const rows=referenceDraftFromUI().filter(x=>x.name.trim()||x.url.trim()),links=[];
+        for(const x of rows){const name=collectionText(x.name,35),url=validReferenceTemplate(x.url);if(!name||!url)return toast('请填写完整的站点名称和有效模板');if(!links.some(l=>l.name.toLowerCase()===name.toLowerCase()||l.url===url))links.push({name,url});}
+        const a=loadCollection();a.referenceLinks[view.scope]=links.slice(0,6);saveCollection(a);leaveReferenceSettings();toast('检索设置已保存，列表和详情同步');return;
+      }
+      if(action==='record-reference'||action==='record-reference-settings'){
+        const state=loadState(),a=loadCollection(),x=view.kind==='saved'?a.items[view.id]:state.items[view.id];if(!x)return;
+        const c=referenceForRecord(state,a,x);if(action==='record-reference-settings')openReferenceSettings(c.scope,c.keys);else {const link=el.dataset.refUrl?c.links.find(x=>x.url===el.dataset.refUrl):c.links[Number(el.dataset.index)];if(link)openReference(link,c.title);}return;
+      }
       if(action==='record-copy-title'){const x=view.kind==='saved'?loadCollection().items[view.id]:loadState().items[view.id];if(x)copyText(x.title,'已复制资料标题');return;}
       if(action==='record-status'){recordStatus(el.dataset.id,el.dataset.status);return;}
       if(action==='collection-sort'){collectionSort=collectionSort==='date'?'recent':'date';if(bodyEl)bodyEl.scrollTop=0;render();return;}
