@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.20
+// @version      1.8.22
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  稳定性与隐私维护：移除额外图片代理，分批加载，真实加载统计，升级前快照与打开即已读。
+// @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
@@ -71,7 +71,9 @@
   const LOCK_KEY = STORE_KEY + '_scan_lease';
   const STOP_REQUEST_KEY = STORE_KEY + '_scan_stop_request';
   const LEGACY_UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_6_0';
-  const UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_8_20';
+  const PRIOR_UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_8_20';
+  const UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_8_22';
+  let upgradeBackupIssue='';
   const ENTRY_HASH = '#gxt-nav';
   const SCAN_LAUNCH_KEY = STORE_KEY + '_scan_launch_v1';
   const SCAN_LAUNCH_PREFIX = '#gxt-scan=';
@@ -203,14 +205,28 @@
     if (typeof s==='string') {try{s=JSON.parse(s);}catch{s=null;}}
     return normalizeState(s);
   }
+  function latestUpgradeBackup(){
+    for(const [version,key] of [['1.8.22',UPGRADE_BACKUP_KEY],['1.8.20',PRIOR_UPGRADE_BACKUP_KEY],['1.6.0',LEGACY_UPGRADE_BACKUP_KEY]]){
+      const snapshot=GM_getValue(key,null);
+      if(isRecord(snapshot?.state)&&Array.isArray(snapshot.state.watchlist))return {version,snapshot};
+    }
+    return null;
+  }
   function captureUpgradeBackup(){
     try{
-      if(GM_getValue(UPGRADE_BACKUP_KEY,null)||foreignLease())return;
+      const existing=GM_getValue(UPGRADE_BACKUP_KEY,null);
+      if(isRecord(existing?.state)&&Array.isArray(existing.state.watchlist)){
+        upgradeBackupIssue='';
+        return;
+      }
+      if(foreignLease()){upgradeBackupIssue='其他标签页正在扫描，结束后重新打开面板以保存升级快照。';return;}
       let old=GM_getValue(STORE_KEY,null);
       if(typeof old==='string')old=JSON.parse(old);
-      if(!isRecord(old)||!Array.isArray(old.watchlist))return;
+      if(old==null)return;
+      if(!isRecord(old)||!Array.isArray(old.watchlist))throw new Error('旧数据格式不正确');
       GM_setValue(UPGRADE_BACKUP_KEY,{createdAt:Date.now(),state:{...JSON.parse(JSON.stringify(old)),personalCollection:loadCollection()}});
-    }catch(err){console.warn('[gxt] upgrade backup',err);}
+      upgradeBackupIssue='';
+    }catch(err){upgradeBackupIssue='本次升级快照未能保存，请保留手机备份。';console.warn('[gxt] upgrade backup',err);}
   }
   function readLease(){const l=GM_getValue(LOCK_KEY,null);return isRecord(l)&&typeof l.owner==='string'&&Number(l.expires)>Date.now()?l:null;}
   function foreignLease(){const l=readLease();return l&&l.owner!==TAB_ID?l:null;}
@@ -1541,13 +1557,14 @@
     }else if(view.type==='backup'){
       topEl.innerHTML='<div class="gxt-title">备份 / 设置</div><div class="gxt-sub">关注库与记录保存在油猴本地。</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">备份与恢复</div></div>';
       const old=GM_getValue(BEFORE_RESTORE_KEY,null);
-      const currentUpgrade=GM_getValue(UPGRADE_BACKUP_KEY,null),upgrade=currentUpgrade||GM_getValue(LEGACY_UPGRADE_BACKUP_KEY,null);
+      const upgradeEntry=latestUpgradeBackup(),upgrade=upgradeEntry?.snapshot;
       const autos=readAutoBackups(),backupError=GM_getValue(AUTO_BACKUP_ERROR,'');
       bodyEl.innerHTML=`<div class="gxt-note">保存备份会在本机生成带日期的 JSON 文件。浏览器可能弹出“下载”提示，确认即可保存到手机，不是从网站下载。恢复时选择已保存的备份文件。</div>
         <div class="gxt-card"><div class="gxt-row-main"><div class="gxt-name">当前关注 ${state.watchlist.length} 项</div><div class="gxt-count">${g.total} 条入库</div></div></div>
         <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="backup-download">保存备份到手机</button><button class="gxt-btn green" data-action="backup-import">从手机恢复</button></div>
         ${old?`<div class="gxt-section">恢复前自动保留的副本</div><div class="gxt-sub">${esc(fmtTime(old.createdAt))}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-before-restore">恢复上一份数据</button><button class="gxt-btn" data-action="backup-before">保存恢复前备份</button></div>`:''}
-        ${upgrade?.state?`<div class="gxt-section">${currentUpgrade?'1.8.20':'1.6.0'} 升级前快照</div><div class="gxt-link-row"><div class="gxt-sub">${esc(fmtTime(upgrade.createdAt))} · 升级前的数据</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-upgrade-restore">恢复升级前数据</button><button class="gxt-btn" data-action="backup-upgrade-export">保存快照</button></div></div>`:''}
+        ${upgradeBackupIssue?`<div class="gxt-note">${esc(upgradeBackupIssue)}</div>`:''}
+        ${upgrade?.state?`<div class="gxt-section">${esc(upgradeEntry.version)} 升级前快照</div><div class="gxt-link-row"><div class="gxt-sub">${esc(fmtTime(upgrade.createdAt))} · 升级前的数据</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-upgrade-restore">恢复升级前数据</button><button class="gxt-btn" data-action="backup-upgrade-export">保存快照</button></div></div>`:''}
         <div class="gxt-section">自动备份（最近 3 次扫描）</div>
         <div class="gxt-sub">扫描成功后自动保存到油猴内；中途停止也保留已完成部分。清除浏览器或卸载油猴可能同时清除此处副本，建议偶尔保存一份备份到手机。</div>
         ${backupError?`<div class="gxt-note">最近自动备份失败：${esc(backupError)}。现有关注库仍可手动保存。</div>`:''}
@@ -2527,7 +2544,7 @@
       if(action==='backup-auto-export'||action==='backup-auto-restore'){autoBackupAction(action,Number(el.dataset.slot),el.dataset.id);return;}
       if(action==='backup-before-restore'||action==='backup-upgrade-restore'||action==='backup-upgrade-export'){
         const upgrade=action.startsWith('backup-upgrade');
-        const old=upgrade?(GM_getValue(UPGRADE_BACKUP_KEY,null)||GM_getValue(LEGACY_UPGRADE_BACKUP_KEY,null)):GM_getValue(BEFORE_RESTORE_KEY,null);
+        const old=upgrade?latestUpgradeBackup()?.snapshot:GM_getValue(BEFORE_RESTORE_KEY,null);
         if(!old?.state){toast('没有对应备份');return;}
         if(action.endsWith('-export'))downloadBackup(old.state,'升级前备份');
         else restoreBackupData(old.state,upgrade?'升级前数据':'上次恢复前的数据');
@@ -2547,7 +2564,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.20';
+  const PREVIEW_CONTROLLER_VERSION='1.8.22';
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
@@ -3094,10 +3111,20 @@
   }
   function previewStatus(s,message=''){
     if(!s||s.stopped)return;
-    s.status.textContent='自动预览 '+s.index+'/'+s.items.length+' · '+(s.paused?(s.reason||'已暂停'):s.index>=s.items.length?'已完成':message||'准备加载')+' · 已显示 '+s.shown+(s.unmatched?' · 无可用图片 '+s.unmatched:'')+(s.imageFailed?' · 图片未加载 '+s.imageFailed:'')+(s.networkErrors?' · 读取失败 '+s.networkErrors:'');
-    s.toggle.hidden=s.index>=s.items.length;
-    s.toggle.textContent=s.paused?'继续加载':'暂停';
-    s.verify.hidden=!s.verifyUrl;
+    const stage=s.paused?(s.reason||'已暂停'):s.index>=s.items.length?(s.imageFailed||s.networkErrors||s.skippedRows?'完成（有未显示项）':'已完成'):message||'准备加载';
+    const statusText='自动预览 '+s.index+'/'+s.items.length+' · '+stage+' · 已显示 '+s.shown+(s.unmatched?' · 无可用图片 '+s.unmatched:'')+(s.imageFailed?' · 图片未加载 '+s.imageFailed:'')+(s.networkErrors?' · 读取失败 '+s.networkErrors:'')+(s.skippedRows?' · 已离开页面的项目 '+s.skippedRows:'');
+    const hidden=s.index>=s.items.length,label=s.paused?'继续加载':'暂停',verifyHidden=!s.verifyUrl;
+    if(s.status.textContent!==statusText)s.status.textContent=statusText;
+    if(s.toggle.hidden!==hidden)s.toggle.hidden=hidden;
+    if(s.toggle.textContent!==label)s.toggle.textContent=label;
+    if(s.verify.hidden!==verifyHidden)s.verify.hidden=verifyHidden;
+  }
+  async function waitForPreviewReady(s){
+    while(!s.stopped&&!s.paused&&(document.hidden||scanning||foreignLease())){
+      previewStatus(s,document.hidden?'等待切回本页':'等待监控扫描完成');
+      await new Promise(r=>setTimeout(r,1600));
+    }
+    return !s.stopped&&!s.paused;
   }
   async function runPreviewQueue(s){
     if(s.running||s.stopped||s.paused)return;
@@ -3106,12 +3133,9 @@
     try{
       while(!s.paused&&!s.stopped&&s.index<batchEnd){
         // A user-requested main scan has priority; don't issue competing requests.
-        if(document.hidden||scanning||foreignLease()){
-          previewStatus(s,document.hidden?'等待切回本页':'等待监控扫描完成');
-          await new Promise(r=>setTimeout(r,1600));continue;
-        }
+        if(!await waitForPreviewReady(s)||s.stopped||s.paused)break;
         const item=s.items[s.index];
-        if(!item.row.isConnected){s.index++;continue;}
+        if(!item.row.isConnected){s.skippedRows=(s.skippedRows||0)+1;s.index++;continue;}
         let usedNetwork=false;
         try{
           const scope=item.scope||'en';
@@ -3119,16 +3143,18 @@
           if(images===null){
             usedNetwork=true;previewStatus(s,'读取详情页…');
             const {doc,url}=await fetchHtml(item.url);
+            if(!await waitForPreviewReady(s)||s.stopped||s.paused)break;
             images=scope==='en'?await resolvePreviewImages(previewCandidates(doc,url,item.uploader)):scope==='sukebei'?sukebeiPreviewCandidates(doc):jpPreviewCandidates(doc,url,scope);
             if(s.stopped)break;
             previewCacheWrite(item.key,images,scope);
           }
-          if(s.stopped)break;
+          if(!await waitForPreviewReady(s)||s.stopped||s.paused)break;
+          if(!item.row.isConnected){s.skippedRows=(s.skippedRows||0)+1;s.index++;continue;}
           const shown=await ((scope==='en'||scope==='sukebei')?drawPreview(item,images):drawJpPreview(item,images));
           if(shown)s.shown++;else if(images.length)s.imageFailed=(s.imageFailed||0)+1;else s.unmatched=(s.unmatched||0)+1;
           s.index++;s.failures=0;s.verifyUrl='';
         }catch(err){
-          if(s.stopped)break;
+          if(s.stopped||s.paused)break;
           if(err.code==='VERIFY'){
             s.paused=true;s.reason='站点需要手动验证';s.verifyUrl=err.url||item.url;
             previewStatus(s);break;
