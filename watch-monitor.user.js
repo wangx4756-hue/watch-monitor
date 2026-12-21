@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.8
+// @version      1.8.9
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  共享资料检索配置版：列表、详情及收藏共用已保存的自定义资料检索链接，独立设置界面
+// @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
@@ -358,7 +358,7 @@
     if(!url){toast('检索地址无效，或没有识别到当前标题');return;}
     openUrl(url);
   }
-  function referenceLabel(link){return link.name+(link.url.includes(REFERENCE_TOKEN)?' 检索':' ↗');}
+  function referenceLabel(link){return link.url.includes(REFERENCE_TOKEN)?(/(?:搜索|检索|下载)$/.test(link.name)?link.name:link.name+' 检索'):link.name+' ↗';}
   function customNavigationEntry(state,scope){
     return ['en','jp','fc2','en2'].includes(scope)?validNavigationEntry(state.navigationEntries?.[scope]):'';
   }
@@ -942,7 +942,7 @@
   function rowToolbarHtml(context,archive,opened){
     if(!context)return '<span>资料无法准确匹配</span>';
     const b=nativeRowButton,read=!!context.item?.seen,saved=context.saved,links=context.links||archive.referenceLinks[context.scope];
-    return `<div class="gxt-row-controls">${b('read',read?'✓ 已读':'标为已读',read,!context.item||!!context.item.monitorReview)}${b('save',saved?'★ 已收藏':'☆ 收藏',!!saved)}${b('copy','复制标题')}</div><div class="gxt-row-controls gxt-row-reference">${links.map((x,i)=>`<button type="button" data-row-action="reference" data-index="${i}" data-ref-url="${esc(x.url)}" ${x.url.includes(REFERENCE_TOKEN)&&!context.title?'disabled':''}>${esc(referenceLabel(x))}</button>`).join('')}${b('edit-reference',links.length?'设置':'设置检索站点')}${b('local','查本地资料')}</div>`;
+    return `<div class="gxt-row-controls">${b('save',saved?'★ 已收藏':'☆ 收藏',!!saved)}${b('read',read?'✓ 已读':'标为已读',read,!context.item||!!context.item.monitorReview)}${links.map((x,i)=>`<button type="button" title="打开当前标题的资料检索页" data-row-action="reference" data-index="${i}" data-ref-url="${esc(x.url)}" ${x.url.includes(REFERENCE_TOKEN)&&!context.title?'disabled':''}>${esc(referenceLabel(x))}</button>`).join('')}${b('copy','复制标题')}${b('edit-reference',links.length?'设置':'设置检索站点')}${b('local','查本地资料')}</div>`;
   }
   function rowToolbarAction(event,entry){
     const b=event.target.closest('[data-row-action]');if(!b||b.disabled)return;
@@ -967,22 +967,17 @@
   function ensureRowStyle(){
     if(document.getElementById('gxt-native-row-style'))return;
     const style=document.createElement('style');style.id='gxt-native-row-style';style.textContent=`
-      [data-gxt-row-tools]{display:block!important;box-sizing:border-box!important;clear:both!important;position:relative!important;max-width:100%!important;width:auto!important;margin:8px 0!important;padding:8px!important;background:#f3fcf8!important;border:1px solid #d0e8dc!important;border-radius:12px!important;color:#174e3d!important;font:13px/1.4 system-ui,sans-serif!important}
+      [data-gxt-row-tools]{display:block!important;box-sizing:border-box!important;clear:both!important;position:relative!important;max-width:100%!important;width:auto!important;margin:6px 0!important;padding:0!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:#174e3d!important;font:13px/1.4 system-ui,sans-serif!important}
       [data-gxt-row-tools] .gxt-row-controls{display:flex!important;flex-wrap:wrap!important;gap:6px!important;align-items:center!important}
-      [data-gxt-row-tools] button{box-sizing:border-box!important;position:static!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;appearance:none!important;height:auto!important;width:auto!important;min-height:40px!important;min-width:0!important;padding:7px 11px!important;border-radius:999px!important;border:1px solid #c0dece!important;background:#fff!important;color:#235c47!important;font:600 13px/1.25 system-ui,sans-serif!important;white-space:normal!important;overflow-wrap:anywhere!important;cursor:pointer!important;touch-action:manipulation!important;-webkit-tap-highlight-color:transparent!important}
-      [data-gxt-row-tools] button[data-row-action="save"]{order:-2;background:#e5f6ed!important;color:#176241!important}
-      [data-gxt-row-tools] button[data-row-action="search"]{order:-1;background:#176f54!important;color:#fff!important;border-color:#176f54!important}
+      [data-gxt-row-tools] button{box-sizing:border-box!important;position:static!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;appearance:none!important;height:auto!important;width:auto!important;min-height:36px!important;min-width:0!important;padding:6px 10px!important;border-radius:8px!important;border:1px solid #a4dabc!important;background:#e6f6ee!important;color:#08734b!important;font:600 13px/1.25 system-ui,sans-serif!important;white-space:normal!important;overflow-wrap:anywhere!important;cursor:pointer!important;touch-action:manipulation!important;-webkit-tap-highlight-color:transparent!important}
+      [data-gxt-row-tools] button[data-row-action="reference"]{background:#edf3ff!important;border-color:#aac4ef!important;color:#205caa!important}
       [data-gxt-row-tools] button[data-row-action="save"][data-active="1"]{background:#fef3c7!important;color:#79510e!important;border-color:#e8c66f!important}
       [data-gxt-row-tools] button[data-row-action="read"][data-active="1"]{background:#e6eee9!important;color:#52655b!important;border-color:#cbdad1!important}
-      [data-gxt-row-tools] button[data-row-action="search"][data-active="1"]{background:#10543f!important;color:#fff!important}
+      [data-gxt-row-tools] button[data-row-action="edit-reference"],[data-gxt-row-tools] button[data-row-action="local"],[data-gxt-row-tools] button[data-row-action="copy"]{background:#fff!important;color:#235c47!important;border-color:#c0dece!important}
       [data-gxt-row-tools] button:active:not(:disabled){opacity:.76!important}
       [data-gxt-row-tools] button:focus-visible{outline:2px solid #16805b!important;outline-offset:2px!important}
       [data-gxt-row-tools] button:disabled{opacity:.48!important;cursor:default!important}
-      [data-gxt-row-tools] .gxt-row-tools-note{font-size:12px!important;overflow-wrap:anywhere!important;margin:10px 0 7px!important;padding-top:9px!important;border-top:1px solid #d0e8dc!important;color:#38634f!important}
-      @media(max-width:480px){[data-gxt-row-tools]{padding:7px!important}[data-gxt-row-tools] button{min-height:40px!important;padding:7px 9px!important}}
-      const prior=[...target.container.querySelectorAll('[data-gxt-row-tools]')].find(el=>el.getAttribute('data-gxt-row-tools')===identity);
-      [data-gxt-row-tools] .gxt-row-reference{margin-top:6px!important;padding-top:6px!important;border-top:1px solid #c8e9d7!important}
-      [data-gxt-row-tools] .gxt-row-reference button[data-row-action="reference"]{background:#e0f7eb!important;color:#175a42!important}
+      @media(max-width:480px){[data-gxt-row-tools] button{padding:6px 9px!important}}
     `;document.documentElement.appendChild(style);
   }
   function nativeCardTarget(card){
@@ -1073,14 +1068,15 @@
     if(!nativeBar?.isConnected){
       nativeBar=document.createElement('div');nativeBar.id='gxt-native-toolbar';nativeBar.addEventListener('click',nativeAction);
       const style=document.createElement('style');style.textContent=`
-        #gxt-native-toolbar{position:fixed;right:10px;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:2147483645;background:#f4fff8;color:#174b36;border:1px solid #8bd8b4;border-radius:16px;box-shadow:0 4px 18px #173f3436;padding:8px;font:14px/1.3 system-ui,sans-serif;max-width:550px;margin:auto}
+        #gxt-native-toolbar{position:fixed;right:10px;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:2147483645;background:transparent;color:#174b36;border:0;border-radius:0;box-shadow:none;padding:0;font:14px/1.3 system-ui,sans-serif;max-width:550px;margin:auto}
         #gxt-native-toolbar *{box-sizing:border-box}
         #gxt-native-toolbar .gxt-native-row{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
-        #gxt-native-toolbar button{font:600 13px system-ui,sans-serif;appearance:none;display:inline-block;width:auto;height:auto;flex:1;min-height:36px;padding:7px;border:1px solid #a8dfc5;border-radius:10px;background:#e2f9ec;color:#105337;white-space:nowrap;cursor:pointer}
+        #gxt-native-toolbar button{font:600 13px system-ui,sans-serif;appearance:none;display:inline-block;width:auto;height:auto;flex:0 0 auto;min-height:36px;padding:6px 10px;border:1px solid #a8dfc5;border-radius:8px;background:#e2f9ec;color:#105337;white-space:nowrap;cursor:pointer}
+        #gxt-native-toolbar button[data-native-action="reference-open"]{background:#edf3ff;border-color:#aac4ef;color:#205caa}
         #gxt-native-toolbar button[data-active="1"]{background:#19845f;color:#fff;border-color:#19845f}
         #gxt-native-toolbar button:disabled{opacity:.55;cursor:default}
         #gxt-native-toolbar .gxt-native-note{font-size:12px;margin:4px 3px 7px;color:#38634f}
-        #gxt-native-toolbar .gxt-native-more{border-top:1px solid #cae8d8;padding-top:6px;margin-top:6px}
+        #gxt-native-toolbar .gxt-native-more{border:0;padding:0;margin-top:6px}
         #gxt-native-toolbar[data-collapsed="1"]{left:auto;right:12px;width:auto}
         #gxt-native-toolbar[data-inline="1"]{position:static;z-index:auto;max-width:none;margin:8px 0;clear:both;box-shadow:none;width:auto}
       `;
@@ -1091,7 +1087,7 @@
     const btn=(action,label,active=false,disabled=false)=>`<button type="button" data-native-action="${action}" data-active="${active?'1':'0'}" ${disabled?'disabled':''}>${esc(label)}</button>`;
     nativeBar.innerHTML=nativeCollapsed?btn('collapse','关注工具 ▴'):`<div class="gxt-native-row">${btn('read',read?'✓ 已读':'标为已读',!!read,!context.item||!!context.item.monitorReview)}${btn('save',context.saved?'★ 已收藏':'☆ 收藏',!!context.saved)}${btn('copy','复制标题')}${btn('return','导航')}${btn('more',nativeMore?'收起更多':'更多')}${btn('collapse','▾')}</div>${nativeMore?`<div class="gxt-native-note">${context.item?'匹配到本地资料':'未入监控库，可手动收藏'}${status?' · '+status:''}</div><div class="gxt-native-row gxt-native-more">${btn('saved','已保存',status==='已保存')}${btn('broken','链接失效',status==='链接失效')}${btn('edit','编辑收藏')}${btn('local-search','查本地资料')}${btn('external-settings','站外设置')}</div>`:''}`;
     if(!nativeCollapsed){
-      const direct=`<div class="gxt-native-row gxt-native-more">${context.links.map((x,i)=>`<button type="button" data-native-action="reference-open" data-index="${i}" data-ref-url="${esc(x.url)}">${esc(referenceLabel(x))}</button>`).join('')}${btn('reference-edit',context.links.length?'设置':'设置检索站点')}</div>`;
+      const direct=`<div class="gxt-native-row gxt-native-more">${context.links.map((x,i)=>`<button type="button" title="打开当前标题的资料检索页" data-native-action="reference-open" data-index="${i}" data-ref-url="${esc(x.url)}">${esc(referenceLabel(x))}</button>`).join('')}${btn('reference-edit',context.links.length?'设置':'设置检索站点')}</div>`;
       nativeBar.innerHTML+=direct;
     }
     placeNativeToolbar();
