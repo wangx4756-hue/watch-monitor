@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.6
+// @version      1.8.7
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  列表快捷操作版：淡翠绿移动端操作栏、逐条收藏、已读、标题复制、站外书签
+// @description  资料检索模板版：列表和详情直接显示自定义资料检索站点、当前标题关键词、收藏及已读
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
@@ -329,6 +329,36 @@
     const raw=value.trim();if(!raw||raw.length>2048||/[\x00-\x20\x7f]/.test(raw)||!/^https?:\/\//i.test(raw))return '';
     try{const u=new URL(raw);return ['https:','http:'].includes(u.protocol)&&u.hostname&&!u.username&&!u.password?u.href:'';}catch{return '';}
   }
+  const REFERENCE_TOKEN='{keyword}';
+  function validReferenceTemplate(value){
+    if(typeof value!=='string')return '';
+    const raw=value.trim().replace(/%7bkeyword%7d/ig,REFERENCE_TOKEN);
+    if(!raw.includes(REFERENCE_TOKEN))return validNavigationEntry(raw);
+    const marker='gxtkeywordplaceholder97531';
+    if(raw.toLowerCase().includes(marker))return '';
+    const normalized=validNavigationEntry(raw.split(REFERENCE_TOKEN).join(marker));
+    if(!normalized)return '';
+    const u=new URL(normalized);
+    // Only a query value or path can hold a keyword, not the domain, credentials or fragment.
+    if(u.origin.includes(marker)||u.hash.includes(marker)||!u.pathname.includes(marker)&&![...u.searchParams.values()].some(x=>x.includes(marker))||[...u.searchParams.keys()].some(x=>x.includes(marker)))return '';
+    return normalized.split(marker).join(REFERENCE_TOKEN);
+  }
+  function referenceDestination(link,title){
+    const template=validReferenceTemplate(link?.url);if(!template)return '';
+    if(!template.includes(REFERENCE_TOKEN))return template;
+    const term=collectionText(title,500);if(!term)return '';
+    try{
+      const encoded=encodeURIComponent(term);
+      const built=validNavigationEntry(template.split(REFERENCE_TOKEN).join(encoded));
+      return built&&new URL(built).origin===new URL(template.split(REFERENCE_TOKEN).join('example')).origin?built:'';
+    }catch{return '';}
+  }
+  function openReference(link,title){
+    const url=referenceDestination(link,title);
+    if(!url){toast('检索地址无效，或没有识别到当前标题');return;}
+    openUrl(url);
+  }
+  function referenceLabel(link){return link.name+(link.url.includes(REFERENCE_TOKEN)?' 检索':' ↗');}
   function customNavigationEntry(state,scope){
     return ['en','jp','fc2','en2'].includes(scope)?validNavigationEntry(state.navigationEntries?.[scope]):'';
   }
@@ -389,7 +419,7 @@
       out.items[id]={id,title:collectionText(x.title,500),url:validNavigationEntry(x.url),date:collectionText(x.date,100),location:collectionText(x.location,1000),note:collectionText(x.note,3000),keys,sourceId:collectionText(x.sourceId,300),cover,status:has(COLLECTION_STATUS,x.status)?x.status:'pending',addedAt:Number(x.addedAt)||0,updatedAt:Number(x.updatedAt)||0};
     }
     for(const [k,v] of Object.entries(record(raw.prefs)))if(['all','saved','new'].includes(v)&&k.length<=500)out.prefs[k]=v;
-    for(const scope of ['en','jp'])if(Array.isArray(raw.referenceLinks?.[scope]))out.referenceLinks[scope]=raw.referenceLinks[scope].filter(x=>isRecord(x)&&collectionText(x.name,35)&&validNavigationEntry(x.url)).slice(0,6).map(x=>({name:collectionText(x.name,35),url:validNavigationEntry(x.url)}));
+    for(const scope of ['en','jp'])if(Array.isArray(raw.referenceLinks?.[scope]))out.referenceLinks[scope]=raw.referenceLinks[scope].filter(x=>isRecord(x)&&collectionText(x.name,35)&&validReferenceTemplate(x.url)).slice(0,6).map(x=>({name:collectionText(x.name,35),url:validReferenceTemplate(x.url)}));
     if(Array.isArray(raw.recent))out.recent=raw.recent.filter(x=>isRecord(x)&&['scan','saved'].includes(x.kind)&&typeof x.id==='string'&&x.id.length<=300).slice(0,60).map(x=>({kind:x.kind,id:x.id,key:collectionText(x.key,500),at:Number(x.at)||0}));
     return out;
   }
@@ -823,7 +853,7 @@
         const links=archive.referenceLinks[scope],choice=prompt('管理站外资料链接（最多 6 项）\n'+links.map((x,i)=>(i+1)+' '+x.name).join('\n')+'\n输入编号编辑，输入 0 新增，输入 -编号 删除','0');if(choice===null)return;
         const n=Number(choice);if(!Number.isInteger(n)||n>links.length||n< -links.length)return toast('编号不正确');
         if(n<0){if(!confirm('删除此站外链接？'))return;links.splice(-n-1,1);}
-        else{if(n===0&&links.length>=6)return toast('最多可保存 6 个链接');const prior=n?links[n-1]:null,name=prompt('站点名称',prior?.name||'');if(name===null)return;const raw=prompt('站外资料页面网址（http/https）',prior?.url||'');if(raw===null)return;const url=validNavigationEntry(raw);if(!collectionText(name,35)||!url)return toast('请输入有效名称和网址');const row={name:collectionText(name,35),url};if(n)links[n-1]=row;else links.push(row);}
+        else{if(n===0&&links.length>=6)return toast('最多可保存 6 个链接');const prior=n?links[n-1]:null,name=prompt('站点名称',prior?.name||'');if(name===null)return;const raw=prompt('输入资料检索地址，用 {keyword} 表示当前标题。例：https://example.org/search?q={keyword}\n无占位符时作为普通书签。',prior?.url||'');if(raw===null)return;const url=validReferenceTemplate(raw);if(!collectionText(name,35)||!url)return toast('请输入有效名称及检索模板');const row={name:collectionText(name,35),url};if(n)links[n-1]=row;else links.push(row);}
         saveCollection(archive);nativeFingerprint='';
   }
   function nativeAction(event){
@@ -835,7 +865,7 @@
       else if(action==='return'){nativeReturn(context,state);return;}
       else if(action==='external-settings'){view={type:'ext-settings'};openPanel();return;}
       else if(action==='reference-edit'){editReferenceLinks(archive,context.scope);}
-      else if(action==='reference-open'){const link=archive.referenceLinks[context.scope][Number(button.dataset.index)];if(link)openUrl(link.url);return;}
+      else if(action==='reference-open'){const link=archive.referenceLinks[context.scope][Number(button.dataset.index)];if(link)openReference(link,context.title||document.title);return;}
       else if(action==='copy'){void copyText(context.title||document.title,'已复制资料标题');return;}
       else if(action==='local-search'){resetCollectionFilters();collectionQuery=context.title||document.title;view={type:'collection'};openPanel();return;}
       else if(action==='read'){if(context.item&&nativeRead(context.item.fullId))toast(context.item.seen?'已撤销已读':'已标为已读');}
@@ -878,7 +908,7 @@
   function rowToolbarHtml(context,archive,opened){
     if(!context)return '<span>资料无法准确匹配</span>';
     const b=nativeRowButton,read=!!context.item?.seen,saved=context.saved,links=archive.referenceLinks[context.scope];
-    return `<div class="gxt-row-controls">${b('read',read?'✓ 已读':'标为已读',read,!context.item||!!context.item.monitorReview)}${b('save',saved?'★ 已收藏':'☆ 收藏',!!saved)}${b('search',opened?'收起链接':'站外链接',opened)}${b('copy','复制标题')}</div>${opened?`<div class="gxt-row-tools-note">当前条目：${esc(context.title||'未识别标题')}</div><div class="gxt-row-controls">${links.map((x,i)=>`<button type="button" data-row-action="reference" data-index="${i}">${esc(x.name)} ↗</button>`).join('')}${b('edit-reference','管理站外链接')}${b('local','查本地资料')}</div>`:''}`;
+    return `<div class="gxt-row-controls">${b('read',read?'✓ 已读':'标为已读',read,!context.item||!!context.item.monitorReview)}${b('save',saved?'★ 已收藏':'☆ 收藏',!!saved)}${b('copy','复制标题')}</div><div class="gxt-row-controls gxt-row-reference">${links.map((x,i)=>`<button type="button" data-row-action="reference" data-index="${i}" ${x.url.includes(REFERENCE_TOKEN)&&!context.title?'disabled':''}>${esc(referenceLabel(x))}</button>`).join('')}${b('edit-reference',links.length?'设置':'设置检索站点')}${b('local','查本地资料')}</div>`;
   }
   function rowToolbarAction(event,entry){
     const b=event.target.closest('[data-row-action]');if(!b||b.disabled)return;
@@ -889,7 +919,7 @@
       const action=b.dataset.rowAction;
       if(action==='search'){entry.opened=!entry.opened;}
       else if(action==='copy'){if(context.title)void copyText(context.title,'已复制当前条目标题');else toast('未识别到标题');return;}
-      else if(action==='reference'){const link=archive.referenceLinks[context.scope][Number(b.dataset.index)];if(link)openUrl(link.url);return;}
+      else if(action==='reference'){const link=archive.referenceLinks[context.scope][Number(b.dataset.index)];if(link)openReference(link,context.title);return;}
       else if(action==='edit-reference'){editReferenceLinks(archive,context.scope);}
       else if(action==='local'){if(!context.title)return toast('未识别到标题');resetCollectionFilters();collectionQuery=context.title;view={type:'collection'};openPanel();return;}
       else if(action==='read'){if(context.item&&nativeRead(context.item.fullId))toast(context.item.seen?'已撤销已读':'已标为已读');}
@@ -916,6 +946,9 @@
       [data-gxt-row-tools] button:disabled{opacity:.48!important;cursor:default!important}
       [data-gxt-row-tools] .gxt-row-tools-note{font-size:12px!important;overflow-wrap:anywhere!important;margin:10px 0 7px!important;padding-top:9px!important;border-top:1px solid #d0e8dc!important;color:#38634f!important}
       @media(max-width:480px){[data-gxt-row-tools]{padding:7px!important}[data-gxt-row-tools] button{min-height:40px!important;padding:7px 9px!important}}
+      const prior=[...target.container.querySelectorAll('[data-gxt-row-tools]')].find(el=>el.getAttribute('data-gxt-row-tools')===identity);
+      [data-gxt-row-tools] .gxt-row-reference{margin-top:6px!important;padding-top:6px!important;border-top:1px solid #c8e9d7!important}
+      [data-gxt-row-tools] .gxt-row-reference button[data-row-action="reference"]{background:#e0f7eb!important;color:#175a42!important}
     `;document.documentElement.appendChild(style);
   }
   function nativeCardTarget(card){
@@ -1022,7 +1055,11 @@
     }
     nativeFingerprint=fingerprint;nativeBar.dataset.collapsed=nativeCollapsed?'1':'0';
     const btn=(action,label,active=false,disabled=false)=>`<button type="button" data-native-action="${action}" data-active="${active?'1':'0'}" ${disabled?'disabled':''}>${esc(label)}</button>`;
-    nativeBar.innerHTML=nativeCollapsed?btn('collapse','关注工具 ▴'):`<div class="gxt-native-row">${btn('read',read?'✓ 已读':'标为已读',!!read,!context.item||!!context.item.monitorReview)}${btn('save',context.saved?'★ 已收藏':'☆ 收藏',!!context.saved)}${btn('copy','复制标题')}${btn('return','导航')}${btn('more',nativeMore?'收起更多':'更多')}${btn('collapse','▾')}</div>${nativeMore?`<div class="gxt-native-note">${context.item?'匹配到本地资料':'未入监控库，可手动收藏'}${status?' · '+status:''}</div><div class="gxt-native-row gxt-native-more">${btn('saved','已保存',status==='已保存')}${btn('broken','链接失效',status==='链接失效')}${btn('edit','编辑收藏')}${btn('local-search','查本地资料')}${btn('external-settings','站外设置')}</div><div class="gxt-native-row gxt-native-more">${archive.referenceLinks[context.scope].map((x,i)=>`<button type="button" data-native-action="reference-open" data-index="${i}">${esc(x.name)} ↗</button>`).join('')}${btn('reference-edit','管理站外链接')}</div>`:''}`;
+    nativeBar.innerHTML=nativeCollapsed?btn('collapse','关注工具 ▴'):`<div class="gxt-native-row">${btn('read',read?'✓ 已读':'标为已读',!!read,!context.item||!!context.item.monitorReview)}${btn('save',context.saved?'★ 已收藏':'☆ 收藏',!!context.saved)}${btn('copy','复制标题')}${btn('return','导航')}${btn('more',nativeMore?'收起更多':'更多')}${btn('collapse','▾')}</div>${nativeMore?`<div class="gxt-native-note">${context.item?'匹配到本地资料':'未入监控库，可手动收藏'}${status?' · '+status:''}</div><div class="gxt-native-row gxt-native-more">${btn('saved','已保存',status==='已保存')}${btn('broken','链接失效',status==='链接失效')}${btn('edit','编辑收藏')}${btn('local-search','查本地资料')}${btn('external-settings','站外设置')}</div>`:''}`;
+    if(!nativeCollapsed){
+      const direct=`<div class="gxt-native-row gxt-native-more">${archive.referenceLinks[context.scope].map((x,i)=>`<button type="button" data-native-action="reference-open" data-index="${i}">${esc(referenceLabel(x))}</button>`).join('')}${btn('reference-edit',archive.referenceLinks[context.scope].length?'设置':'设置检索站点')}</div>`;
+      nativeBar.innerHTML+=direct;
+    }
     placeNativeToolbar();
   }
   function refreshNativePanel(){
