@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.23
+// @version      1.8.24
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
@@ -1848,6 +1848,7 @@
   function scanFreshGuard(state,entry,results,first,now,sourceHint='',coverage={}){
     const k=keyOf(entry),source=results[0]?.source||sourceHint||(entry.region==='en'?'1337x':!isFc2(entry)?'javdb':'');
     const snapKey=k+'::'+source,{snapshot,ids:previousIds}=sourceHistory(state,entry,source);
+    const strict=entry.region==='jp'&&isFc2(entry);
     const info=state.scanInfo[k],priorSameSource=info?.source===source||(!info?.source&&source===(entry.region==='en'?'1337x':'javdb'));
     const lastCheck=Number(snapshot?.at)||(priorSameSource?Number(info?.lastSuccess):0)||0;
     const previousDay=scanDay(lastCheck),today=scanDay(now),oldIds=new Set(previousIds);
@@ -1867,17 +1868,27 @@
       if(day>today)return decision('review','日期晚于今天');
       if(!previousDay)return decision('review','缺少上次成功扫描时间');
       if(day&&day<previousDay)return decision(beforeAnchor?'review':'old',beforeAnchor?'日期较旧但出现在历史结果之前':'早于上次扫描日期');
+      // The conservative mode never treats a missing date, an incomplete
+      // history window or an uncertain list position as a confirmed update.
+      if(strict){
+        if(!day)return decision('review','发布日期缺失或无法确认');
+        if(coverage.gap)return decision('review','本次历史覆盖不足，无法确认是否新增');
+        if(!beforeAnchor)return decision('review','缺少可靠的历史位置，无法确认是否新增');
+      }
       if(day&&day>previousDay)return decision(sorted?'new':'review',sorted?'日期晚于上次扫描':'页面日期顺序异常');
       if(day&&day===previousDay)return decision(beforeAnchor?'new':'review',beforeAnchor?'同日且位于已知结果之前':'同日但缺少可靠历史位置');
       if(!day&&beforeAnchor&&(source==='1337x'||source==='fc2db'))return decision('new','最新排序页位于已知结果之前');
       return decision('review',day?'日期无法确认':'日期缺失或格式无法确认');
     };
-    return {decide,snapKey,source,snapshot,lastCheck};
+    return {decide,snapKey,source,snapshot,lastCheck,strict};
+  }
+  function normalizedMonitorTitle(record){
+    return String(record?.title||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
   }
   function readMatchFingerprint(record){
     // Equality of both a complete date and a normalised title is only
     // evidence of a possible duplicate, not proof that two records are identical.
-    const title=String(record?.title||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
+    const title=normalizedMonitorTitle(record);
     const day=monitorDay(record?.date);
     return title&&day?JSON.stringify([title,day]):'';
   }
@@ -1886,13 +1897,19 @@
     results=[...new Map(results.map(r=>[resultId(r),r])).values()];
     const guard=scanFreshGuard(state,entry,results,isFirstBaseline,now,sourceHint,coverage);
     // Only compare against previously read records belonging to this watch item.
-    const readFingerprints=new Set([...ids].map(id=>state.items[id]).filter(it=>it?.seen===true).map(readMatchFingerprint).filter(Boolean));
+    const priorItems=[...ids].map(id=>state.items[id]).filter(Boolean);
+    const readFingerprints=new Set(priorItems.filter(it=>it.seen===true).map(readMatchFingerprint).filter(Boolean));
+    // Cross-source title equality is a reason to withhold a notification,
+    // never a reason to merge, remove, or change the read state of either record.
+    const otherSourceTitles=new Set(guard.strict?priorItems.filter(it=>it.source!==guard.source).map(normalizedMonitorTitle).filter(Boolean):[]);
     let fresh=0,held=0,review=0,old=0,future=0,duplicate=0,baseline=0;
     for(let i=0;i<results.length;i++){
       const r=results[i],fullId=resultId(r),existing=state.items[fullId];
       let d=guard.decide(r,i);
       const possibleReadDuplicate=readFingerprints.has(readMatchFingerprint(r));
-      if(!existing&&d.kind==='new'&&possibleReadDuplicate)d={...d,kind:'review',reason:'与本关注项已读记录的标题和日期相同，可能重复'};
+      const possibleSourceDuplicate=guard.strict&&otherSourceTitles.has(normalizedMonitorTitle(r));
+      const duplicateReason=possibleReadDuplicate?'与本关注项已读记录的标题和日期相同，可能重复':possibleSourceDuplicate?'与本关注项另一来源的已存标题相同，可能重复':'';
+      if(!existing&&d.kind==='new'&&duplicateReason)d={...d,kind:'review',reason:duplicateReason};
       const remember=(it,decision)=>{it.monitorReview={kind:decision.kind,reason:decision.reason,releaseDay:decision.day,foundAt:now,from:decision.from};};
       if(!existing){
         const it={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew:d.kind==='new',seen:false,addedAt:now-i,magnet:''};
@@ -1907,9 +1924,9 @@
         const it={...existing,...r,fullId,seen:existing.seen,isNew:existing.seen===true?false:existing.isNew};
         const pending=existing.monitorReview;
         const promote=clearField=>{
-          if(possibleReadDuplicate){
+          if(duplicateReason||(guard.strict&&d.kind!=='new')){
             it.isNew=false;delete it.monitorBaseline;
-            remember(it,{...d,kind:'review',reason:'与本关注项已读记录的标题和日期相同，可能重复'});review++;held++;
+            remember(it,{...d,kind:'review',reason:duplicateReason||d.reason||'缺少可靠新增证据'});review++;held++;
           }else{it.isNew=true;delete it[clearField];fresh++;}
         };
         // Future records were already cached. Promote only when actually observed
@@ -2564,7 +2581,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.23';
+  const PREVIEW_CONTROLLER_VERSION='1.8.24';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
