@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.11
+// @version      1.8.12
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
@@ -124,6 +124,8 @@
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
   const keyOf = e => `${e.catId}::${e.name}`;
+  // Compare names without changing stored names or existing scan identifiers.
+  const sameWatchName = (a,b) => String(a||'').normalize('NFKC').replace(/\s+/g,'').toLocaleLowerCase()===String(b||'').normalize('NFKC').replace(/\s+/g,'').toLocaleLowerCase();
   // Public distribution contains no personal watchlist. Existing installations retain their local data.
   const defaultWatchlist = () => [];
   const has = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2209,7 +2211,7 @@
     const c=CATS[Number(catNum)-1];
     if(!c)return;
     const state=loadState(),clean=name.trim();
-    if(state.watchlist.some(e=>e.name===clean&&e.catId===c.id)){alert('已存在');return;}
+    if(state.watchlist.some(e=>e.catId===c.id&&sameWatchName(e.name,clean))){alert('已存在');return;}
     state.watchlist.push({catId:c.id,region:c.region,name:clean});
     saveState(state);toast('已添加关注');render();
   }
@@ -2237,7 +2239,7 @@
     if(key===next)return toast('没有修改');
     state=loadState();e=entryByKey(state,key);
     if(!e)return toast('关注项不存在');
-    if(entryByKey(state,next))return toast('目标关注项已存在');
+    if(state.watchlist.some(x=>keyOf(x)!==key&&x.catId===updated.catId&&sameWatchName(x.name,updated.name)))return toast('目标关注项已存在');
     let keep=e.region===updated.region;
     if(keep&&e.name!==updated.name)keep=confirm('是否把原底库和入库记录关联给新名称？\n确定：保留已有记录。\n取消：新名称重新建底库，旧历史仍保留。');
     if(keep){
@@ -3332,7 +3334,7 @@
       if(!cat){alert('请选择 1 至 4');return;}
       try{
         const state=loadState();
-        if(state.watchlist.some(e=>e.catId===cat.id&&e.name.toLocaleLowerCase()===name.toLocaleLowerCase())){toast('该分类已关注');return;}
+        if(state.watchlist.some(e=>e.catId===cat.id&&sameWatchName(e.name,name))){toast('该分类已关注');return;}
         state.watchlist.push({catId:cat.id,region:cat.region,name});
         saveState(state);
         toast('已加入关注：'+name);
