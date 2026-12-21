@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.7.7
+// @version      1.7.8
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
@@ -44,6 +44,9 @@
   const STOP_REQUEST_KEY = STORE_KEY + '_scan_stop_request';
   const UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_6_0';
   const ENTRY_HASH = '#gxt-nav';
+  const SCAN_LAUNCH_KEY = STORE_KEY + '_scan_launch_v1';
+  const SCAN_LAUNCH_PREFIX = '#gxt-scan=';
+  const SCAN_LAUNCH_MS=120000;
   const BEFORE_RESTORE_KEY = STORE_KEY + '_before_restore';
   const JP_NEW_REPAIR_KEY = STORE_KEY + '_jp_new_repair_v1';
   const AUTO_BACKUP_KEYS = [0,1,2].map(i=>STORE_KEY+'_auto_backup_'+i);
@@ -117,7 +120,7 @@
     return result;
   }
   function emptyState() {
-    return {watchlist:defaultWatchlist(), baselineKeys:{}, fc2SourceBaselines:{}, jpScanSnapshots:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, external:{entries:{},categories:{},migrationVersion:5}, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
+    return {watchlist:defaultWatchlist(), baselineKeys:{}, fc2SourceBaselines:{}, jpScanSnapshots:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, navigationEntries:{}, external:{entries:{},categories:{},migrationVersion:5}, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
   }
   function normalizeState(s) {
     if (!isRecord(s)) return emptyState();
@@ -134,6 +137,9 @@
     s.jobs=record(s.jobs);
     s.scanHistory=Array.isArray(s.scanHistory)?s.scanHistory.filter(x=>isRecord(x)&&['en','jp','fc2'].includes(x.scope)&&Number.isFinite(x.endedAt)).slice(0,30):[];
     s.clickStats=record(s.clickStats);
+    // A manual entrance is a local bookmark, never a parser or a scan endpoint.
+    const entrances=record(s.navigationEntries);s.navigationEntries={};
+    for(const scope of ['en','jp','fc2']){const url=validNavigationEntry(entrances[scope]);if(url)s.navigationEntries[scope]=url;}
     for(const [k,v] of Object.entries(s.clickStats)){
       const n=Number(isRecord(v)?v.count:v);
       if(!Number.isFinite(n)||n<0)delete s.clickStats[k];
@@ -310,6 +316,33 @@
   function scopeEntries(state,scope){return state.watchlist.filter(e=>scope==='en'?e.region==='en':scope==='jp'?e.region==='jp':scope==='fc2'?e.region==='jp'&&isFc2(e):false);}
   function scopeLabel(scope){return scope==='en'?'欧美':scope==='jp'?'日本':'FC2';}
   function scopeUrl(scope){return scope==='en'?(isEnSite()?location.origin+'/':'https://1337x.to/'):scope==='jp'?(isJpSite()?location.origin+'/':'https://javdb.com/'):FC2_URL;}
+  function validNavigationEntry(value){
+    if(typeof value!=='string')return '';
+    const raw=value.trim();if(!raw||raw.length>2048||/[\x00-\x20\x7f]/.test(raw)||!/^https?:\/\//i.test(raw))return '';
+    try{const u=new URL(raw);return ['https:','http:'].includes(u.protocol)&&u.hostname&&!u.username&&!u.password?u.href:'';}catch{return '';}
+  }
+  function customNavigationEntry(state,scope){
+    return ['en','jp','fc2'].includes(scope)?validNavigationEntry(state.navigationEntries?.[scope]):'';
+  }
+  function manualNavigationEntry(state,scope){return customNavigationEntry(state,scope)||scopeUrl(scope)+ENTRY_HASH;}
+  function watchNavigationUrl(state,entry){
+    // The site's keyword search is unchanged. A watch that originally opened a
+    // fixed region landing page may use the user's local bookmark instead.
+    return entry.region==='jp'&&isFc2(entry)?customNavigationEntry(state,'fc2')||mainSearchUrl(entry):mainSearchUrl(entry);
+  }
+  function changeNavigationEntry(scope){
+    if(!['en','jp','fc2'].includes(scope))return;
+    if(scanning||handoffBusy||foreignLease())return toast('请先停止扫描再修改入口');
+    const previous=customNavigationEntry(loadState(),scope);
+    const value=prompt(scopeLabel(scope)+' 主入口（仅导航）\n输入完整 http/https 网址；留空恢复默认。\n不会改变自动扫描来源或历史记录。',previous||scopeUrl(scope));
+    if(value===null)return;
+    const url=value.trim()?validNavigationEntry(value):'';
+    if(value.trim()&&!url)return alert('请输入有效的完整 http/https 网址，不要包含账号密码。');
+    requireWritable();const state=loadState();state.navigationEntries||={};
+    const custom=url&&url!==validNavigationEntry(scopeUrl(scope));
+    if(custom)state.navigationEntries[scope]=url;else delete state.navigationEntries[scope];
+    saveState(state);render();toast(custom?'主入口已保存（仅导航）':'已恢复默认主入口');
+  }
   function pendingCount(job){return job?Math.max(0,job.keys.length-job.cursor):0;}
   function failureKeys(state,scope){return scopeEntries(state,scope).map(keyOf).filter(k=>state.scanInfo[k]?.status==='failed');}
   function coverageKeys(state,scope){return scopeEntries(state,scope).map(keyOf).filter(k=>state.scanInfo[k]?.coverage?.gap);}
@@ -461,7 +494,8 @@
     // Preserve independently edited external search links and their order.
     if(e.region==='jp'&&isFc2(e)){
       const rest=links.filter((pair,i)=>!(list[i].name==='Sukebei'&&list[i].template===SUKEBEI_TEMPLATE));
-      return [['FC2DB·首选',FC2_URL],['Sukebei·备用',FC2_BACKUP_URL],...rest];
+      const custom=customNavigationEntry(state,'fc2');
+      return [...(custom?[['自定义入口·仅导航',custom]]:[]),['FC2DB·扫描首选',FC2_URL],['Sukebei·备用',FC2_BACKUP_URL],...rest];
     }
     return links;
   }
@@ -546,7 +580,30 @@
   }
   function entryUrl(){return location.origin+'/'+ENTRY_HASH;}
   function copyEntry(){copyText(entryUrl(),'已复制固定入口：粘贴到地址栏打开，再添加书签');}
+  function makeScanLaunch(scope,job){
+    if(!['en','jp','fc2'].includes(scope)||!pendingCount(job))throw new Error('没有可继续的扫描任务');
+    const token=leaseToken();
+    GM_setValue(SCAN_LAUNCH_KEY,{token,scope,jobAt:job.createdAt,expires:Date.now()+SCAN_LAUNCH_MS});
+    const u=new URL(scopeUrl(scope));u.hash=SCAN_LAUNCH_PREFIX+token;return u.href;
+  }
+  function consumeScanLaunch(hash,currentScope,state){
+    if(typeof hash!=='string'||!hash.startsWith(SCAN_LAUNCH_PREFIX))return null;
+    const token=hash.slice(SCAN_LAUNCH_PREFIX.length),ticket=GM_getValue(SCAN_LAUNCH_KEY,null);
+    if(!/^[a-z0-9-]{15,180}$/i.test(token)||!isRecord(ticket)||ticket.token!==token||!(Number(ticket.expires)>Date.now())||ticket.scope!==currentScope||!['en','jp','fc2'].includes(currentScope))return null;
+    const job=state.jobs[currentScope];if(!pendingCount(job)||job.createdAt!==ticket.jobAt)return null;
+    // Consume the user-initiated local ticket once. A bookmarked or unrelated
+    // page hash alone can never start scanning.
+    GM_setValue(SCAN_LAUNCH_KEY,null);return currentScope;
+  }
   function openEntryIfRequested(){
+    if(location.hash.startsWith(SCAN_LAUNCH_PREFIX)){
+      const scope=consumeScanLaunch(location.hash,scopeHere(),loadState());
+      try{history.replaceState(history.state,'',location.pathname+location.search+ENTRY_HASH);}catch{}
+      view={type:'scans'};watchQuery='';openPanel();
+      if(scope)void scanRequested('resume',null,scope).catch(err=>{toast('自动接续失败：'+err.message);refreshLeaseView();});
+      else toast('扫描启动凭证已失效，请手动选择区域继续');
+      return;
+    }
     if(location.hash===ENTRY_HASH){view={type:'home'};watchQuery='';openPanel();}
   }
   function injectFab() {
@@ -759,6 +816,7 @@
     const list=scopeEntries(state,scope),job=state.jobs[scope],pending=pendingCount(job),failed=failureKeys(state,scope).length,
       coverage=coverageKeys(state,scope).length,done=list.filter(e=>state.baselineKeys[keyOf(e)]).length,latest=scope==='en'?state.enUpdatedAt:scope==='jp'?state.jpUpdatedAt:Math.max(0,...list.map(e=>state.scanInfo[keyOf(e)]?.lastSuccess||0));
     const label=scopeLabel(scope),site=scope==='en'?'1337x':scope==='jp'?'JAVDB':isSukebeiSite()?'Sukebei（备用）':'FC2DB（首选）';
+    const custom=customNavigationEntry(state,scope);
     return `<div class="gxt-link-row"><div class="gxt-name">${label} · ${site}${scope===scopeHere()?' <span class="gxt-pill">当前站点</span>':''}</div>
       <div class="gxt-sub">最近成功：${esc(fmtTime(latest))}</div>
       <div class="gxt-scan-totals"><div><b>${done}/${list.length}</b>已建底库</div><div><b>${failed}</b>失败</div><div><b>${pending}</b>待继续</div></div>
@@ -766,8 +824,17 @@
       <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="${pending?'scan-resume':'scan-current'}" data-scope="${scope}">${pending?'继续扫描':'扫描此区'}</button>
       ${failed?`<button class="gxt-btn" data-action="scan-failed" data-scope="${scope}">重扫失败 ${failed}</button>`:''}
       ${coverage?`<button class="gxt-btn" data-action="scan-coverage" data-scope="${scope}">补查覆盖不足 ${coverage}</button>`:''}
-      <button class="gxt-btn" data-action="open-scope" data-scope="${scope}">${scope==='fc2'?'打开首选站':'打开站点'}</button>
-      ${scope==='fc2'?`<button class="gxt-btn" data-action="open-url" data-url="${esc(FC2_BACKUP_URL+ENTRY_HASH)}">备用 Sukebei</button>`:''}</div></div>`;
+      <button class="gxt-btn" data-action="open-scope" data-scope="${scope}">${custom?'打开扫描站':scope==='fc2'?'打开首选站':'打开站点'}</button>
+      ${scope==='fc2'?`<button class="gxt-btn" data-action="open-url" data-url="${esc(FC2_BACKUP_URL+ENTRY_HASH)}">备用 Sukebei</button>`:''}</div>
+      ${custom?`<div class="gxt-sub">自定义主入口（仅导航）：${esc(new URL(custom).hostname)}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="open-nav-entry" data-scope="${scope}">打开主入口</button><button class="gxt-btn" data-action="edit-nav-entry" data-scope="${scope}">修改主入口</button></div><div class="gxt-sub">扫描仍使用上方已支持的来源。</div>`:`<div class="gxt-btn-row"><button class="gxt-btn" data-action="edit-nav-entry" data-scope="${scope}">自定义主入口</button></div>`}</div>`;
+  }
+  function scanPickerHtml(state){
+    const here=scopeHere();
+    return ['en','jp','fc2'].map(scope=>{
+      const list=scopeEntries(state,scope),pending=pendingCount(state.jobs[scope]);
+      const title=scope==='en'?'欧美 · 1337x':scope==='jp'?'日本 · JAVDB（含 FC2）':'FC2 · '+(isSukebeiSite()?'备用站':'首选站');
+      return `<button class="gxt-link-row" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer" data-action="scan-current" data-scope="${scope}" ${!list.length||scanning||handoffBusy?'disabled':''}><div class="gxt-row-main"><div><div class="gxt-name">${esc(title)}${scope===here?' <span class="gxt-pill">当前站点</span>':''}</div><div class="gxt-sub">${list.length} 项关注${pending?' · '+pending+' 项待继续':''}</div></div><span class="gxt-count">${pending?'继续扫描':'开始扫描'} ›</span></div></button>`;
+    }).join('');
   }
   function scanHistoryHtml(state){
     return state.scanHistory.map(x=>`<div class="gxt-link-row"><div class="gxt-name">${esc(scopeLabel(x.scope))} · ${esc(x.status||'扫描记录')}</div><div class="gxt-sub">${esc(fmtTime(x.endedAt))}</div><div class="gxt-sub">成功 ${Number(x.ok)||0} · 已跳过失败 ${Number(x.failed)||0} · 其他跳过 ${Number(x.skipped)||0} · 待继续 ${Number(x.pending)||0}</div>
@@ -835,12 +902,15 @@
         </div>
         ${extHtml}
         ${scanInfoHtml(state,e)}
-        <div class="gxt-sub" style="margin-bottom:8px">主搜索：<a href="${esc(mainSearchUrl(e))}" target="_blank" rel="noopener" style="color:#087747">打开 ${e.region==='jp'?(isFc2(e)?'FC2DB':'JAVDB'):'1337x'} 最新排序页 ↗</a></div>
+        <div class="gxt-sub" style="margin-bottom:8px">${e.region==='jp'&&isFc2(e)&&customNavigationEntry(state,'fc2')?`主入口（仅导航）：<a href="${esc(watchNavigationUrl(state,e))}" target="_blank" rel="noopener" style="color:#087747">打开自定义入口 ↗</a> · <button class="gxt-btn" data-action="edit-nav-entry" data-scope="fc2">修改</button>`:`主搜索：<a href="${esc(mainSearchUrl(e))}" target="_blank" rel="noopener" style="color:#087747">打开 ${e.region==='jp'?(isFc2(e)?'FC2DB':'JAVDB'):'1337x'} 最新排序页 ↗</a>`}</div>
         ${items.map(it=>itemHtml(it,e.name)).join('')||`<div class="gxt-empty">${onlyNew?'当前没有未读新种':'还没有入库条目。先去当前站点点底部“扫描当前站”建立底库。'}</div>`}`;
     }else if(view.type==='unread'){
       const items=listedIds(state).map(id=>state.items[id]).filter(it=>it.isNew&&!it.seen).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
       topEl.innerHTML=`<div class="gxt-title">未读新种</div><div class="gxt-sub">共 ${items.length} 条未读</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">未读 ${items.length}</div></div>`;
       bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${items.map(it=>itemHtml(it,it.keyword,true)).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
+    }else if(view.type==='scan-picker'){
+      topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">选择扫描区域</div><div class="gxt-sub">选择后直接开始或打开对应扫描站</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
+      bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${scanPickerHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn" data-action="go-scans">扫描记录</button></div>`;
     }else if(view.type==='scans'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">扫描记录</div><div class="gxt-sub">失败重扫 · 断点续扫</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div><div class="gxt-status"><span>${scanning?'本次扫描正在运行':'请选择需要扫描的区域'}</span></div>
@@ -887,14 +957,14 @@
         <div class="gxt-sub">扫描成功后自动保存到油猴内；中途停止也保留已完成部分。清除浏览器或卸载油猴可能同时清除此处副本，建议偶尔导出文件。</div>
         ${backupError?`<div class="gxt-note">最近自动备份失败：${esc(backupError)}。现有关注库仍可手动导出。</div>`:''}
         ${autos.map(x=>`<div class="gxt-link-row"><div class="gxt-name">${esc(fmtTime(x.createdAt))}</div><div class="gxt-sub">${esc(x.label||'自动备份')} · ${x.watchCount||0} 项关注 · ${x.total||0} 条入库</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-auto-restore" data-slot="${x.slot}" data-id="${esc(x.id)}">恢复此版本</button><button class="gxt-btn" data-action="backup-auto-export" data-slot="${x.slot}" data-id="${esc(x.id)}">导出文件</button></div></div>`).join('')||'<div class="gxt-empty">首次成功扫描后会自动生成备份</div>'}
-        <div class="gxt-sub">备份包含关注列表、点击次数、底库、已读 / NEW 状态、站外链接、失败项及断点进度。</div>`;
+        <div class="gxt-sub">备份包含关注列表、点击次数、底库、已读 / NEW 状态、站外链接、自定义主入口、失败项及断点进度。</div>`;
     }
     if(view.type==='home'||view.type==='cat')refreshSearch(state);
     renderNav(state,g);
   }
   function renderNav(state,g){
-    const scope=scopeHere(),label=pendingCount(state.jobs[scope])?'继续扫描':isEnSite()?'扫描欧美':isJpSite()?'扫描日本':(isFc2dbSite()||isSukebeiSite())?'扫描FC2':'扫描';
-    const other=!!foreignLease(),scanAction=other&&!scanning?'stop-other-scan':'scan-current';
+    const label='扫描';
+    const other=!!foreignLease(),scanAction=other&&!scanning?'stop-other-scan':'go-scan-picker';
     navEl.innerHTML=`<button class="${view.type==='home'?'active':''}" data-action="back-home"><span class="gxt-nav-icon">⌂</span>首页</button><button class="${view.type==='unread'?'active':''}" data-action="go-unread"><span class="gxt-nav-icon">◉</span>未读 ${g.unread}</button><button class="primary" data-action="${scanAction}" ${scanning||handoffBusy?'disabled':''}><span class="gxt-nav-icon">▣</span>${scanning?'扫描中…':handoffBusy?'正在停止…':other?'停止其他扫描':label}</button>${scanning?'<button data-action="stop-scan"><span class="gxt-nav-icon">■</span>停止</button>':''}<button class="${view.type==='backup'?'active':''}" data-action="go-backup"><span class="gxt-nav-icon">▤</span>备份</button>`;
   }
   function setProgress(text){
@@ -1377,9 +1447,12 @@
       if(!job){releaseLease();return;}
     }catch(e){releaseLease();throw e;}
     if(scope!==here){
+      // The region selection is the explicit user action that authorizes this
+      // one-time navigation and continuation on the supported target site.
       releaseLease();
-      alert('已准备扫描任务。打开目标站点后，点击“继续扫描”即可。');
-      openUrl(scopeUrl(scope)+ENTRY_HASH);
+      const url=makeScanLaunch(scope,job);
+      openUrl(url);
+      toast('已准备扫描任务，目标页将尝试自动接续');
       return;
     }
     await runScan(scope);
@@ -1723,16 +1796,19 @@
       if(action==='repair-jp-new'){repairJapaneseNew();return;}
       if(action==='undo-jp-new'){undoJapaneseNewRepair();return;}
       if(action==='go-scans'){view={type:'scans'};render();return;}
+      if(action==='go-scan-picker'){view={type:'scan-picker'};render();return;}
       if(action==='go-monitor-review'){view={type:'monitor-review'};render();return;}
       if(action==='monitor-confirm'||action==='monitor-ignore'){resolveMonitorReview(el.dataset.id,action==='monitor-confirm');return;}
       if(action==='go-ext-settings'){view={type:'ext-settings'};render();return;}
       if(action==='ext-cat'){view={type:'ext-edit',catId:el.dataset.cat};extScope='global';render();return;}
       if(action==='open-scope'){const scope=el.dataset.scope;if(['en','jp','fc2'].includes(scope))openUrl(scopeUrl(scope)+ENTRY_HASH);return;}
+      if(action==='open-nav-entry'){const scope=el.dataset.scope;if(['en','jp','fc2'].includes(scope))openUrl(manualNavigationEntry(loadState(),scope));return;}
+      if(action==='edit-nav-entry'){changeNavigationEntry(el.dataset.scope);return;}
       if(action==='go-unread'){view={type:'unread'};render();return;}
       if(action==='go-backup'){view={type:'backup'};render();return;}
       if(action==='go-search'){
-        const entry=entryByKey(loadState(),el.dataset.key);
-        if(entry){recordWatchClick(el.dataset.key);openUrl(mainSearchUrl(entry));if(view.type==='cat'||view.type==='home')refreshSearch();}
+        const state=loadState(),entry=entryByKey(state,el.dataset.key);
+        if(entry){recordWatchClick(el.dataset.key);openUrl(watchNavigationUrl(state,entry));if(view.type==='cat'||view.type==='home')refreshSearch();}
         return;
       }
       if(action==='open-detail'){
@@ -1776,6 +1852,7 @@
       if(action==='add-watch'){addWatch();return;}
       if(['scan-current','scan-one','scan-failed','scan-resume','scan-coverage'].includes(action)){
         const mode=action==='scan-one'?'single':action==='scan-failed'?'failed':action==='scan-resume'?'resume':action==='scan-coverage'?'coverage':'all';
+        if(view.type==='scan-picker'){view={type:'scans'};render();}
         scanRequested(mode,el.dataset.key,el.dataset.scope).catch(err=>{alert('扫描失败：'+err.message);try{render();}catch{}});
         return;
       }
