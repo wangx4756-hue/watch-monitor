@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.16
+// @version      1.8.17
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
@@ -1319,7 +1319,7 @@
     return `<div class="gxt-card ${fresh?'is-new':''} ${state.scanInfo[k]?.status==='failed'?'failed':''}">
       <div class="gxt-row-main" data-action="go-search" data-key="${esc(k)}"><div style="min-width:0"><div class="gxt-name">${esc(e.name)}</div>${withCategory?`<span class="gxt-result-category">${esc(categoryOf(e.catId)?.label)}</span>`:''}${scanInfoHtml(state,e)}</div>
       <div class="gxt-info"><span class="gxt-count">${st.total} 部</span> ${fresh?'<span class="gxt-new">NEW</span>':''}</div></div>
-      <button class="gxt-btbtn" data-action="open-detail" data-key="${esc(k)}">BT</button><button class="gxt-arrow" data-action="open-detail" data-key="${esc(k)}" aria-label="打开关注详情">›</button></div>`;
+      <button class="gxt-btbtn" data-action="open-detail" data-key="${esc(k)}">详情</button><button class="gxt-arrow" data-action="open-detail" data-key="${esc(k)}" aria-label="打开关注详情">›</button></div>`;
   }
   function refreshSearch(state=loadState()){
     const listEl=root.querySelector('#gxt-search-results');
