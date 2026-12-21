@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.13
+// @version      1.8.14
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
@@ -2985,6 +2985,23 @@
     const date=item.row.querySelector('td.coll-date,td.date');
     if(date)date.classList.add('gxt-title-date');
     existingMagnetControl(item);
+    ensureInlineWatchButton(item);
+  }
+  function ensureInlineWatchButton(item){
+    if(!item?.cell||!item.title?.isConnected||item.cell.querySelector('[data-gxt-watch-quick]'))return;
+    const button=document.createElement('button');button.type='button';button.className='gxt-watch-quick';button.textContent='＋关注';button.setAttribute('data-gxt-watch-quick','1');
+    button.addEventListener('click',event=>{
+      event.preventDefault();event.stopPropagation();
+      const raw=String(item.title.textContent||'').trim();
+      const suggested=raw.match(/^(.+?)\s+\d{2}[ ._-]\d{2}[ ._-]\d{2}(?:\s|$)/)?.[1]||raw;
+      const name=prompt('输入要关注的系列或人名（可修改）：',suggested.slice(0,180));
+      if(!name||!name.trim())return;
+      const choice=prompt('选择分类：\n1 日本女优\n2 日本系列\n3 欧美女优\n4 欧美系列','4');
+      if(choice===null)return;
+      const cat=CATS[Number(choice)-1];if(!cat)return toast('分类无效');
+      try{requireWritable();const state=loadState(),clean=name.trim();if(state.watchlist.some(x=>x.catId===cat.id&&sameWatchName(x.name,clean)))return toast('该分类已关注');state.watchlist.push({catId:cat.id,region:cat.region,name:clean});saveState(state);toast('已加入关注：'+clean);}catch(err){toast('添加失败：'+(err.message||String(err)));}
+    });
+    item.title.insertAdjacentElement('afterend',button);
   }
   function drawPreview(item,images){
     if(!images.length||!item.row.isConnected||!item.cell)return false;
@@ -3117,6 +3134,8 @@
       .gxt-title-date{color:#a5520a!important;background:#fff1df;border-radius:3px}
       .gxt-magnet-slot,.gxt-115-slot{display:inline-flex!important;clear:none!important;vertical-align:middle;flex-wrap:wrap;align-items:center;gap:6px;margin:7px 6px 7px 0}
       .gxt-115-slot .gxt-115-control{background:#edf3ff!important;border-color:#aac4ef!important;color:#205caa!important}
+      .gxt-watch-quick{display:inline-flex!important;vertical-align:middle;align-items:center;margin:4px 6px!important;padding:5px 9px!important;border:1px solid #a4dabc!important;border-radius:8px;background:#e6f6ee!important;color:#08734b!important;font:600 13px system-ui!important}
+      .gxt-magnet-slot,.gxt-115-slot{margin-top:5px!important;margin-bottom:5px!important}
       .gxt-magnet-button,.gxt-original-magnet{visibility:visible!important;opacity:1!important;display:inline-flex!important;align-items:center;max-width:100%;white-space:normal!important;position:static!important}
       .gxt-magnet-button{background:#e6f6ee!important;color:#08734b!important;border:1px solid #a4dabc!important;border-radius:8px;padding:6px 10px!important;font:600 14px/1.4 system-ui,sans-serif!important;text-decoration:none!important}
       .gxt-native-preview-note{color:#666;font:12px/1.4 system-ui,sans-serif;margin:5px 0}
