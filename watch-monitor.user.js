@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.27
+// @version      1.8.28
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
@@ -2701,7 +2701,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.27';
+  const PREVIEW_CONTROLLER_VERSION='1.8.28';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
@@ -3231,35 +3231,41 @@
   }
   // Image decoding success only proves that a URL returned an image, not
   // that its contents match the record. Do not leave late requests running.
-  function loadDisplayedImage(img,url,fallback=''){
+  function loadDisplayedImage(img,url,fallback='',signal=null){
     return new Promise(resolve=>{
+      if(signal?.aborted){resolve({ok:false,fallback:false,cancelled:true});return;}
       let finished=false,usingFallback=false;
-      const finish=ok=>{
+      const finish=(ok,cancelled=false)=>{
         if(finished)return;finished=true;clearTimeout(timer);
-        img.removeEventListener('load',onLoad);img.removeEventListener('error',onError);
+        img.removeEventListener('load',onLoad);img.removeEventListener('error',onError);signal?.removeEventListener('abort',onAbort);
         if(!ok)img.removeAttribute('src');
-        resolve({ok,fallback:usingFallback});
+        resolve({ok,fallback:usingFallback,cancelled});
       };
+      const onAbort=()=>finish(false,true);
       const onLoad=()=>finish(img.naturalWidth>1&&img.naturalHeight>1);
       const onError=()=>{
         if(!usingFallback&&fallback&&fallback!==url){usingFallback=true;img.src=fallback;return;}
         finish(false);
       };
       const timer=setTimeout(()=>finish(false),12000);
-      img.addEventListener('load',onLoad);img.addEventListener('error',onError);img.src=url;
+      img.addEventListener('load',onLoad);img.addEventListener('error',onError);signal?.addEventListener('abort',onAbort,{once:true});img.src=url;
     });
   }
-  async function drawPreview(item,images,revision=previewRules(item.scope||'en').revision){
-    if(!previewItemCurrent(item)||!item.cell)return false;
+  async function drawPreview(item,images,revision=previewRules(item.scope||'en').revision,signal=null){
+    if(!previewItemCurrent(item)||!item.cell)return 'skipped';
     if(!images.length){
       if(item.scope==='sukebei'){
         setJpPreviewNote(item,'未获得可用图片 · 保留原列表');
       }
-      return false;
+      return 'unmatched';
     }
     const cell=item.cell,existing=cell.querySelector('[data-gxt-inline-preview]');
     if(existing){
-      if(existing.getAttribute('data-gxt-inline-preview')===item.id)return existing.dataset.gxtLoadState==='loaded';
+      if(existing.getAttribute('data-gxt-inline-preview')===item.id){
+        if(existing.dataset.gxtLoadState==='loaded')return 'shown';
+        if(existing.dataset.gxtLoadState==='fallback')return 'fallback';
+        if(existing.dataset.gxtLoadState==='failed')return 'failed';
+      }
       existing.remove();
     }
     const picked=images.map(data=>({
@@ -3267,7 +3273,7 @@
       link:previewSafeUrl(data.link,location.href),
       thumb:previewSafeUrl(data.thumb,location.href)
     })).find(data=>data.url);
-    if(!picked)return false;
+    if(!picked)return 'unmatched';
     const {url,link,thumb}=picked;
     const gallery=document.createElement('div');gallery.className='gxt-preview-gallery';
     gallery.setAttribute('data-gxt-inline-preview',item.id);gallery.dataset.gxtLoadState='pending';
@@ -3276,19 +3282,20 @@
     button.addEventListener('click',()=>openUrl(link||url));
     const img=document.createElement('img');img.alt='预览图';img.decoding='async';img.referrerPolicy='no-referrer';
     button.appendChild(img);gallery.appendChild(button);cell.appendChild(gallery);moveRowToolsLast(cell);
-    const loaded=await loadDisplayedImage(img,url,item.scope==='sukebei'?'':thumb);
-    if(!previewItemCurrent(item)||!item.cell.contains(gallery)||revision!==previewRules(item.scope||'en').revision){gallery.remove();img.removeAttribute('src');return false;}
+    const loaded=await loadDisplayedImage(img,url,item.scope==='sukebei'?'':thumb,signal);
+    if(loaded.cancelled||signal?.aborted){gallery.remove();img.removeAttribute('src');return 'cancelled';}
+    if(!previewItemCurrent(item)||!item.cell.contains(gallery)||revision!==previewRules(item.scope||'en').revision){gallery.remove();img.removeAttribute('src');return 'skipped';}
     if(!loaded.ok||!gallery.isConnected){
       gallery.dataset.gxtLoadState='failed';button.remove();img.removeAttribute('src');label.textContent='图片未能加载 · 可打开原详情';
-      return false;
+      return 'failed';
     }
-    gallery.dataset.gxtLoadState='loaded';label.textContent=loaded.fallback?'仅加载了备用缩略图 · 内容未核实':item.scope==='sukebei'?'自动匹配图片 · 内容未核实':'图片已加载 · 点击查看原图';
-    dedupePreviewRows(item.row.parentElement);return true;
+    gallery.dataset.gxtLoadState=loaded.fallback?'fallback':'loaded';label.textContent=loaded.fallback?'仅加载了备用缩略图 · 内容未核实':item.scope==='sukebei'?'自动匹配图片 · 内容未核实':'图片已加载 · 点击查看原图';
+    dedupePreviewRows(item.row.parentElement);return loaded.fallback?'fallback':'shown';
   }
   function previewStatus(s,message=''){
     if(!s||s.stopped)return;
-    const stage=s.paused?(s.reason||'已暂停'):s.index>=s.items.length?(s.unmatched||s.imageFailed||s.networkErrors||s.skippedRows?'完成（有未显示项）':'已完成'):message||'准备加载';
-    const statusText='自动预览 '+s.index+'/'+s.items.length+' · '+stage+' · 已显示 '+s.shown+(s.unmatched?' · 无可用图片 '+s.unmatched:'')+(s.imageFailed?' · 图片未加载 '+s.imageFailed:'')+(s.networkErrors?' · 读取失败 '+s.networkErrors:'')+(s.skippedRows?' · 已离开页面的项目 '+s.skippedRows:'');
+    const stage=s.paused?(s.reason||'已暂停'):s.index>=s.items.length?(s.unmatched||s.originalOnly||s.fallbackShown||s.imageFailed||s.networkErrors||s.skippedRows?'完成（有未完整显示项）':'已完成'):message||'准备加载';
+    const statusText='自动预览 '+s.index+'/'+s.items.length+' · '+stage+' · 已加载图片 '+s.shown+(s.fallbackShown?' · 备用缩略图 '+s.fallbackShown:'')+(s.originalOnly?' · 仅原封面 '+s.originalOnly:'')+(s.unmatched?' · 无可用图片 '+s.unmatched:'')+(s.imageFailed?' · 图片未加载 '+s.imageFailed:'')+(s.networkErrors?' · 读取失败 '+s.networkErrors:'')+(s.skippedRows?' · 已离开页面的项目 '+s.skippedRows:'');
     const hidden=s.index>=s.items.length,label=s.paused?'继续加载':'暂停',verifyHidden=!s.verifyUrl;
     if(s.status.textContent!==statusText)s.status.textContent=statusText;
     if(s.toggle.hidden!==hidden)s.toggle.hidden=hidden;
@@ -3329,9 +3336,18 @@
           if(!await waitForPreviewReady(s)||s.stopped||s.paused)break;
           if(revision!==previewRules(scope).revision){s.paused=true;s.reason='图片设置已变化，点击继续重新读取';previewStatus(s);break;}
           if(!previewItemCurrent(item)){s.skippedRows=(s.skippedRows||0)+1;s.index++;continue;}
-          const shown=await ((scope==='en'||scope==='sukebei')?drawPreview(item,images,revision):drawJpPreview(item,images,revision));
+          const controller=new AbortController();s.imageAbort=controller;
+          let outcome;
+          try{outcome=await ((scope==='en'||scope==='sukebei')?drawPreview(item,images,revision,controller.signal):drawJpPreview(item,images,revision,controller.signal));}
+          finally{if(s.imageAbort===controller)s.imageAbort=null;}
           if(revision!==previewRules(scope).revision){s.paused=true;s.reason='图片设置已变化，点击继续重新读取';previewStatus(s);break;}
-          if(shown)s.shown++;else if(images.length)s.imageFailed=(s.imageFailed||0)+1;else s.unmatched=(s.unmatched||0)+1;
+          if(outcome==='cancelled')continue;
+          if(outcome==='shown')s.shown++;
+          else if(outcome==='fallback')s.fallbackShown=(s.fallbackShown||0)+1;
+          else if(outcome==='original')s.originalOnly=(s.originalOnly||0)+1;
+          else if(outcome==='skipped')s.skippedRows=(s.skippedRows||0)+1;
+          else if(outcome==='unmatched')s.unmatched=(s.unmatched||0)+1;
+          else s.imageFailed=(s.imageFailed||0)+1;
           s.index++;s.failures=0;s.verifyUrl='';
         }catch(err){
           if(s.stopped||s.paused)break;
@@ -3473,7 +3489,7 @@
     const s=previewSession={items,index:0,shown:0,unmatched:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify};
     toggle.addEventListener('click',()=>{
       if(s.paused){s.paused=false;s.reason='';s.verifyUrl='';s.failures=0;previewStatus(s);void runPreviewQueue(s);}
-      else {s.paused=true;s.reason='手动暂停';previewStatus(s);}
+      else {s.paused=true;s.reason='手动暂停';s.imageAbort?.abort();previewStatus(s);}
     });
     verify.addEventListener('click',()=>{if(s.verifyUrl)openUrl(s.verifyUrl);});
     previewStatus(s);void runPreviewQueue(s);
@@ -3511,7 +3527,7 @@
     const s=previewSession={items,index:0,shown:0,unmatched:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify};
     toggle.addEventListener('click',()=>{
       if(s.paused){s.paused=false;s.reason='';s.verifyUrl='';s.failures=0;previewStatus(s);void runPreviewQueue(s);}
-      else {s.paused=true;s.reason='手动暂停';previewStatus(s);}
+      else {s.paused=true;s.reason='手动暂停';s.imageAbort?.abort();previewStatus(s);}
     });
     verify.addEventListener('click',()=>{if(s.verifyUrl)openUrl(s.verifyUrl);});
     previewStatus(s);void runPreviewQueue(s);
@@ -3575,29 +3591,30 @@
     if(!note){note=document.createElement('div');note.setAttribute('data-gxt-jp-preview-note','1');note.className='gxt-native-preview-note';(item.cell||item.row).appendChild(note);}
     if(note.textContent!==message)note.textContent=message;
   }
-  async function drawJpPreview(item,images,revision=previewRules(item.scope||'en').revision){
-    if(!previewItemCurrent(item)||!item.cover?.isConnected||!item.row.contains(item.cover))return false;
-    if(!images.length){setJpPreviewNote(item,'未获得可用图片 · 保留原封面');return false;}
-    if(item.row.getAttribute('data-gxt-jp-preview')==='loaded')return true;
+  async function drawJpPreview(item,images,revision=previewRules(item.scope||'en').revision,signal=null){
+    if(!previewItemCurrent(item)||!item.cover?.isConnected||!item.row.contains(item.cover))return 'skipped';
+    if(!images.length){setJpPreviewNote(item,'未获得可用图片 · 保留原封面');return 'unmatched';}
+    if(item.row.getAttribute('data-gxt-jp-preview')==='loaded')return 'shown';
     const source=previewSafeUrl(images[0].src,location.href);
-    if(!source){setJpPreviewNote(item,'图片地址无效 · 保留原封面');return false;}
+    if(!source){setJpPreviewNote(item,'图片地址无效 · 保留原封面');return 'unmatched';}
     const originalSrc=previewSafeUrl(item.cover.currentSrc||item.cover.getAttribute('src'),location.href);
-    if(originalSrc&&source===originalSrc){setJpPreviewNote(item,'仅有原封面 · 未确认其他预览');return false;}
+    if(originalSrc&&source===originalSrc){setJpPreviewNote(item,'仅有原封面 · 未确认其他预览');return 'original';}
     const img=document.createElement('img');
     img.className=item.cover.className+' gxt-jp-cover';
     img.alt='自动匹配的图片，内容未核实';img.decoding='async';img.referrerPolicy='no-referrer';
     // No thumbnail substitution for a full preview. Only replace the original
     // cover after the selected original image actually loads.
-    const loaded=await loadDisplayedImage(img,source);
-    if(!previewItemCurrent(item)||!item.cover.isConnected||!item.row.contains(item.cover)||revision!==previewRules(item.scope||'en').revision){img.removeAttribute('src');return false;}
-    if(!loaded.ok){setJpPreviewNote(item,'图片加载失败 · 保留原封面');return false;}
+    const loaded=await loadDisplayedImage(img,source,'',signal);
+    if(loaded.cancelled||signal?.aborted){img.removeAttribute('src');return 'cancelled';}
+    if(!previewItemCurrent(item)||!item.cover.isConnected||!item.row.contains(item.cover)||revision!==previewRules(item.scope||'en').revision){img.removeAttribute('src');return 'skipped';}
+    if(!loaded.ok){setJpPreviewNote(item,'图片加载失败 · 保留原封面');return 'failed';}
     const original=item.cover.closest('picture')||item.cover;
-    if(!item.row.contains(original))return false;
+    if(!item.row.contains(original)){img.removeAttribute('src');return 'skipped';}
     original.replaceWith(img);
     item.row.setAttribute('data-gxt-jp-preview','loaded');
     setJpPreviewNote(item,'自动匹配图片 · 内容未核实');
     item.cover=img;
-    return true;
+    return 'shown';
   }
   function startJpPreviews(list,items){
     if(!items.length||previewSession||list.getAttribute('data-gxt-preview-controller'))return;
@@ -3613,7 +3630,7 @@
     const state=previewSession={items:queue,index:0,shown:0,unmatched:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify};
     toggle.addEventListener('click',()=>{
       if(state.paused){state.paused=false;state.reason='';state.verifyUrl='';state.failures=0;previewStatus(state);void runPreviewQueue(state);}
-      else{state.paused=true;state.reason='手动暂停';previewStatus(state);}
+      else{state.paused=true;state.reason='手动暂停';state.imageAbort?.abort();previewStatus(state);}
     });
     verify.addEventListener('click',()=>{if(state.verifyUrl)openUrl(state.verifyUrl);});
     previewStatus(state);void runPreviewQueue(state);
@@ -3742,13 +3759,13 @@
   window.addEventListener('hashchange',openEntryIfRequested);
   setTimeout(injectFab,500);setTimeout(injectFab,1500);setTimeout(injectFab,3000);
   window.addEventListener('pagehide',()=>{
-    if(previewSession)previewSession.stopped=true;
+    if(previewSession){previewSession.stopped=true;previewSession.imageAbort?.abort();}
     handoffOp='';handoffBusy=false;
     if(scanning)requestStop(true);
     if(activeLeaseId)releaseLease();
     releaseHandoffReservation();
   });
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(scanning)leaseHeartbeat();else refreshLeaseView();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){previewSession?.imageAbort?.abort();return;}if(scanning)leaseHeartbeat();else refreshLeaseView();});
   init1337Previews();
   initSukebeiPreviews();
   initPreviewCalibration();
