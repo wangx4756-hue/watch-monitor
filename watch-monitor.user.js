@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.26
+// @version      1.8.27
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
@@ -65,6 +65,8 @@
   'use strict';
 
   const STORE_KEY = 'gxt_watch_state_v2';
+  const STATE_RECEIPT_KEY=STORE_KEY+'_write_receipt_v1';
+  let latestStateHint=null,pendingStateWrite=null,stateStorageWarning='',stateWriteIssue='';
   const COLLECTION_KEY=STORE_KEY+'_personal_collection_v1';
   const NATIVE_RETURN_KEY=STORE_KEY+'_native_return_v1';
   const COVER_LIMIT=240000, COLLECTION_COVER_LIMIT=12000000;
@@ -200,10 +202,55 @@
     for (const [k,ids] of Object.entries(s.keywordItems)) s.keywordItems[k]=Array.isArray(ids)?[...new Set(ids.filter(id=>typeof id==='string'&&has(s.items,id)))]:[];
     return s;
   }
+  // Use the actual new value delivered by the storage notification: some
+  // managers may return an older value from a page's synchronous read cache.
+  function decodeStoredState(raw){
+    let s=raw;
+    if(typeof s==='string'){try{s=JSON.parse(s);}catch{return null;}}
+    return isRecord(s)&&Array.isArray(s.watchlist)
+      &&(s.items===undefined||isRecord(s.items))
+      &&(s.keywordItems===undefined||isRecord(s.keywordItems))?s:null;
+  }
+  function localCommit(s){
+    const x=s?.localCommit;
+    return isRecord(x)&&Number.isSafeInteger(x.rev)&&x.rev>0&&Number.isFinite(x.at)&&typeof x.id==='string'&&x.id?x:null;
+  }
+  function compareCommits(a,b){
+    if(!a||!b)return a?1:b?-1:0;
+    return a.rev-b.rev||a.at-b.at||a.id.localeCompare(b.id);
+  }
+  function compareStoredStates(a,b){
+    if(!a||!b)return a?1:b?-1:0;
+    return compareCommits(localCommit(a),localCommit(b))||((Number(a.updatedAt)||0)-(Number(b.updatedAt)||0));
+  }
+  function rememberStoredState(raw,replaceEqual=false){
+    const s=decodeStoredState(raw),order=compareStoredStates(s,latestStateHint);
+    if(s&&(order>0||replaceEqual&&order===0))latestStateHint=JSON.parse(JSON.stringify(s));
+  }
+  function stateReceipt(){
+    let v=GM_getValue(STATE_RECEIPT_KEY,null);
+    if(typeof v==='string'){try{v=JSON.parse(v);}catch{return null;}}
+    return localCommit(v);
+  }
+  function readStateSnapshot(){
+    const raw=GM_getValue(STORE_KEY,null),stored=decodeStoredState(raw),receipt=stateReceipt();
+    const useHint=latestStateHint&&compareStoredStates(latestStateHint,stored)>0;
+    const selected=useHint?latestStateHint:stored;
+    let blocked=false,warning='';
+    if(!selected&&raw!==null&&raw!==undefined){blocked=true;warning='本地数据格式异常，已阻止自动覆盖。请检查备份。';}
+    else if(receipt&&compareCommits(receipt,localCommit(selected))>0){blocked=true;warning='检测到较新的保存记录，但当前页面未读取到对应数据。已阻止旧数据覆盖，请回原扫描标签页或检查备份。';}
+    else if(useHint){warning='本页读取的存储版本较旧，正在使用已收到的较新数据。';}
+    if(pendingStateWrite){
+      if(compareCommits(localCommit(selected),pendingStateWrite)<0){blocked=true;warning='有一笔本地写入尚未确认，已停止后续保存，避免覆盖可能尚未同步的数据。';}
+      else{pendingStateWrite=null;stateWriteIssue='';}
+    }
+    if(selected)rememberStoredState(selected);
+    stateStorageWarning=warning;
+    return {state:selected,receipt,blocked};
+  }
   function loadState() {
-    let s=GM_getValue(STORE_KEY,null);
-    if (typeof s==='string') {try{s=JSON.parse(s);}catch{s=null;}}
-    return normalizeState(s);
+    const selected=readStateSnapshot().state;
+    return normalizeState(selected?JSON.parse(JSON.stringify(selected)):null);
   }
   function latestUpgradeBackup(){
     for(const [version,key] of [['1.8.22',UPGRADE_BACKUP_KEY],['1.8.20',PRIOR_UPGRADE_BACKUP_KEY],['1.6.0',LEGACY_UPGRADE_BACKUP_KEY]]){
@@ -237,7 +284,30 @@
     if((scanning||activeLeaseId)&&!ownsLease())throw new Error('扫描锁已失效，已保存的进度保留');
     if(foreignLease())throw new Error('另一个标签页正在扫描，请使用“停止其他标签页扫描”');
   }
-  function saveState(s) {requireWritable();GM_setValue(STORE_KEY,JSON.parse(JSON.stringify(s)));}
+  function saveState(s,{forceRestore=false}={}){
+    requireWritable();
+    const current=readStateSnapshot(),known=localCommit(current.state),draft=localCommit(s);
+    if(!forceRestore&&(current.blocked||compareCommits(known,draft)>0)){
+      stateWriteIssue='检测到旧页面数据，已阻止覆盖；请重新打开导航后再操作。';
+      throw new Error(stateWriteIssue);
+    }
+    const rev=Math.max(known?.rev||0,draft?.rev||0,current.receipt?.rev||0)+1;
+    const commit={rev,at:Date.now(),id:leaseToken()};
+    const payload=JSON.parse(JSON.stringify(s));payload.localCommit=commit;
+    pendingStateWrite=commit;
+    try{GM_setValue(STORE_KEY,payload);}catch(err){stateWriteIssue='本地写入失败，已暂停保存：'+(err.message||String(err));throw new Error(stateWriteIssue);}
+    const confirmed=decodeStoredState(GM_getValue(STORE_KEY,null)),actual=localCommit(confirmed);
+    if(!actual||actual.id!==commit.id||actual.rev!==commit.rev){
+      if(confirmed)rememberStoredState(confirmed);
+      stateWriteIssue='本地写入未得到确认，已暂停保存。请勿重复扫描，检查浏览器存储与自动备份。';
+      throw new Error(stateWriteIssue);
+    }
+    s.localCommit=commit;rememberStoredState(payload);pendingStateWrite=null;stateWriteIssue='';
+    // The independent receipt contains no titles, links or personal records.
+    try{
+      if(compareCommits(stateReceipt(),commit)<=0)GM_setValue(STATE_RECEIPT_KEY,{localCommit:commit});
+    }catch(err){console.warn('[gxt] state receipt',err);}
+  }
   // Frequency affects only the navigation order, never scanning order or baseline IDs.
   function clickCount(state,key){return Number(state.clickStats?.[key]?.count)||0;}
   function sortedWatches(state,catId){
@@ -1210,7 +1280,7 @@
   function initNativeToolbar(){
     try{refreshNativeToolbar();refreshNativeRows();}catch(err){console.warn('[gxt] native toolbar',err);}
     for(const delay of [700,2000,5000])setTimeout(()=>{try{if(nativeBar)placeNativeToolbar();refreshNativeRows();}catch{}},delay);
-    if(typeof GM_addValueChangeListener==='function')for(const key of [STORE_KEY,COLLECTION_KEY])GM_addValueChangeListener(key,(_name,_before,_after,remote)=>{if(remote)nativeSync();});
+    if(typeof GM_addValueChangeListener==='function')for(const key of [STORE_KEY,COLLECTION_KEY])GM_addValueChangeListener(key,(_name,_before,after,remote)=>{if(key===STORE_KEY&&remote)rememberStoredState(after,true);if(remote)nativeSync();});
     window.addEventListener('focus',nativeSync);window.addEventListener('pageshow',nativeSync);window.addEventListener('popstate',nativeSync);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)nativeSync();});
   }
@@ -1485,6 +1555,7 @@
       }).join('');
       const scan=scanOverview(state);
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${searchField(watchQuery,'搜索关注名称或系列')}<div id="gxt-search-results" hidden></div><div id="gxt-home-dashboard">
+        ${stateStorageWarning||stateWriteIssue?`<div class="gxt-note">${esc(stateStorageWarning||stateWriteIssue)}</div>`:''}
         <div class="gxt-overview"><div class="gxt-overview-grid"><div class="gxt-overview-cell">已入库<span class="gxt-overview-number">${g.total.toLocaleString('zh-CN')}</span></div><button class="gxt-overview-cell" data-action="go-unread">未读更新<span class="gxt-overview-number ${g.unread?'has-new':''}">${g.unread}</span></button></div><div class="gxt-overview-foot">最近成功扫描：${esc(fmtTime(state.updatedAt))}<br>欧美 ${g.en} · 日本 ${g.jp}</div></div>
         <div class="gxt-stats-grid">${cards}</div>
         ${!state.watchlist.length?'<div class="gxt-note">还没有关注项。可在备份中导入旧数据，或手动添加关注。</div>':''}
@@ -1607,7 +1678,8 @@
       const old=GM_getValue(BEFORE_RESTORE_KEY,null);
       const upgradeEntry=latestUpgradeBackup(),upgrade=upgradeEntry?.snapshot;
       const autos=readAutoBackups(),backupError=GM_getValue(AUTO_BACKUP_ERROR,'');
-      bodyEl.innerHTML=`<div class="gxt-note">保存备份会在本机生成带日期的 JSON 文件。浏览器可能弹出“下载”提示，确认即可保存到手机，不是从网站下载。恢复时选择已保存的备份文件。</div>
+      bodyEl.innerHTML=`${stateStorageWarning||stateWriteIssue?`<div class="gxt-note">${esc(stateStorageWarning||stateWriteIssue)}</div>`:''}
+        <div class="gxt-note">保存备份会在本机生成带日期的 JSON 文件。浏览器可能弹出“下载”提示，确认即可保存到手机，不是从网站下载。恢复时选择已保存的备份文件。</div>
         <div class="gxt-card"><div class="gxt-row-main"><div class="gxt-name">当前关注 ${state.watchlist.length} 项</div><div class="gxt-count">${g.total} 条入库</div></div></div>
         <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="backup-download">保存备份到手机</button><button class="gxt-btn green" data-action="backup-import">从手机恢复</button></div>
         ${old?`<div class="gxt-section">恢复前自动保留的副本</div><div class="gxt-sub">${esc(fmtTime(old.createdAt))}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-before-restore">恢复上一份数据</button><button class="gxt-btn" data-action="backup-before">保存恢复前备份</button></div>`:''}
@@ -2453,8 +2525,8 @@
     requireWritable();
     const old=loadState(),oldCollection=loadCollection();
     GM_setValue(BEFORE_RESTORE_KEY,{createdAt:Date.now(),state:{...old,personalCollection:oldCollection}});
-    saveState(parsed);
-    if(archive){try{saveCollection(archive);}catch(err){saveState(old);throw err;}}
+    saveState(parsed,{forceRestore:true});
+    if(archive){try{saveCollection(archive);}catch(err){saveState(old,{forceRestore:true});throw err;}}
     toast('恢复成功，原数据已自动保留副本');
     view={type:'backup'};render();
     return true;
@@ -2629,7 +2701,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.26';
+  const PREVIEW_CONTROLLER_VERSION='1.8.27';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
