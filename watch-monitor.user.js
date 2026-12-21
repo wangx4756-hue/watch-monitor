@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.9
+// @version      1.8.10
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
@@ -3271,12 +3271,59 @@
     }
   }
 
+  // Optional selection shortcut: does not alter scanning, navigation or existing storage.
+  function initSelectionWatchShortcut(){
+    if(document.getElementById('gxt-selection-watch'))return;
+    const btn=document.createElement('button');
+    btn.id='gxt-selection-watch';btn.type='button';btn.textContent='＋关注';
+    Object.assign(btn.style,{position:'fixed',zIndex:'2147483646',display:'none',padding:'9px 13px',border:'0',borderRadius:'20px',background:'#85e3be',color:'#124633',font:'600 14px system-ui',boxShadow:'0 3px 12px #0004'});
+    (document.body||document.documentElement).appendChild(btn);
+    let selected='';
+    const hide=()=>{btn.style.display='none';};
+    const show=()=>{
+      if(root?.style.display==='flex'||document.activeElement?.closest?.('#gxt-root'))return hide();
+      const selection=window.getSelection();
+      const name=selection?.toString().replace(/\\s+/g,' ').trim()||'';
+      if(!name||name.length>180||selection.rangeCount===0)return hide();
+      const node=selection.anchorNode;
+      if(node&&(btn.contains(node)||root?.contains(node)))return hide();
+      selected=name;
+      const rect=selection.getRangeAt(0).getBoundingClientRect();
+      if(!rect.width&&!rect.height)return hide();
+      btn.style.left=Math.max(8,Math.min(window.innerWidth-85,rect.left))+'px';
+      btn.style.top=Math.max(8,Math.min(window.innerHeight-52,rect.bottom+8))+'px';
+      btn.style.display='block';
+    };
+    document.addEventListener('selectionchange',()=>setTimeout(show,80));
+    document.addEventListener('touchend',()=>setTimeout(show,120),{passive:true});
+    document.addEventListener('mouseup',()=>setTimeout(show,50));
+    document.addEventListener('scroll',hide,true);
+    btn.addEventListener('pointerdown',e=>e.preventDefault());
+    btn.addEventListener('click',()=>{
+      const name=selected;hide();
+      if(!name)return;
+      const choice=prompt('添加关注：'+name+'\\n1 日本女优\\n2 日本系列\\n3 欧美女优\\n4 欧美系列','3');
+      if(choice===null)return;
+      const cat=CATS[Number(choice)-1];
+      if(!cat){alert('请选择 1 至 4');return;}
+      try{
+        const state=loadState();
+        if(state.watchlist.some(e=>e.catId===cat.id&&e.name.toLocaleLowerCase()===name.toLocaleLowerCase())){toast('该分类已关注');return;}
+        state.watchlist.push({catId:cat.id,region:cat.region,name});
+        saveState(state);
+        toast('已加入关注：'+name);
+        if(root?.style.display==='flex')render();
+      }catch(err){alert('添加失败：'+err.message);}
+    });
+  }
+
   captureUpgradeBackup();
   if(typeof GM_registerMenuCommand==='function'){
     GM_registerMenuCommand('打开新种导航',openPanel);
     GM_registerMenuCommand('停止其他标签页扫描',()=>{openPanel();void stopOtherScan();});
   }
   injectFab();
+  initSelectionWatchShortcut();
   initNativeToolbar();
   openEntryIfRequested();
   window.addEventListener('hashchange',openEntryIfRequested);
