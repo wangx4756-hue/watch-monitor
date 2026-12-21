@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.17
+// @version      1.8.18
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
@@ -191,6 +191,8 @@
     for (const [id,it] of Object.entries(s.items)) {
       if (!isRecord(it)) {delete s.items[id];continue;}
       it.fullId=id;
+      // An explicit read state always takes precedence over a stale NEW flag.
+      if(it.seen===true)it.isNew=false;
     }
     for (const [k,ids] of Object.entries(s.keywordItems)) s.keywordItems[k]=Array.isArray(ids)?[...new Set(ids.filter(id=>typeof id==='string'&&has(s.items,id)))]:[];
     return s;
@@ -1000,6 +1002,9 @@
       [data-gxt-row-tools] button[data-row-action="save"][data-active="1"]{background:#fef3c7!important;color:#79510e!important;border-color:#e8c66f!important}
       [data-gxt-row-tools] button[data-row-action="read"][data-active="1"]{background:#e6eee9!important;color:#52655b!important;border-color:#cbdad1!important}
       [data-gxt-row-tools] button[data-row-action="edit-reference"],[data-gxt-row-tools] button[data-row-action="local"],[data-gxt-row-tools] button[data-row-action="copy"]{background:#fff!important;color:#235c47!important;border-color:#c0dece!important}
+      /* Keep one copy-title action when the existing inline control is present. */
+      td:has(> [data-gxt-existing-magnet]:not([hidden]) .gxt-copy-title-inline:not([hidden])) > [data-gxt-row-tools] button[data-row-action="copy"]{display:none!important}
+      table.torrent-list .gxt-readable-title{font-size:18px!important;font-weight:700!important;line-height:1.4!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;max-width:100%!important}
       [data-gxt-row-tools] button:active:not(:disabled){opacity:.76!important}
       [data-gxt-row-tools] button:focus-visible{outline:2px solid #16805b!important;outline-offset:2px!important}
       [data-gxt-row-tools] button:disabled{opacity:.48!important;cursor:default!important}
@@ -1050,7 +1055,7 @@
         const a=tr.querySelector('td:nth-child(2) a[href*="/view/"]')||tr.querySelector('a[href*="/view/"]');if(!a)continue;
         let u;try{u=new URL(a.getAttribute('href'),location.href);}catch{continue;}
         if(u.origin!==location.origin||!nativeIdentity(u.href)?.recognized)continue;
-        const card=a.closest('td');if(card)candidates.push({card,url:u.href,title:a.getAttribute('title')||a.textContent||'',known:true});
+        const card=a.closest('td');if(card){a.classList.add('gxt-readable-title');candidates.push({card,url:u.href,title:a.getAttribute('title')||a.textContent||'',known:true});}
       }
     }else if(isFc2dbSite()&&/^\/new(?:\/|$)/i.test(location.pathname)){
       for(const card of document.querySelectorAll('.gxt-jp-card')){
@@ -1840,13 +1845,25 @@
     };
     return {decide,snapKey,source,snapshot,lastCheck};
   }
+  function readMatchFingerprint(record){
+    // Equality of both a complete date and a normalised title is only
+    // evidence of a possible duplicate, not proof that two records are identical.
+    const title=String(record?.title||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
+    const day=monitorDay(record?.date);
+    return title&&day?JSON.stringify([title,day]):'';
+  }
   function mergeResults(state,entry,results,isFirstBaseline,sourceHint='',coverage={}){
     const k=keyOf(entry),ids=new Set(state.keywordItems[k]||[]),now=Date.now();
     results=[...new Map(results.map(r=>[resultId(r),r])).values()];
     const guard=scanFreshGuard(state,entry,results,isFirstBaseline,now,sourceHint,coverage);
+    // Only compare against previously read records belonging to this watch item.
+    const readFingerprints=new Set([...ids].map(id=>state.items[id]).filter(it=>it?.seen===true).map(readMatchFingerprint).filter(Boolean));
     let fresh=0,held=0,review=0,old=0,future=0,duplicate=0,baseline=0;
     for(let i=0;i<results.length;i++){
-      const r=results[i],fullId=resultId(r),d=guard.decide(r,i),existing=state.items[fullId];
+      const r=results[i],fullId=resultId(r),existing=state.items[fullId];
+      let d=guard.decide(r,i);
+      const possibleReadDuplicate=readFingerprints.has(readMatchFingerprint(r));
+      if(!existing&&d.kind==='new'&&possibleReadDuplicate)d={...d,kind:'review',reason:'与本关注项已读记录的标题和日期相同，可能重复'};
       const remember=(it,decision)=>{it.monitorReview={kind:decision.kind,reason:decision.reason,releaseDay:decision.day,foundAt:now,from:decision.from};};
       if(!existing){
         const it={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew:d.kind==='new',seen:false,addedAt:now-i,magnet:''};
@@ -1857,21 +1874,28 @@
         else {baseline++;it.monitorBaseline=true;}
         state.items[fullId]=it;
       }else{
-        const it={...existing,...r,fullId};
+        // Scanned metadata must never overwrite a user's local read decision.
+        const it={...existing,...r,fullId,seen:existing.seen,isNew:existing.seen===true?false:existing.isNew};
         const pending=existing.monitorReview;
+        const promote=clearField=>{
+          if(possibleReadDuplicate){
+            it.isNew=false;delete it.monitorBaseline;
+            remember(it,{...d,kind:'review',reason:'与本关注项已读记录的标题和日期相同，可能重复'});review++;held++;
+          }else{it.isNew=true;delete it[clearField];fresh++;}
+        };
         // Future records were already cached. Promote only when actually observed
         // again at or after their recorded release day, not merely when the clock changes.
         const priorDate=monitorDay(existing.date),oldCheckDay=scanDay(guard.lastCheck);
         const legacyFuture=!pending&&entry.region==='jp'&&r.source!=='sukebei'&&ids.has(fullId)&&oldCheckDay&&priorDate>oldCheckDay&&priorDate===d.day&&priorDate<=scanDay(now);
         if(!it.seen&&!it.isNew&&!isFirstBaseline&&(legacyFuture||pending?.kind==='future'&&d.kind!=='future'&&d.day&&d.day>=pending.releaseDay&&d.day<=scanDay(now))){
-          it.isNew=true;delete it.monitorReview;fresh++;
+          promote('monitorReview');
         }else if(!it.seen&&!it.isNew&&pending?.kind==='future'&&!isFirstBaseline){
           if(d.kind==='future'){remember(it,d);future++;}
           else {remember(it,{...d,kind:'review',reason:'原预计发行日期已变化，需要确认'});review++;held++;}
         }else if(!it.seen&&!it.isNew&&pending?.kind==='review'&&!pending.releaseDay&&d.kind==='new'&&d.day&&d.day>scanDay(pending.from)&&pending.from){
-          it.isNew=true;delete it.monitorReview;fresh++;
+          promote('monitorReview');
         }else if(!it.seen&&!it.isNew&&existing.monitorBaseline&&d.kind==='new'&&!ids.has(fullId)&&Number(existing.addedAt)>guard.lastCheck&&guard.lastCheck){
-          it.isNew=true;delete it.monitorBaseline;fresh++;
+          promote('monitorBaseline');
         }else duplicate++;
         state.items[fullId]=it;
       }
