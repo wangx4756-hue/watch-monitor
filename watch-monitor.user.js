@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.25
+// @version      1.8.26
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
@@ -522,7 +522,7 @@
     archive.recent=[{kind,id,key,at:Date.now()},...archive.recent.filter(x=>x.kind!==kind||x.id!==id)].slice(0,60);saveCollection(archive);
     const readId=kind==='scan'?id:archive.items[id]?.sourceId;
     if(readId){
-      try{markOpenedRead(readId);}catch(err){console.warn('[gxt] auto-read',err);toast('已打开详情，当前未能保存已读状态');}
+      try{markOpenedRead(readId,kind==='scan'&&view.type==='unread');}catch(err){console.warn('[gxt] auto-read',err);toast('已打开详情，当前未能保存已读状态');}
     }
     view={type:'record',kind,id,key,parent:view};render();
   }
@@ -740,13 +740,41 @@
   function listedIds(state) {
     return [...new Set(state.watchlist.flatMap(e=>state.keywordItems[keyOf(e)]||[]))].filter(id=>has(state.items,id));
   }
+  // A display-only grouping of stored records. Do not scrape additional
+  // metadata, use file size as resolution, or merge records with uncertain identity.
+  function unreadVersionMeta(it){
+    let resolution=0;const qualityTags=new Set();
+    const title=String(it?.title||'').normalize('NFKC').toLowerCase()
+      .replace(/(^|[^\p{L}\p{N}])(360|480|540|576|720|1080|1440|2160|4320)p(?=$|[^\p{L}\p{N}])/giu,(_,lead,p)=>{
+        qualityTags.add(Number(p));resolution=Math.max(resolution,Number(p));return lead;
+      })
+      .replace(/\(\s*\)|\[\s*\]|\{\s*\}/g,' ')
+      .replace(/[._\s]+/g,' ').replace(/(?:\s*[-–—]\s*)+$/,'').trim();
+    const day=monitorDay(it?.date);
+    const key=day&&title.length>=6&&qualityTags.size<=1&&['en','jp'].includes(it.region)&&!it.monitorReview?JSON.stringify([it.region,day,title]):'';
+    return {key,resolution};
+  }
+  function groupedUnreadRecords(state,ids=listedIds(state)){
+    const groups=new Map();
+    for(const id of new Set(ids)){
+      const it=state.items[id];
+      if(!it||!it.isNew||it.seen)continue;
+      const meta=unreadVersionMeta(it),key=meta.key?'group:'+meta.key:'single:'+id;
+      const at=Number(it.addedAt)||0,entry=groups.get(key);
+      if(!entry){groups.set(key,{ids:[id],primary:it,primaryId:id,resolution:meta.resolution,latestAt:at});continue;}
+      entry.ids.push(id);entry.latestAt=Math.max(entry.latestAt,at);
+      if(meta.resolution>entry.resolution||meta.resolution===entry.resolution&&(at>(Number(entry.primary.addedAt)||0)||at===(Number(entry.primary.addedAt)||0)&&id<entry.primaryId)){
+        entry.primary=it;entry.primaryId=id;entry.resolution=meta.resolution;
+      }
+    }
+    return [...groups.values()].sort((a,b)=>b.latestAt-a.latestAt||a.primaryId.localeCompare(b.primaryId));
+  }
   function globalStats(state) {
-    const ids=listedIds(state);let en=0,jp=0,unread=0;
+    const ids=listedIds(state);let en=0,jp=0;
     for(const id of ids){
       const it=state.items[id]; if(it.region==='en')en++;else jp++;
-      if(it.isNew&&!it.seen)unread++;
     }
-    return {total:ids.length,en,jp,unread};
+    return {total:ids.length,en,jp,unread:groupedUnreadRecords(state,ids).length};
   }
   function fmtTime(ts) {
     if(!ts)return '尚未更新';
@@ -858,20 +886,40 @@
     const keys=item?recordKeys(state,item.fullId):[];
     const context={page,item,saved,keys,title:item?.title||saved?.title||'',scope:page.source==='1337x'?'en':'jp'};context.links=sharedReferenceLinks(state,archive,context);return context;
   }
-  function markOpenedRead(id){
+  function markOpenedRead(id,grouped=false){
     const state=loadState(),it=state.items[id];
     if(!it||it.seen||!it.isNew||it.monitorReview)return false;
     if(scanning||gettingMagnet.size||foreignLease())throw new Error('正在扫描或请求，未修改已读');
-    it.nativeReadUndo=true;it.seen=true;it.isNew=false;saveState(state);return true;
+    const group=grouped?groupedUnreadRecords(state).find(g=>g.primaryId===id):null;
+    const ids=group?.ids||[id],token=ids.length>1?leaseToken():'';
+    for(const memberId of ids){
+      const member=state.items[memberId];
+      if(!member||member.seen||!member.isNew||member.monitorReview)continue;
+      member.nativeReadUndo=true;member.seen=true;member.isNew=false;
+      delete member.nativeReadGroup;delete member.nativeReadBatch;
+      if(token)member.nativeReadBatch=token;
+    }
+    if(token)it.nativeReadGroup={token,ids:[...ids]};
+    saveState(state);return true;
   }
   function nativeRead(id){
     if(scanning||gettingMagnet.size||foreignLease())throw new Error('扫描或请求正在进行，请结束后再修改已读状态');
     const state=loadState(),it=state.items[id];if(!it)return false;
     if(it.monitorReview)throw new Error('此记录仍待确认，请先在监控待确认中处理');
     if(it.seen){
-      // Undo only the NEW flag that this action previously cleared; never label an old item NEW.
+      // Undo only flags changed by this exact action, and never re-open records
+      // whose read state was independently changed after the group was opened.
+      const batch=it.nativeReadGroup;
+      if(batch?.token&&batch.token===it.nativeReadBatch&&Array.isArray(batch.ids)){
+        for(const memberId of batch.ids){
+          const member=state.items[memberId];
+          if(memberId===id||!member||member.monitorReview||!member.seen||member.nativeReadUndo!==true||member.nativeReadBatch!==batch.token)continue;
+          member.seen=false;member.isNew=true;delete member.nativeReadUndo;delete member.nativeReadBatch;delete member.nativeReadGroup;
+        }
+      }
       it.seen=false;it.isNew=it.nativeReadUndo===true;delete it.nativeReadUndo;
     }else{it.nativeReadUndo=!!it.isNew;it.seen=true;it.isNew=false;}
+    delete it.nativeReadBatch;delete it.nativeReadGroup;
     saveState(state);return true;
   }
   function nativeBookmark(context,archive){
@@ -1306,7 +1354,7 @@
     if(location.hash===ENTRY_HASH)try{history.replaceState(history.state,'',location.pathname+location.search);}catch{}
   }
 
-  function itemHtml(it,keyword,unread=false,collected=false) {
+  function itemHtml(it,keyword,unread=false,collected=false,groupSize=1) {
     const fresh=it.isNew&&!it.seen;
     const availability=downloadAvailability(it);
     const magnet=availability==='available'?validMagnetUri(it.magnet):'';
@@ -1317,7 +1365,7 @@
       availability==='missing'?`<button data-action="retry-magnet" data-id="${esc(it.fullId)}">重新检查磁力</button>`:
       availability==='unknown'?`<button data-action="get-magnet" data-id="${esc(it.fullId)}">检查磁力</button><button data-action="prepare-115" data-id="${esc(it.fullId)}" title="${esc(BROWSER_115_HINT)}">115云下载</button>`:'';
 
-    if(view.type!=='record')return `<div class="gxt-item ${fresh?'fresh':''}"><div class="gxt-item-title" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">${esc(it.title)}</div><div class="gxt-item-meta">${fresh?'<span class="gxt-new">NEW</span>':it.seen?'<span class="gxt-pill">已读</span>':''}${collected?'<span class="gxt-pill">☆ 已收藏</span>':''}${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}</div><div class="gxt-item-actions"><button class="primary" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">查看详情 ›</button></div></div>`;
+    if(view.type!=='record')return `<div class="gxt-item ${fresh?'fresh':''}"><div class="gxt-item-title" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">${esc(it.title)}</div><div class="gxt-item-meta">${fresh?'<span class="gxt-new">NEW</span>':it.seen?'<span class="gxt-pill">已读</span>':''}${unread&&groupSize>1?`<span class="gxt-pill">合并 ${groupSize} 条</span>`:''}${collected?'<span class="gxt-pill">☆ 已收藏</span>':''}${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}</div><div class="gxt-item-actions"><button class="primary" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">查看详情 ›</button></div></div>`;
     return `<div class="gxt-item ${fresh?'fresh':''}">
       <div class="gxt-item-title">${fresh?'● ':''}${esc(it.title)}</div>
       <div class="gxt-item-meta">
@@ -1515,9 +1563,9 @@
       bodyEl.innerHTML=collectionEditHtml(state,item||view.draft,view.key);
     }else if(view.type==='unread'){
       const archive=loadCollection();
-      const items=listedIds(state).map(id=>state.items[id]).filter(it=>it.isNew&&!it.seen).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
-      topEl.innerHTML=`<div class="gxt-title">未读新种</div><div class="gxt-sub">共 ${items.length} 条未读</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">未读 ${items.length}</div></div>`;
-      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${items.map(it=>itemHtml(it,it.keyword,true,!!findCollection(archive,it))).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
+      const groups=groupedUnreadRecords(state),rawCount=groups.reduce((n,g)=>n+g.ids.length,0);
+      topEl.innerHTML=`<div class="gxt-title">未读新种</div><div class="gxt-sub">共 ${groups.length} 条未读${rawCount>groups.length?` · 合并 ${rawCount-groups.length} 条重复记录`: ''} · 不删除原记录</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">未读 ${groups.length}</div></div>`;
+      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${groups.map(g=>itemHtml(g.primary,g.primary.keyword,true,!!findCollection(archive,g.primary),g.ids.length)).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
     }else if(view.type==='scan-picker'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">选择扫描区域</div><div class="gxt-sub">选择后直接开始或打开对应扫描站</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${scanPickerHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn" data-action="go-scans">扫描记录</button></div>`;
@@ -2265,13 +2313,13 @@
   }
   function markSeenByKey(key){
     const state=loadState();
-    for(const id of state.keywordItems[key]||[]){const it=state.items[id];if(it&&!it.monitorReview){it.seen=true;it.isNew=false;delete it.nativeReadUndo;}}
+    for(const id of state.keywordItems[key]||[]){const it=state.items[id];if(it&&!it.monitorReview){it.seen=true;it.isNew=false;delete it.nativeReadUndo;delete it.nativeReadBatch;delete it.nativeReadGroup;}}
     saveState(state);render();
   }
   function markAllSeen(){
     const state=loadState();
     if(globalStats(state).unread&&!confirm('将所有未读标为已看？'))return;
-    for(const id of Object.keys(state.items)){if(!state.items[id].monitorReview){state.items[id].seen=true;state.items[id].isNew=false;delete state.items[id].nativeReadUndo;}}
+    for(const id of Object.keys(state.items)){if(!state.items[id].monitorReview){state.items[id].seen=true;state.items[id].isNew=false;delete state.items[id].nativeReadUndo;delete state.items[id].nativeReadBatch;delete state.items[id].nativeReadGroup;}}
     saveState(state);render();toast('已全部标为已看');
   }
   function addWatch(){
@@ -2581,7 +2629,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.25';
+  const PREVIEW_CONTROLLER_VERSION='1.8.26';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
