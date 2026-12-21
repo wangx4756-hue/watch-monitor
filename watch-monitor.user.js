@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.2
+// @version      1.8.3
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  个人收藏版：本地分类导航、更新监控、手动入库、资料收藏、本地封面及备份恢复
+// @description  淡翠绿收藏分类版：分类检索、单条详情、收藏状态、最近浏览、返回位置及备份恢复
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
@@ -111,6 +111,8 @@
   let watchQuery = '', catQuery = '';
   let showExt = true, onlyNew = false, scanning = false, stopScan = false;
   let collectionBusy=false;
+  let collectionQuery='',collectionSort='recent',collectionStatus='all',collectionBatch=false;
+  const collectionSelected=new Set(),scrollPositions=new Map();let renderedViewKey='';
   let activeAbort = null, waitCancel = null, gettingMagnet = new Set();
 
   function getSearchKeyword(name,region) {
@@ -371,7 +373,8 @@
     const url=customNavigationEntry(state,'en2'),checks=supplementalChecksFor(state),latest=checks[0];
     return `<div class="gxt-link-row"><div class="gxt-name">欧美二 · 手动补充入口</div><div class="gxt-sub">${url?esc(new URL(url).hostname):'尚未设置网址'} · 独立记录，不计入自动扫描和 NEW</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="open-supplemental">${url?'打开欧美二':'设置入口'}</button>${url?'<button class="gxt-btn" data-action="edit-nav-entry" data-scope="en2">修改入口</button>':''}</div>${latest?`<div class="gxt-sub">最近打开：${esc(fmtTime(latest.openedAt))}</div><div class="gxt-sub">${latest.result?esc(fmtTime(latest.checkedAt))+' · '+esc(SUPPLEMENTAL_RESULTS[latest.result]):'尚未记录人工核对结果'}</div><div class="gxt-btn-row">${Object.entries(SUPPLEMENTAL_RESULTS).map(([key,label])=>`<button class="gxt-btn" data-action="supplemental-result" data-id="${esc(latest.id)}" data-result="${key}">${esc(label)}</button>`).join('')}</div>`:''}${checks.length>1?`<div class="gxt-sub">此前人工记录</div>${checks.slice(1,6).map(x=>`<div class="gxt-sub">${esc(fmtTime(x.checkedAt||x.openedAt))} · ${esc(SUPPLEMENTAL_RESULTS[x.result]||'未核对')}</div>`).join('')}`:''}</div>`;
   }
-  function emptyCollection(){return {version:1,items:{},prefs:{}};}
+  const COLLECTION_STATUS={pending:'待整理',saved:'已保存',broken:'链接失效'};
+  function emptyCollection(){return {version:1,items:{},prefs:{},recent:[]};}
   function collectionText(value,max){return typeof value==='string'?value.trim().slice(0,max):'';}
   function validLocalCover(value){return typeof value==='string'&&value.length<=COVER_LIMIT&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(value)?value:'';}
   function normalizeCollection(raw){
@@ -381,9 +384,10 @@
       if(!isRecord(x)||!collectionText(x.title,500)||id.length>180)continue;
       let cover=validLocalCover(x.cover);if(coverSize+cover.length>COLLECTION_COVER_LIMIT)cover='';coverSize+=cover.length;
       const keys=Array.isArray(x.keys)?[...new Set(x.keys.filter(k=>typeof k==='string'&&k.length<=500))].slice(0,200):[];
-      out.items[id]={id,title:collectionText(x.title,500),url:validNavigationEntry(x.url),date:collectionText(x.date,100),location:collectionText(x.location,1000),note:collectionText(x.note,3000),keys,sourceId:collectionText(x.sourceId,300),cover,addedAt:Number(x.addedAt)||0,updatedAt:Number(x.updatedAt)||0};
+      out.items[id]={id,title:collectionText(x.title,500),url:validNavigationEntry(x.url),date:collectionText(x.date,100),location:collectionText(x.location,1000),note:collectionText(x.note,3000),keys,sourceId:collectionText(x.sourceId,300),cover,status:has(COLLECTION_STATUS,x.status)?x.status:'pending',addedAt:Number(x.addedAt)||0,updatedAt:Number(x.updatedAt)||0};
     }
     for(const [k,v] of Object.entries(record(raw.prefs)))if(['all','saved','new'].includes(v)&&k.length<=500)out.prefs[k]=v;
+    if(Array.isArray(raw.recent))out.recent=raw.recent.filter(x=>isRecord(x)&&['scan','saved'].includes(x.kind)&&typeof x.id==='string'&&x.id.length<=300).slice(0,60).map(x=>({kind:x.kind,id:x.id,key:collectionText(x.key,500),at:Number(x.at)||0}));
     return out;
   }
   function loadCollection(){return normalizeCollection(GM_getValue(COLLECTION_KEY,null));}
@@ -405,16 +409,49 @@
     const state=loadState(),it=state.items[id];if(!it||!entryByKey(state,key)||!(state.keywordItems[key]||[]).includes(id))return;
     const archive=loadCollection(),existing=findCollection(archive,it),now=Date.now();
     if(existing){if(!existing.keys.includes(key)){existing.keys.push(key);existing.updatedAt=now;saveCollection(archive);}toast('已收藏，可在我的收藏查看');}
-    else{const cid=leaseToken();archive.items[cid]={id:cid,title:collectionText(it.title,500)||'未命名资料',url:validNavigationEntry(it.url),date:collectionText(it.date,100),location:'',note:'',keys:[key],sourceId:id,cover:'',addedAt:now,updatedAt:now};saveCollection(archive);toast('已加入我的收藏');}
+    else{const cid=leaseToken();archive.items[cid]={id:cid,title:collectionText(it.title,500)||'未命名资料',url:validNavigationEntry(it.url),date:collectionText(it.date,100),location:'',note:'',keys:[key],sourceId:id,cover:'',status:'pending',addedAt:now,updatedAt:now};saveCollection(archive);toast('已加入我的收藏');}
     render();
   }
-  function collectionCardHtml(x,state,key){
-    const names=x.keys.map(k=>entryByKey(state,k)?.name||k.split('::').slice(1).join('::')||k);
-    return `<div class="gxt-item"><div class="gxt-item-title">${esc(x.title)}</div><div class="gxt-item-meta"><span class="gxt-pill">${x.sourceId?'已收藏':'手动补录'}</span>${x.date?`<span class="gxt-pill">${esc(x.date)}</span>`:''}${names.length?`<span class="gxt-pill">${esc(names.join(' · '))}</span>`:''}</div>${x.cover?`<img loading="lazy" alt="本地资料封面" src="${esc(x.cover)}" style="display:block;width:100%;height:auto;max-height:60vh;object-fit:contain;margin-top:8px;border-radius:10px">`:''}${x.location?`<div class="gxt-sub" style="overflow-wrap:anywhere">位置：${esc(x.location)}</div>`:''}${x.note?`<div class="gxt-sub" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.note)}</div>`:''}<div class="gxt-item-actions">${x.url?`<button data-action="open-url" data-url="${esc(x.url)}">打开资料 ↗</button>`:''}<button data-action="collection-edit" data-id="${esc(x.id)}" data-key="${esc(key||'')}">编辑</button><button data-action="collection-delete" data-id="${esc(x.id)}" data-key="${esc(key||'')}">删除收藏</button></div></div>`;
+  function collectionName(state,key){return entryByKey(state,key)?.name||key.split('::').slice(1).join('::')||key;}
+  function collectionCardHtml(x,state,key,detail=false){
+    const names=x.keys.map(k=>collectionName(state,k));
+    return `<div class="gxt-item">${collectionBatch&&!detail?`<button class="gxt-btn ${collectionSelected.has(x.id)?'blue':''}" data-action="collection-select" data-id="${esc(x.id)}" aria-pressed="${collectionSelected.has(x.id)}">${collectionSelected.has(x.id)?'✓ 已选':'选择'}</button>`:''}<div class="gxt-item-title" ${detail?'':`data-action="record-open" data-kind="saved" data-id="${esc(x.id)}" data-key="${esc(key||'')}"`}>${esc(x.title)}</div><div class="gxt-item-meta"><span class="gxt-pill">${esc(COLLECTION_STATUS[x.status]||'待整理')}</span>${x.date?`<span class="gxt-pill">${esc(x.date)}</span>`:''}${names.length?`<span class="gxt-pill">${esc(names.join(' · '))}</span>`:''}</div>${x.cover?`<img loading="lazy" alt="本地资料封面" src="${esc(x.cover)}" style="display:block;width:100%;height:auto;max-height:${detail?60:28}vh;object-fit:contain;margin-top:8px;border-radius:10px">`:''}${detail&&x.location?`<div class="gxt-sub" style="overflow-wrap:anywhere">位置：${esc(x.location)}</div>`:''}${detail&&x.note?`<div class="gxt-sub" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.note)}</div>`:''}<div class="gxt-item-actions">${detail?`${x.url?`<button data-action="open-url" data-url="${esc(x.url)}">打开资料 ↗</button>`:''}<button data-action="collection-edit" data-id="${esc(x.id)}" data-key="${esc(key||'')}">编辑 / 换封面</button><button data-action="collection-delete" data-id="${esc(x.id)}" data-key="${esc(key||'')}">删除收藏</button>`:`<button class="primary" data-action="record-open" data-kind="saved" data-id="${esc(x.id)}" data-key="${esc(key||'')}">查看详情 ›</button>`}</div></div>`;
   }
-  function collectionListHtml(state,archive,key){
-    const list=collectionForKey(archive,key);
-    return `<div class="gxt-btn-row"><button class="gxt-btn green" data-action="collection-edit" data-key="${esc(key||'')}">＋ 手动入库</button></div>${list.map(x=>collectionCardHtml(x,state,key)).join('')||'<div class="gxt-empty">暂无收藏。可手动补录，或在全部资料中收藏已有条目。</div>'}`;
+  function collectionFiltered(state,archive,key='',cat=''){
+    const q=collectionQuery.normalize('NFKC').trim().toLowerCase();
+    const list=collectionForKey(archive,key).filter(x=>(!cat||x.keys.some(k=>k.startsWith(cat+'::')))&&(collectionStatus==='all'||x.status===collectionStatus)&&(!q||[x.title,x.date,x.note,x.location,...x.keys.map(k=>collectionName(state,k))].some(v=>String(v||'').normalize('NFKC').toLowerCase().includes(q))));
+    if(collectionSort==='date')list.sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)||b.updatedAt-a.updatedAt);
+    return list;
+  }
+  function collectionGroups(state,archive,cat){
+    const groups=new Map();for(const x of Object.values(archive.items))for(const k of x.keys)if(k.startsWith(cat+'::'))groups.set(k,(groups.get(k)||0)+1);
+    return [...groups].sort((a,b)=>a[0].localeCompare(b[0],'zh-CN')).map(([k,n])=>({key:k,name:collectionName(state,k),count:n}));
+  }
+  function collectionListHtml(state,archive,key,cat=''){
+    const list=collectionFiltered(state,archive,key,cat);
+    return `<div class="gxt-btn-row"><button class="gxt-btn green" data-action="collection-edit" data-key="${esc(key||'')}">＋ 手动入库</button><button class="gxt-btn" data-action="collection-sort">${collectionSort==='date'?'按日期':'最近收藏'}</button><button class="gxt-btn ${collectionBatch?'blue':''}" data-action="collection-batch">${collectionBatch?'退出批量':'批量管理'}</button></div><div class="gxt-search"><input id="gxt-collection-search" type="search" placeholder="搜索标题、名称、备注" value="${esc(collectionQuery)}"></div><div class="gxt-btn-row">${[['all','全部'],...Object.entries(COLLECTION_STATUS)].map(([v,t])=>`<button class="gxt-btn ${collectionStatus===v?'blue':''}" data-action="collection-filter" data-status="${v}">${t}</button>`).join('')}</div>${collectionBatch?`<div class="gxt-btn-row"><button class="gxt-btn" data-action="collection-select-all">选择当前结果</button><button class="gxt-btn" data-action="collection-batch-link">批量归类</button><button class="gxt-btn" data-action="collection-batch-status">批量改状态 (${collectionSelected.size})</button><button class="gxt-btn red" data-action="collection-batch-delete">批量删除 (${collectionSelected.size})</button></div>`:''}<div id="gxt-collection-results">${collectionResultsHtml(state,list,key)}</div>`;
+  }
+  function collectionResultsHtml(state,list,key){return list.map(x=>collectionCardHtml(x,state,key)).join('')||'<div class="gxt-empty">暂无匹配的收藏资料</div>';}
+  function resetCollectionFilters(){collectionQuery='';collectionStatus='all';collectionBatch=false;collectionSelected.clear();}
+  function collectionHomeHtml(state,archive){
+    const rows=CATS.map(c=>{const groups=collectionGroups(state,archive,c.id),count=Object.values(archive.items).filter(x=>x.keys.some(k=>k.startsWith(c.id+'::'))).length;return `<button class="gxt-stat-card" data-action="collection-category" data-cat="${esc(c.id)}"><span class="big">${esc(c.label)}</span><span class="small">${groups.length} 项 · 收藏 ${count} 条</span></button>`;}).join('');
+    return '<div class="gxt-stats-grid">'+rows+'</div><div class="gxt-section">全部收藏</div>'+collectionListHtml(state,archive,'');
+  }
+  function recordOpen(kind,id,key){
+    const state=loadState(),archive=loadCollection();
+    if(kind==='scan'?!has(state.items,id):!has(archive.items,id))return toast('该资料已不存在');
+    if(kind==='scan'&&!recordKeys(state,id).includes(key))key=recordKeys(state,id)[0]||'';
+    archive.recent=[{kind,id,key,at:Date.now()},...archive.recent.filter(x=>x.kind!==kind||x.id!==id)].slice(0,60);saveCollection(archive);
+    view={type:'record',kind,id,key,parent:view};render();
+  }
+  function recordBack(){view=view.parent||{type:'collection'};render();}
+  function recordStatus(id,status){if(!has(COLLECTION_STATUS,status))return;const a=loadCollection();if(!has(a.items,id))return;a.items[id].status=status;a.items[id].updatedAt=Date.now();saveCollection(a);render();}
+  function recordKeys(state,id){return state.watchlist.map(keyOf).filter(k=>(state.keywordItems[k]||[]).includes(id));}
+  function collectionBulk(action){
+    const a=loadCollection(),ids=[...collectionSelected].filter(id=>has(a.items,id));if(!ids.length)return toast('请先选择收藏');
+    if(action==='collection-batch-delete'){if(!confirm('删除所选 '+ids.length+' 条收藏？不会删除扫描库或实际文件。'))return;for(const id of ids)delete a.items[id];}
+    else{const choice=prompt('选择状态：1 待整理 / 2 已保存 / 3 链接失效','2'),status={1:'pending',2:'saved',3:'broken'}[choice];if(!status)return;for(const id of ids){a.items[id].status=status;a.items[id].updatedAt=Date.now();}}
+    saveCollection(a);collectionSelected.clear();collectionBatch=false;render();
   }
   function collectionEditHtml(state,x,key){
     const selected=new Set(x?.keys||[key].filter(Boolean));
@@ -445,13 +482,13 @@
       const liveState=loadState(),archive=loadCollection(),existing=edit.id?archive.items[edit.id]:null;if(edit.id&&!existing)throw new Error('原收藏已不存在');
       const duplicate=findCollection(archive,{url,sourceId:existing?.sourceId},existing?.id||''),now=Date.now();
       if(duplicate){if(existing)throw new Error('已有相同资料链接，请修改链接或保留原记录');if(!confirm('已收藏相同网页，是否将它关联到所选关注？'))return;duplicate.keys=[...new Set([...duplicate.keys,...keys])];duplicate.updatedAt=now;}
-      else{const id=existing?.id||leaseToken();archive.items[id]={id,title,url,date,location,note,keys:existing?[...new Set([...keys,...existing.keys.filter(k=>!entryByKey(liveState,k))])]:keys,sourceId:existing?.sourceId||'',cover:cover??(remove?'':existing?.cover||''),addedAt:existing?.addedAt||now,updatedAt:now};}
-      if(edit.key)archive.prefs[edit.key]='saved';saveCollection(archive);view=edit.key?{type:'detail',key:edit.key}:{type:'collection'};render();toast('已保存到我的收藏');
+      else{const id=existing?.id||leaseToken();archive.items[id]={id,title,url,date,location,note,keys:existing?[...new Set([...keys,...existing.keys.filter(k=>!entryByKey(liveState,k))])]:keys,sourceId:existing?.sourceId||'',cover:cover??(remove?'':existing?.cover||''),status:existing?.status||'pending',addedAt:existing?.addedAt||now,updatedAt:now};}
+      if(edit.key)archive.prefs[edit.key]='saved';saveCollection(archive);view=edit.parent|| (edit.key?{type:'detail',key:edit.key}:{type:'collection'});render();toast('已保存到我的收藏');
     }catch(err){alert('保存失败：'+err.message);}finally{collectionBusy=false;if(button?.isConnected){button.disabled=false;button.textContent='保存到收藏';}}
   }
   function deleteCollection(id,key){
     const archive=loadCollection(),x=archive.items[id];if(!x||!confirm('删除此收藏记录？原自动扫描资料和实际文件均不删除。'))return;
-    if(key&&x.keys.length>1){x.keys=x.keys.filter(k=>k!==key);}else delete archive.items[id];saveCollection(archive);render();toast('收藏已移除');
+    if(key&&x.keys.length>1){x.keys=x.keys.filter(k=>k!==key);}else delete archive.items[id];saveCollection(archive);if(view.type==='record')view=view.parent||{type:'collection'};render();toast('收藏已移除');
   }
   function pendingCount(job){return job?Math.max(0,job.keys.length-job.cursor):0;}
   function failureKeys(state,scope){return scopeEntries(state,scope).map(keyOf).filter(k=>state.scanInfo[k]?.status==='failed');}
@@ -717,7 +754,7 @@
   function injectFab() {
     if(document.getElementById('gxt-fab'))return;
     const fab=document.createElement('button');fab.id='gxt-fab';fab.textContent='导航';
-    Object.assign(fab.style,{position:'fixed',right:'14px',bottom:'90px',zIndex:2147483646,background:'#04965b',color:'#fff',border:'0',borderRadius:'999px',padding:'12px 16px',font:'600 14px system-ui',boxShadow:'0 4px 16px rgba(0,0,0,.25)',cursor:'pointer'});
+    Object.assign(fab.style,{position:'fixed',right:'14px',bottom:'90px',zIndex:2147483646,background:'#85e3be',color:'#124633',border:'0',borderRadius:'999px',padding:'12px 16px',font:'600 14px system-ui',boxShadow:'0 4px 16px rgba(0,0,0,.25)',cursor:'pointer'});
     fab.addEventListener('click',openPanel);(document.body||document.documentElement).appendChild(fab);
   }
   function ensureUI() {
@@ -752,7 +789,7 @@
       .gxt-btn-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
       .gxt-btn{border:1px solid #d0d7de;background:#fff;color:#111;border-radius:999px;padding:9px 12px;font-size:14px;font-weight:600}
       .gxt-btn.blue{background:#087747;border-color:#087747;color:#fff}
-      .gxt-btn.green{background:#fff;border-color:#04965b;color:#04965b}
+      .gxt-btn.green{background:#f0fbf5;border-color:#83cfaf;color:#126046}
       .gxt-btn.red{background:#fff;border-color:#e11d48;color:#e11d48}
       .gxt-ext-wrap{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
       .gxt-ext{border:1px solid #adddc1;background:#edf9f2;color:#087747;border-radius:999px;padding:9px 14px;font-size:14px;font-weight:600}
@@ -788,14 +825,14 @@
       .gxt-link-url{color:#64748b;font-size:12px;word-break:break-all;margin-top:4px}
       .gxt-card.failed{border-color:#fbbf24}
       .gxt-file-input{display:none}
-      #gxt-root{color:#172c20;--gxt-green:#04965b;--gxt-deep:#076c40;--gxt-border:#dce7df;--gxt-muted:#63756a}
-      #gxt-root .gxt-top{background:linear-gradient(115deg,#08794b,#04965b);color:#fff;border:0;padding:calc(14px + env(safe-area-inset-top)) 16px 13px}
-      #gxt-root .gxt-top .gxt-sub{color:#e0f8e9}
-      #gxt-root .gxt-top .gxt-bar span{color:#e0f8e9!important}
-      #gxt-root .gxt-back{border:1px solid rgba(255,255,255,.55);color:#fff;background:rgba(255,255,255,.12);min-height:36px}
+      #gxt-root{color:#16352b;--gxt-green:#16835f;--gxt-deep:#126046;--gxt-border:#d2e8df;--gxt-muted:#506e61;background:#f1faf5}
+      #gxt-root .gxt-top{background:linear-gradient(115deg,#a5e8cc,#69d7ab);color:#123f30;border:0;padding:calc(14px + env(safe-area-inset-top)) 16px 13px}
+      #gxt-root .gxt-top .gxt-sub{color:#245d47}
+      #gxt-root .gxt-top .gxt-bar span{color:#245d47!important}
+      #gxt-root .gxt-back{border:1px solid #5ab898;color:#124633;background:rgba(255,255,255,.58);min-height:36px}
       .gxt-headline{display:flex;align-items:center;justify-content:space-between;gap:10px}
       #gxt-root .gxt-title{font-size:22px;font-weight:800}
-      .gxt-close{background:transparent;border:0;color:#fff;font-size:27px;width:40px;height:40px;line-height:1;border-radius:12px}
+      .gxt-close{background:transparent;border:0;color:#124633;font-size:27px;width:40px;height:40px;line-height:1;border-radius:12px}
       .gxt-overview{background:#fff;border:1px solid var(--gxt-border);border-radius:18px;padding:14px 12px 10px;margin-bottom:12px;box-shadow:0 2px 5px rgba(15,65,34,.04)}
       .gxt-overview-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}
       .gxt-overview-cell{min-width:0;padding:2px 4px 8px;border:0;background:transparent;color:var(--gxt-muted);font-size:14px}
@@ -832,6 +869,7 @@
       #gxt-root .gxt-nav button.primary{background:var(--gxt-green);color:#fff}
       .gxt-nav-icon{display:block;font-size:21px;line-height:1.1;font-weight:700}
       #gxt-root .gxt-body{padding-bottom:calc(98px + env(safe-area-inset-bottom))}
+      #gxt-root .gxt-item-title[data-action]{cursor:pointer} #gxt-root .gxt-item-title{font-size:17px} #gxt-root .gxt-stat-card{background:#fff;border-color:var(--gxt-border)}
       #gxt-root [hidden]{display:none!important}
       @media(max-width:350px){#gxt-root .gxt-stat-card .big{font-size:15px}.gxt-stat-mark{display:none}#gxt-root .gxt-quick{font-size:14px}.gxt-card{padding:10px}}
 
@@ -863,6 +901,7 @@
       availability==='missing'?`<button data-action="retry-magnet" data-id="${esc(it.fullId)}">重新检查磁力</button>`:
       availability==='unknown'?`<button data-action="get-magnet" data-id="${esc(it.fullId)}">检查磁力</button><button data-action="prepare-115" data-id="${esc(it.fullId)}" title="${esc(BROWSER_115_HINT)}">115云下载</button>`:'';
 
+    if(view.type!=='record')return `<div class="gxt-item ${fresh?'fresh':''}"><div class="gxt-item-title" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">${esc(it.title)}</div><div class="gxt-item-meta">${fresh?'<span class="gxt-new">NEW</span>':it.seen?'<span class="gxt-pill">已读</span>':''}${collected?'<span class="gxt-pill">☆ 已收藏</span>':''}${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}</div><div class="gxt-item-actions"><button class="primary" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">查看详情 ›</button></div></div>`;
     return `<div class="gxt-item ${fresh?'fresh':''}">
       <div class="gxt-item-title">${fresh?'● ':''}${esc(it.title)}</div>
       <div class="gxt-item-meta">
@@ -879,8 +918,8 @@
       <div class="gxt-item-actions">
         <button class="primary" data-action="open-url" data-url="${esc(it.url)}">打开详情 ↗</button>
         ${downloadActions}
-        <button data-action="seen-item" data-id="${esc(it.fullId)}">标为已看</button>
-        ${view.type==='detail'?`<button data-action="collection-from-scan" data-key="${esc(view.key)}" data-id="${esc(it.fullId)}">${collected?'已收藏':'＋ 收藏'}</button>`:''}
+        <button data-action="seen-item" data-id="${esc(it.fullId)}">${it.seen?'已读':'标为已读'}</button>
+        ${view.type==='record'&&view.key?`<button data-action="collection-from-scan" data-key="${esc(view.key)}" data-id="${esc(it.fullId)}">${collected?'已收藏':'＋ 收藏'}</button>`:''}
       </div>
     </div>`;
   }
@@ -911,6 +950,9 @@
     listEl.innerHTML=(q.trim()?`<div class="gxt-sub" style="margin-bottom:8px">找到 ${list.length} 项关注</div>`:'')+(list.map(e=>watchRow(state,e,home)).join('')||'<div class="gxt-empty">没有匹配的关注项</div>');
   }
   function onSearchInput(event){
+    if(event.target.id==='gxt-collection-search'){
+      collectionQuery=event.target.value;const target=root.querySelector('#gxt-collection-results'),state=loadState();if(target)target.innerHTML=collectionResultsHtml(state,collectionFiltered(state,loadCollection(),view.key||'',view.catId||''),view.key||'');return;
+    }
     if(event.target.id!=='gxt-watch-search')return;
     if(view.type==='home')watchQuery=event.target.value;
     else if(view.type==='cat')catQuery=event.target.value;
@@ -964,6 +1006,8 @@
   }
   function render(){
     ensureUI();
+    if(renderedViewKey&&bodyEl)scrollPositions.set(renderedViewKey,bodyEl.scrollTop||0);
+    const nextViewKey=JSON.stringify([view.type,view.key||'',view.catId||'',view.id||'',view.kind||'']);
     const state=loadState(),g=globalStats(state);
     const siteLabel=isEnSite()?'1337x 欧美':isJpSite()?'JAVDB 日本':isFc2dbSite()?'FC2DB 首选':isSukebeiSite()?'Sukebei 备用':'未匹配站点';
     const heading=`<div class="gxt-title">1337x & JAV 新种更新库</div>
@@ -986,7 +1030,7 @@
           <button class="gxt-quick" data-action="mark-all-seen"><i>✓</i>全部已读</button>
           <button class="gxt-quick" data-action="go-scans"><i>≡</i>扫描记录</button>
           <button class="gxt-quick" data-action="go-ext-settings"><i>⚙</i>站外设置</button>
-          <button class="gxt-quick" data-action="go-collection"><i>☆</i>我的收藏</button>
+          <button class="gxt-quick" data-action="go-collection"><i>☆</i>我的收藏</button><button class="gxt-quick" data-action="go-recent"><i>◷</i>最近浏览</button>
         </div>
         </div>`;
     }else if(view.type==='cat'){
@@ -1023,15 +1067,37 @@
     }else if(view.type==='collection'){
       const archive=loadCollection();
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">我的收藏</div><div class="gxt-sub">'+Object.keys(archive.items).length+' 条个人资料</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
-      bodyEl.innerHTML=collectionListHtml(state,archive,'');
+      bodyEl.innerHTML=collectionHomeHtml(state,archive);
+    }else if(view.type==='collection-cat'){
+      const archive=loadCollection(),c=categoryOf(view.catId),groups=collectionGroups(state,archive,view.catId);
+      topEl.innerHTML=`<div class="gxt-headline"><div class="gxt-title">${esc(c?.label||'收藏分类')}</div><button class="gxt-back" data-action="go-collection">← 收藏</button></div>`;
+      bodyEl.innerHTML=groups.map(x=>`<button class="gxt-card" style="width:100%;text-align:left" data-action="collection-key" data-key="${esc(x.key)}" data-cat="${esc(view.catId)}"><span class="gxt-row-main"><span class="gxt-name">${esc(x.name)}</span><span class="gxt-count">${x.count} 条</span></span>›</button>`).join('')||'<div class="gxt-empty">此分类暂无收藏</div>';
+    }else if(view.type==='collection-key'){
+      topEl.innerHTML=`<div class="gxt-headline"><div class="gxt-title">${esc(collectionName(state,view.key))}</div><button class="gxt-back" data-action="collection-category" data-cat="${esc(view.catId)}">← 返回</button></div>`;
+      bodyEl.innerHTML=collectionListHtml(state,loadCollection(),view.key);
+    }else if(view.type==='recent'){
+      const a=loadCollection();
+      topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">最近浏览</div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
+      bodyEl.innerHTML='<div class="gxt-btn-row"><button class="gxt-btn" data-action="recent-clear">清空浏览记录</button></div>'+ (a.recent.map(x=>{const item=x.kind==='saved'?a.items[x.id]:state.items[x.id];return item?`<div class="gxt-card" data-action="record-open" data-kind="${esc(x.kind)}" data-id="${esc(x.id)}" data-key="${esc(x.key)}"><div class="gxt-row-main"><div><div class="gxt-name">${esc(item.title)}</div><div class="gxt-sub">${esc(fmtTime(x.at))}</div></div>›</div></div>`:'';}).join('')||'<div class="gxt-empty">暂无浏览记录</div>');
+    }else if(view.type==='record'){
+      const a=loadCollection(),x=view.kind==='saved'?a.items[view.id]:state.items[view.id];
+      if(!x){view=view.parent||{type:'collection'};return render();}
+      topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">资料详情</div><button class="gxt-back" data-action="record-back">← 返回</button></div>';
+      const saved=view.kind==='saved'?x:findCollection(a,x),keys=view.kind==='scan'?recordKeys(state,view.id):[];
+      if(view.kind==='scan'&&!keys.includes(view.key))view.key=keys[0]||'';
+      bodyEl.innerHTML=(view.kind==='saved'?collectionCardHtml(x,state,view.key,true):itemHtml(x,collectionName(state,view.key||''),false,!!saved?.keys.includes(view.key)))+`<div class="gxt-btn-row"><button class="gxt-btn" data-action="record-copy-title">复制资料标题</button>${view.kind==='saved'&&x.sourceId&&state.items[x.sourceId]?`<button class="gxt-btn" data-action="seen-item" data-id="${esc(x.sourceId)}">${state.items[x.sourceId].seen?'已读':'标为已读'}</button>`: ''}${view.kind==='scan'&&view.key&&saved?`<button class="gxt-btn" data-action="record-open" data-kind="saved" data-id="${esc(saved.id)}" data-key="${esc(view.key||'')}">查看收藏资料</button>`:''}</div>`+(saved?`<div class="gxt-section">收藏状态</div><div class="gxt-btn-row">${Object.entries(COLLECTION_STATUS).map(([v,t])=>`<button class="gxt-btn ${saved.status===v?'blue':''}" data-action="record-status" data-id="${esc(saved.id)}" data-status="${v}">${t}</button>`).join('')}</div>`:'');
+    }else if(view.type==='collection-link'){
+      topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">批量归类</div><button class="gxt-back" data-action="record-back">← 返回</button></div>';
+      bodyEl.innerHTML=`<div class="gxt-link-row"><div class="gxt-sub">为所选 ${collectionSelected.size} 条资料追加关联，不删除原来的分类。</div>${CATS.map(c=>`<div class="gxt-section">${esc(c.label)}</div>`+state.watchlist.filter(e=>e.catId===c.id).map(e=>`<label style="display:block;padding:8px 4px"><input type="checkbox" name="gxt-bulk-key" value="${esc(keyOf(e))}"> ${esc(e.name)}</label>`).join('')).join('')}<button class="gxt-btn blue" data-action="collection-link-save">保存分类</button></div>`;
     }else if(view.type==='collection-edit'){
       const archive=loadCollection(),item=view.id?archive.items[view.id]:null;
       topEl.innerHTML=`<div class="gxt-headline"><div class="gxt-title">${item?'编辑收藏':'手动入库'}</div><button class="gxt-back" data-action="collection-cancel">← 返回</button></div>`;
       bodyEl.innerHTML=collectionEditHtml(state,item,view.key);
     }else if(view.type==='unread'){
+      const archive=loadCollection();
       const items=listedIds(state).map(id=>state.items[id]).filter(it=>it.isNew&&!it.seen).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
       topEl.innerHTML=`<div class="gxt-title">未读新种</div><div class="gxt-sub">共 ${items.length} 条未读</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">未读 ${items.length}</div></div>`;
-      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${items.map(it=>itemHtml(it,it.keyword,true)).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
+      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${items.map(it=>itemHtml(it,it.keyword,true,!!findCollection(archive,it))).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
     }else if(view.type==='scan-picker'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">选择扫描区域</div><div class="gxt-sub">选择后直接开始或打开对应扫描站</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${scanPickerHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn" data-action="go-scans">扫描记录</button></div>`;
@@ -1085,7 +1151,7 @@
         <div class="gxt-sub">备份包含关注列表、点击次数、底库、已读 / NEW 状态、站外链接、自定义主入口、人工核对记录、失败项、断点和当前个人收藏（含本地封面）。旧版备份没有收藏时，恢复不会清除现有收藏。</div>`;
     }
     if(view.type==='home'||view.type==='cat')refreshSearch(state);
-    renderNav(state,g);
+    renderNav(state,g);renderedViewKey=nextViewKey;if(bodyEl)bodyEl.scrollTop=scrollPositions.get(nextViewKey)||0;
   }
   function renderNav(state,g){
     const label='扫描';
@@ -1943,11 +2009,27 @@
       if(action==='supplemental-result'){recordSupplementalResult(el.dataset.id,el.dataset.result);return;}
       if(action==='go-unread'){view={type:'unread'};render();return;}
       if(action==='go-backup'){view={type:'backup'};render();return;}
-      if(action==='go-collection'){view={type:'collection'};render();return;}
+      if(action==='go-collection'){resetCollectionFilters();view={type:'collection'};render();return;}
+      if(action==='go-recent'){view={type:'recent'};render();return;}
+      if(action==='recent-clear'){if(confirm('清空最近浏览？不会删除资料。')){const a=loadCollection();a.recent=[];saveCollection(a);render();}return;}
+      if(action==='collection-category'){resetCollectionFilters();view={type:'collection-cat',catId:el.dataset.cat};render();return;}
+      if(action==='collection-key'){resetCollectionFilters();view={type:'collection-key',key:el.dataset.key,catId:el.dataset.cat};render();return;}
+      if(action==='record-open'){recordOpen(el.dataset.kind,el.dataset.id,el.dataset.key||'');return;}
+      if(action==='record-back'){recordBack();return;}
+      if(action==='record-copy-title'){const x=view.kind==='saved'?loadCollection().items[view.id]:loadState().items[view.id];if(x)copyText(x.title,'已复制资料标题');return;}
+      if(action==='record-status'){recordStatus(el.dataset.id,el.dataset.status);return;}
+      if(action==='collection-sort'){collectionSort=collectionSort==='date'?'recent':'date';if(bodyEl)bodyEl.scrollTop=0;render();return;}
+      if(action==='collection-filter'){collectionStatus=el.dataset.status;if(bodyEl)bodyEl.scrollTop=0;render();return;}
+      if(action==='collection-batch'){collectionBatch=!collectionBatch;collectionSelected.clear();render();return;}
+      if(action==='collection-select'){const id=el.dataset.id;if(collectionSelected.has(id))collectionSelected.delete(id);else collectionSelected.add(id);render();return;}
+      if(action==='collection-select-all'){const state=loadState();for(const x of collectionFiltered(state,loadCollection(),view.key||'',view.catId||''))collectionSelected.add(x.id);render();return;}
+      if(action==='collection-batch-link'){if(!collectionSelected.size)return toast('请先选择收藏');view={type:'collection-link',parent:view};render();return;}
+      if(action==='collection-link-save'){const state=loadState(),a=loadCollection(),keys=[...root.querySelectorAll('[name="gxt-bulk-key"]:checked')].map(x=>x.value).filter(k=>entryByKey(state,k));if(!keys.length)return toast('请选择关联分类');if([...collectionSelected].some(id=>has(a.items,id)&&new Set([...a.items[id].keys,...keys]).size>200))return toast('每条资料最多关联 200 项');for(const id of collectionSelected)if(has(a.items,id)){a.items[id].keys=[...new Set([...a.items[id].keys,...keys])];a.items[id].updatedAt=Date.now();}saveCollection(a);collectionSelected.clear();collectionBatch=false;recordBack();return;}
+      if(action==='collection-batch-delete'||action==='collection-batch-status'){collectionBulk(action);return;}
       if(action==='collection-tab'){setCollectionTab(view.key,el.dataset.tab);return;}
       if(action==='collection-from-scan'){saveScannedCollection(el.dataset.key,el.dataset.id);return;}
-      if(action==='collection-edit'){if(scanning||collectionBusy)return toast('请等待当前操作结束');view={type:'collection-edit',key:el.dataset.key||'',id:el.dataset.id||''};render();return;}
-      if(action==='collection-cancel'){view=view.key?{type:'detail',key:view.key}:{type:'collection'};render();return;}
+      if(action==='collection-edit'){if(scanning||collectionBusy)return toast('请等待当前操作结束');view={type:'collection-edit',key:el.dataset.key||'',id:el.dataset.id||'',parent:view};render();return;}
+      if(action==='collection-cancel'){view=view.parent||(view.key?{type:'detail',key:view.key}:{type:'collection'});render();return;}
       if(action==='collection-save'){void submitCollectionForm();return;}
       if(action==='collection-delete'){deleteCollection(el.dataset.id,el.dataset.key);return;}
       if(action==='go-search'){
