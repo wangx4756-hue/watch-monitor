@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.24
+// @version      1.8.25
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
@@ -2581,7 +2581,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.24';
+  const PREVIEW_CONTROLLER_VERSION='1.8.25';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
@@ -3109,8 +3109,34 @@
     addButton('人名关注','person',people,'en_actress');
     addButton('系列关注','series',series,'en_series');
   }
+  // Image decoding success only proves that a URL returned an image, not
+  // that its contents match the record. Do not leave late requests running.
+  function loadDisplayedImage(img,url,fallback=''){
+    return new Promise(resolve=>{
+      let finished=false,usingFallback=false;
+      const finish=ok=>{
+        if(finished)return;finished=true;clearTimeout(timer);
+        img.removeEventListener('load',onLoad);img.removeEventListener('error',onError);
+        if(!ok)img.removeAttribute('src');
+        resolve({ok,fallback:usingFallback});
+      };
+      const onLoad=()=>finish(img.naturalWidth>1&&img.naturalHeight>1);
+      const onError=()=>{
+        if(!usingFallback&&fallback&&fallback!==url){usingFallback=true;img.src=fallback;return;}
+        finish(false);
+      };
+      const timer=setTimeout(()=>finish(false),12000);
+      img.addEventListener('load',onLoad);img.addEventListener('error',onError);img.src=url;
+    });
+  }
   async function drawPreview(item,images,revision=previewRules(item.scope||'en').revision){
-    if(!images.length||!previewItemCurrent(item)||!item.cell)return false;
+    if(!previewItemCurrent(item)||!item.cell)return false;
+    if(!images.length){
+      if(item.scope==='sukebei'){
+        setJpPreviewNote(item,'未获得可用图片 · 保留原列表');
+      }
+      return false;
+    }
     const cell=item.cell,existing=cell.querySelector('[data-gxt-inline-preview]');
     if(existing){
       if(existing.getAttribute('data-gxt-inline-preview')===item.id)return existing.dataset.gxtLoadState==='loaded';
@@ -3130,25 +3156,18 @@
     button.addEventListener('click',()=>openUrl(link||url));
     const img=document.createElement('img');img.alt='预览图';img.decoding='async';img.referrerPolicy='no-referrer';
     button.appendChild(img);gallery.appendChild(button);cell.appendChild(gallery);moveRowToolsLast(cell);
-    const loaded=await new Promise(resolve=>{
-      let done=false,tried=false;
-      const finish=ok=>{if(done)return;done=true;clearTimeout(timer);img.removeEventListener('load',onLoad);img.removeEventListener('error',onError);resolve(ok);};
-      const onLoad=()=>finish(img.naturalWidth>0&&img.naturalHeight>0);
-      const onError=()=>{if(!tried&&thumb&&thumb!==url){tried=true;img.src=thumb;return;}finish(false);};
-      const timer=setTimeout(()=>finish(false),12000);
-      img.addEventListener('load',onLoad);img.addEventListener('error',onError);img.src=url;
-    });
+    const loaded=await loadDisplayedImage(img,url,item.scope==='sukebei'?'':thumb);
     if(!previewItemCurrent(item)||!item.cell.contains(gallery)||revision!==previewRules(item.scope||'en').revision){gallery.remove();img.removeAttribute('src');return false;}
-    if(!loaded||!gallery.isConnected){
+    if(!loaded.ok||!gallery.isConnected){
       gallery.dataset.gxtLoadState='failed';button.remove();img.removeAttribute('src');label.textContent='图片未能加载 · 可打开原详情';
       return false;
     }
-    gallery.dataset.gxtLoadState='loaded';label.textContent='图片已加载 · 点击查看原图';
+    gallery.dataset.gxtLoadState='loaded';label.textContent=loaded.fallback?'仅加载了备用缩略图 · 内容未核实':item.scope==='sukebei'?'自动匹配图片 · 内容未核实':'图片已加载 · 点击查看原图';
     dedupePreviewRows(item.row.parentElement);return true;
   }
   function previewStatus(s,message=''){
     if(!s||s.stopped)return;
-    const stage=s.paused?(s.reason||'已暂停'):s.index>=s.items.length?(s.imageFailed||s.networkErrors||s.skippedRows?'完成（有未显示项）':'已完成'):message||'准备加载';
+    const stage=s.paused?(s.reason||'已暂停'):s.index>=s.items.length?(s.unmatched||s.imageFailed||s.networkErrors||s.skippedRows?'完成（有未显示项）':'已完成'):message||'准备加载';
     const statusText='自动预览 '+s.index+'/'+s.items.length+' · '+stage+' · 已显示 '+s.shown+(s.unmatched?' · 无可用图片 '+s.unmatched:'')+(s.imageFailed?' · 图片未加载 '+s.imageFailed:'')+(s.networkErrors?' · 读取失败 '+s.networkErrors:'')+(s.skippedRows?' · 已离开页面的项目 '+s.skippedRows:'');
     const hidden=s.index>=s.items.length,label=s.paused?'继续加载':'暂停',verifyHidden=!s.verifyUrl;
     if(s.status.textContent!==statusText)s.status.textContent=statusText;
@@ -3431,37 +3450,32 @@
     }catch{return null;}
   }
   function setJpPreviewNote(item,message){
-    if(!item.row.isConnected)return;
+    if(!previewItemCurrent(item))return;
     let note=item.row.querySelector('[data-gxt-jp-preview-note]');
-    if(!note){note=document.createElement('div');note.setAttribute('data-gxt-jp-preview-note','1');note.className='gxt-native-preview-note';item.row.appendChild(note);}
+    if(!note){note=document.createElement('div');note.setAttribute('data-gxt-jp-preview-note','1');note.className='gxt-native-preview-note';(item.cell||item.row).appendChild(note);}
     if(note.textContent!==message)note.textContent=message;
   }
   async function drawJpPreview(item,images,revision=previewRules(item.scope||'en').revision){
     if(!previewItemCurrent(item)||!item.cover?.isConnected||!item.row.contains(item.cover))return false;
-    if(!images.length){setJpPreviewNote(item,'未识别到全片预览 · 原封面');return false;}
+    if(!images.length){setJpPreviewNote(item,'未获得可用图片 · 保留原封面');return false;}
     if(item.row.getAttribute('data-gxt-jp-preview')==='loaded')return true;
     const source=previewSafeUrl(images[0].src,location.href);
-    if(!source)return false;
+    if(!source){setJpPreviewNote(item,'图片地址无效 · 保留原封面');return false;}
+    const originalSrc=previewSafeUrl(item.cover.currentSrc||item.cover.getAttribute('src'),location.href);
+    if(originalSrc&&source===originalSrc){setJpPreviewNote(item,'仅有原封面 · 未确认其他预览');return false;}
     const img=document.createElement('img');
     img.className=item.cover.className+' gxt-jp-cover';
-    img.alt='已识别预览图';img.decoding='async';img.referrerPolicy='no-referrer';
+    img.alt='自动匹配的图片，内容未核实';img.decoding='async';img.referrerPolicy='no-referrer';
     // No thumbnail substitution for a full preview. Only replace the original
     // cover after the selected original image actually loads.
-    const loaded=await new Promise(resolve=>{
-      let finished=false;
-      const done=ok=>{if(finished)return;finished=true;clearTimeout(timer);resolve(ok);};
-      const timer=setTimeout(()=>done(false),12000);
-      img.addEventListener('load',()=>done(img.naturalWidth>0&&img.naturalHeight>0),{once:true});
-      img.addEventListener('error',()=>done(false),{once:true});
-      img.src=source;
-    });
-    if(!previewItemCurrent(item)||!item.cover.isConnected||!item.row.contains(item.cover)||revision!==previewRules(item.scope||'en').revision)return false;
-    if(!loaded){setJpPreviewNote(item,'预览加载失败 · 原封面');return false;}
+    const loaded=await loadDisplayedImage(img,source);
+    if(!previewItemCurrent(item)||!item.cover.isConnected||!item.row.contains(item.cover)||revision!==previewRules(item.scope||'en').revision){img.removeAttribute('src');return false;}
+    if(!loaded.ok){setJpPreviewNote(item,'图片加载失败 · 保留原封面');return false;}
     const original=item.cover.closest('picture')||item.cover;
     if(!item.row.contains(original))return false;
     original.replaceWith(img);
     item.row.setAttribute('data-gxt-jp-preview','loaded');
-    setJpPreviewNote(item,'已识别全片预览');
+    setJpPreviewNote(item,'自动匹配图片 · 内容未核实');
     item.cover=img;
     return true;
   }
