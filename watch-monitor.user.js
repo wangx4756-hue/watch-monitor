@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.5
+// @version      1.8.6
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  列表快捷操作版：每张资源卡片的收藏、已读、当前标题复制、站外书签与本地检索
+// @description  列表快捷操作版：淡翠绿移动端操作栏、逐条收藏、已读、标题复制、站外书签
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
@@ -903,12 +903,19 @@
   function ensureRowStyle(){
     if(document.getElementById('gxt-native-row-style'))return;
     const style=document.createElement('style');style.id='gxt-native-row-style';style.textContent=`
-      [data-gxt-row-tools]{display:block!important;box-sizing:border-box!important;clear:both!important;position:relative!important;max-width:100%!important;width:auto!important;margin:7px 0!important;padding:7px!important;background:#f0fcf5!important;border:1px solid #a8dfc5!important;border-radius:10px!important;color:#14563c!important;font:13px/1.35 system-ui,sans-serif!important}
-      [data-gxt-row-tools] .gxt-row-controls{display:flex!important;flex-wrap:wrap!important;gap:5px!important;align-items:center!important}
-      [data-gxt-row-tools] button{position:static!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;appearance:none!important;height:auto!important;width:auto!important;min-height:32px!important;min-width:0!important;padding:5px 8px!important;border-radius:8px!important;border:1px solid #a8dfc5!important;background:#e3f9ed!important;color:#126046!important;font:600 13px system-ui,sans-serif!important;white-space:normal!important;cursor:pointer!important}
-      [data-gxt-row-tools] button[data-active="1"]{background:#19845f!important;color:#fff!important}
-      [data-gxt-row-tools] button:disabled{opacity:.5!important;cursor:default!important}
-      [data-gxt-row-tools] .gxt-row-tools-note{font-size:12px!important;overflow-wrap:anywhere!important;margin:7px 0!important;color:#38634f!important}
+      [data-gxt-row-tools]{display:block!important;box-sizing:border-box!important;clear:both!important;position:relative!important;max-width:100%!important;width:auto!important;margin:8px 0!important;padding:8px!important;background:#f3fcf8!important;border:1px solid #d0e8dc!important;border-radius:12px!important;color:#174e3d!important;font:13px/1.4 system-ui,sans-serif!important}
+      [data-gxt-row-tools] .gxt-row-controls{display:flex!important;flex-wrap:wrap!important;gap:6px!important;align-items:center!important}
+      [data-gxt-row-tools] button{box-sizing:border-box!important;position:static!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;appearance:none!important;height:auto!important;width:auto!important;min-height:40px!important;min-width:0!important;padding:7px 11px!important;border-radius:999px!important;border:1px solid #c0dece!important;background:#fff!important;color:#235c47!important;font:600 13px/1.25 system-ui,sans-serif!important;white-space:normal!important;overflow-wrap:anywhere!important;cursor:pointer!important;touch-action:manipulation!important;-webkit-tap-highlight-color:transparent!important}
+      [data-gxt-row-tools] button[data-row-action="save"]{order:-2;background:#e5f6ed!important;color:#176241!important}
+      [data-gxt-row-tools] button[data-row-action="search"]{order:-1;background:#176f54!important;color:#fff!important;border-color:#176f54!important}
+      [data-gxt-row-tools] button[data-row-action="save"][data-active="1"]{background:#fef3c7!important;color:#79510e!important;border-color:#e8c66f!important}
+      [data-gxt-row-tools] button[data-row-action="read"][data-active="1"]{background:#e6eee9!important;color:#52655b!important;border-color:#cbdad1!important}
+      [data-gxt-row-tools] button[data-row-action="search"][data-active="1"]{background:#10543f!important;color:#fff!important}
+      [data-gxt-row-tools] button:active:not(:disabled){opacity:.76!important}
+      [data-gxt-row-tools] button:focus-visible{outline:2px solid #16805b!important;outline-offset:2px!important}
+      [data-gxt-row-tools] button:disabled{opacity:.48!important;cursor:default!important}
+      [data-gxt-row-tools] .gxt-row-tools-note{font-size:12px!important;overflow-wrap:anywhere!important;margin:10px 0 7px!important;padding-top:9px!important;border-top:1px solid #d0e8dc!important;color:#38634f!important}
+      @media(max-width:480px){[data-gxt-row-tools]{padding:7px!important}[data-gxt-row-tools] button{min-height:40px!important;padding:7px 9px!important}}
     `;document.documentElement.appendChild(style);
   }
   function nativeCardTarget(card){
