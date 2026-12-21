@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.18
+// @version      1.8.20
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  简洁按钮版：取消列表操作框，资料站点按钮直接带当前标题打开检索页，保留收藏已读
+// @description  稳定性与隐私维护：移除额外图片代理，分批加载，真实加载统计，升级前快照与打开即已读。
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
@@ -70,7 +70,8 @@
   const COVER_LIMIT=240000, COLLECTION_COVER_LIMIT=12000000;
   const LOCK_KEY = STORE_KEY + '_scan_lease';
   const STOP_REQUEST_KEY = STORE_KEY + '_scan_stop_request';
-  const UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_6_0';
+  const LEGACY_UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_6_0';
+  const UPGRADE_BACKUP_KEY = STORE_KEY + '_upgrade_1_8_20';
   const ENTRY_HASH = '#gxt-nav';
   const SCAN_LAUNCH_KEY = STORE_KEY + '_scan_launch_v1';
   const SCAN_LAUNCH_PREFIX = '#gxt-scan=';
@@ -208,7 +209,7 @@
       let old=GM_getValue(STORE_KEY,null);
       if(typeof old==='string')old=JSON.parse(old);
       if(!isRecord(old)||!Array.isArray(old.watchlist))return;
-      GM_setValue(UPGRADE_BACKUP_KEY,{createdAt:Date.now(),state:JSON.parse(JSON.stringify(old))});
+      GM_setValue(UPGRADE_BACKUP_KEY,{createdAt:Date.now(),state:{...JSON.parse(JSON.stringify(old)),personalCollection:loadCollection()}});
     }catch(err){console.warn('[gxt] upgrade backup',err);}
   }
   function readLease(){const l=GM_getValue(LOCK_KEY,null);return isRecord(l)&&typeof l.owner==='string'&&Number(l.expires)>Date.now()?l:null;}
@@ -503,6 +504,10 @@
     if(kind==='scan'?!has(state.items,id):!has(archive.items,id))return toast('该资料已不存在');
     if(kind==='scan'&&!recordKeys(state,id).includes(key))key=recordKeys(state,id)[0]||'';
     archive.recent=[{kind,id,key,at:Date.now()},...archive.recent.filter(x=>x.kind!==kind||x.id!==id)].slice(0,60);saveCollection(archive);
+    const readId=kind==='scan'?id:archive.items[id]?.sourceId;
+    if(readId){
+      try{markOpenedRead(readId);}catch(err){console.warn('[gxt] auto-read',err);toast('已打开详情，当前未能保存已读状态');}
+    }
     view={type:'record',kind,id,key,parent:view};render();
   }
   function recordBack(){view=view.parent||{type:'collection'};render();}
@@ -837,6 +842,12 @@
     const keys=item?recordKeys(state,item.fullId):[];
     const context={page,item,saved,keys,title:item?.title||saved?.title||'',scope:page.source==='1337x'?'en':'jp'};context.links=sharedReferenceLinks(state,archive,context);return context;
   }
+  function markOpenedRead(id){
+    const state=loadState(),it=state.items[id];
+    if(!it||it.seen||!it.isNew||it.monitorReview)return false;
+    if(scanning||gettingMagnet.size||foreignLease())throw new Error('正在扫描或请求，未修改已读');
+    it.nativeReadUndo=true;it.seen=true;it.isNew=false;saveState(state);return true;
+  }
   function nativeRead(id){
     if(scanning||gettingMagnet.size||foreignLease())throw new Error('扫描或请求正在进行，请结束后再修改已读状态');
     const state=loadState(),it=state.items[id];if(!it)return false;
@@ -1034,6 +1045,7 @@
     entry.url=url;entry.title=title;entry.known=known;
     if(!target.after&&entry.bar.parentElement===target.container&&target.container.lastElementChild!==entry.bar)target.container.appendChild(entry.bar);
     const html=rowToolbarHtml(context,archive,entry.opened);if(entry.html!==html){entry.bar.innerHTML=html;entry.html=html;}
+    moveRowToolsLast(card);
   }
   function moveRowToolsLast(card){const entry=nativeRows.get(card);if(entry?.bar?.isConnected&&entry.bar.parentElement===card&&card.lastElementChild!==entry.bar)card.appendChild(entry.bar);}
   function refreshNativeRows(){
@@ -1306,7 +1318,7 @@
       <div class="gxt-item-actions">
         <button class="primary" data-action="open-url" data-url="${esc(it.url)}">打开详情 ↗</button>
         ${downloadActions}
-        <button data-action="seen-item" data-id="${esc(it.fullId)}">${it.seen?'已读':'标为已读'}</button>
+        <button data-action="seen-item" data-id="${esc(it.fullId)}">${it.seen?'撤销已读':'标为已读'}</button>
         ${view.type==='record'&&view.key?`<button data-action="collection-from-scan" data-key="${esc(view.key)}" data-id="${esc(it.fullId)}">${collected?'已收藏':'＋ 收藏'}</button>`:''}
       </div>
     </div>`;
@@ -1473,7 +1485,7 @@
       topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">资料详情</div><button class="gxt-back" data-action="record-back">← 返回</button></div>';
       const saved=view.kind==='saved'?x:findCollection(a,x),keys=view.kind==='scan'?recordKeys(state,view.id):[];
       if(view.kind==='scan'&&!keys.includes(view.key))view.key=keys[0]||'';
-      bodyEl.innerHTML=(view.kind==='saved'?collectionCardHtml(x,state,view.key,true):itemHtml(x,collectionName(state,view.key||''),false,!!saved?.keys.includes(view.key)))+`<div class="gxt-btn-row"><button class="gxt-btn" data-action="record-copy-title">复制资料标题</button>${view.kind==='saved'&&x.sourceId&&state.items[x.sourceId]?`<button class="gxt-btn" data-action="seen-item" data-id="${esc(x.sourceId)}">${state.items[x.sourceId].seen?'已读':'标为已读'}</button>`: ''}${view.kind==='scan'&&view.key&&saved?`<button class="gxt-btn" data-action="record-open" data-kind="saved" data-id="${esc(saved.id)}" data-key="${esc(view.key||'')}">查看收藏资料</button>`:''}</div>`+(saved?`<div class="gxt-section">收藏状态</div><div class="gxt-btn-row">${Object.entries(COLLECTION_STATUS).map(([v,t])=>`<button class="gxt-btn ${saved.status===v?'blue':''}" data-action="record-status" data-id="${esc(saved.id)}" data-status="${v}">${t}</button>`).join('')}</div>`:'');
+      bodyEl.innerHTML=(view.kind==='saved'?collectionCardHtml(x,state,view.key,true):itemHtml(x,collectionName(state,view.key||''),false,!!saved?.keys.includes(view.key)))+`<div class="gxt-btn-row"><button class="gxt-btn" data-action="record-copy-title">复制资料标题</button>${view.kind==='saved'&&x.sourceId&&state.items[x.sourceId]?`<button class="gxt-btn" data-action="seen-item" data-id="${esc(x.sourceId)}">${state.items[x.sourceId].seen?'撤销已读':'标为已读'}</button>`: ''}${view.kind==='scan'&&view.key&&saved?`<button class="gxt-btn" data-action="record-open" data-kind="saved" data-id="${esc(saved.id)}" data-key="${esc(view.key||'')}">查看收藏资料</button>`:''}</div>`+(saved?`<div class="gxt-section">收藏状态</div><div class="gxt-btn-row">${Object.entries(COLLECTION_STATUS).map(([v,t])=>`<button class="gxt-btn ${saved.status===v?'blue':''}" data-action="record-status" data-id="${esc(saved.id)}" data-status="${v}">${t}</button>`).join('')}</div>`:'');
       bodyEl.innerHTML+=recordReferencesHtml(state,a,x);
     }else if(view.type==='reference-settings'){
       topEl.innerHTML=`<div class="gxt-headline"><div class="gxt-title">${view.scope==='jp'?'日本':'欧美'} · 资料检索设置</div><button class="gxt-back" data-action="reference-cancel">← 返回</button></div>`;
@@ -1529,13 +1541,13 @@
     }else if(view.type==='backup'){
       topEl.innerHTML='<div class="gxt-title">备份 / 设置</div><div class="gxt-sub">关注库与记录保存在油猴本地。</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">备份与恢复</div></div>';
       const old=GM_getValue(BEFORE_RESTORE_KEY,null);
-      const upgrade=GM_getValue(UPGRADE_BACKUP_KEY,null);
+      const currentUpgrade=GM_getValue(UPGRADE_BACKUP_KEY,null),upgrade=currentUpgrade||GM_getValue(LEGACY_UPGRADE_BACKUP_KEY,null);
       const autos=readAutoBackups(),backupError=GM_getValue(AUTO_BACKUP_ERROR,'');
       bodyEl.innerHTML=`<div class="gxt-note">保存备份会在本机生成带日期的 JSON 文件。浏览器可能弹出“下载”提示，确认即可保存到手机，不是从网站下载。恢复时选择已保存的备份文件。</div>
         <div class="gxt-card"><div class="gxt-row-main"><div class="gxt-name">当前关注 ${state.watchlist.length} 项</div><div class="gxt-count">${g.total} 条入库</div></div></div>
         <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="backup-download">保存备份到手机</button><button class="gxt-btn green" data-action="backup-import">从手机恢复</button></div>
         ${old?`<div class="gxt-section">恢复前自动保留的副本</div><div class="gxt-sub">${esc(fmtTime(old.createdAt))}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-before-restore">恢复上一份数据</button><button class="gxt-btn" data-action="backup-before">保存恢复前备份</button></div>`:''}
-        ${upgrade?.state?`<div class="gxt-section">1.6.0 升级前快照</div><div class="gxt-link-row"><div class="gxt-sub">${esc(fmtTime(upgrade.createdAt))} · 升级前的数据</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-upgrade-restore">恢复升级前数据</button><button class="gxt-btn" data-action="backup-upgrade-export">保存快照</button></div></div>`:''}
+        ${upgrade?.state?`<div class="gxt-section">${currentUpgrade?'1.8.20':'1.6.0'} 升级前快照</div><div class="gxt-link-row"><div class="gxt-sub">${esc(fmtTime(upgrade.createdAt))} · 升级前的数据</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="backup-upgrade-restore">恢复升级前数据</button><button class="gxt-btn" data-action="backup-upgrade-export">保存快照</button></div></div>`:''}
         <div class="gxt-section">自动备份（最近 3 次扫描）</div>
         <div class="gxt-sub">扫描成功后自动保存到油猴内；中途停止也保留已完成部分。清除浏览器或卸载油猴可能同时清除此处副本，建议偶尔保存一份备份到手机。</div>
         ${backupError?`<div class="gxt-note">最近自动备份失败：${esc(backupError)}。现有关注库仍可手动保存。</div>`:''}
@@ -2472,7 +2484,7 @@
       if(action==='mark-all-seen'){markAllSeen();return;}
       if(action==='seen-item'){
         const state=loadState(),it=state.items[el.dataset.id];
-        if(it){it.seen=true;it.isNew=false;delete it.nativeReadUndo;delete it.monitorReview;saveState(state);render();}return;
+        if(it&&!it.monitorReview){if(nativeRead(el.dataset.id)){render();toast(it.seen?'已撤销已读':'已标为已读');}}else if(it?.monitorReview)toast('待确认记录请先确认');return;
       }
       if(action==='copy'){copyText(el.dataset.text,'已复制磁力链接');return;}
       if(action==='get-magnet'){fetchMagnetById(el.dataset.id);return;}
@@ -2515,7 +2527,7 @@
       if(action==='backup-auto-export'||action==='backup-auto-restore'){autoBackupAction(action,Number(el.dataset.slot),el.dataset.id);return;}
       if(action==='backup-before-restore'||action==='backup-upgrade-restore'||action==='backup-upgrade-export'){
         const upgrade=action.startsWith('backup-upgrade');
-        const old=GM_getValue(upgrade?UPGRADE_BACKUP_KEY:BEFORE_RESTORE_KEY,null);
+        const old=upgrade?(GM_getValue(UPGRADE_BACKUP_KEY,null)||GM_getValue(LEGACY_UPGRADE_BACKUP_KEY,null)):GM_getValue(BEFORE_RESTORE_KEY,null);
         if(!old?.state){toast('没有对应备份');return;}
         if(action.endsWith('-export'))downloadBackup(old.state,'升级前备份');
         else restoreBackupData(old.state,upgrade?'升级前数据':'上次恢复前的数据');
@@ -2534,8 +2546,8 @@
   // result table only; the monitor's database and scan queue are not changed.
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
-  const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450;
-  const PREVIEW_CONTROLLER_VERSION='1.7.5';
+  const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
+  const PREVIEW_CONTROLLER_VERSION='1.8.20';
   let previewSession=null;
   function is1337SearchPage(){
     return isEnSite()&&/^\/(?:sort-search|category-search|search)\//i.test(location.pathname);
@@ -2545,6 +2557,7 @@
     try{
       const u=new URL(value.trim(),base),h=u.hostname.toLowerCase().replace(/\.$/,'');
       if(!['http:','https:'].includes(u.protocol)||u.username||u.password||!h.includes('.')||
+        /(?:^|\.)(?:wsrv\.nl|weserv\.nl)$/.test(h)||/^i[0-9]+\.wp\.com$/.test(h)||
         /^(?:localhost|0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)||
         /\.(?:local|localhost|internal|lan|test|home|intranet)$/.test(h)||h.includes(':'))return '';
       return u.href;
@@ -2606,7 +2619,7 @@
   }
   function previewShape(entries){return entries.map(e=>mediaKind(e.value)).join('|');}
   function previewRuleKey(scope){return scope==='en'?PREVIEW_RULE_KEY:STORE_KEY+'_'+scope+'_preview_rules_v1';}
-  function previewCacheKey(scope){return scope==='en'?PREVIEW_CACHE_KEY:STORE_KEY+'_'+scope+'_preview_urls_v1';}
+  function previewCacheKey(scope){return scope==='en'?PREVIEW_CACHE_KEY:STORE_KEY+'_'+scope+'_preview_urls_'+(scope==='sukebei'?'v2':'v1');}
   function previewRules(scope='en'){
     try{
       const v=GM_getValue(previewRuleKey(scope),{});
@@ -3046,39 +3059,42 @@
     addButton('人名关注','person',people,'en_actress');
     addButton('系列关注','series',series,'en_series');
   }
-  function drawPreview(item,images){
+  async function drawPreview(item,images){
     if(!images.length||!item.row.isConnected||!item.cell)return false;
-    const cell=item.cell;
-    if(cell.querySelector('[data-gxt-inline-preview]'))return true;
+    const cell=item.cell,existing=cell.querySelector('[data-gxt-inline-preview]');
+    if(existing)return existing.dataset.gxtLoadState==='loaded';
+    const picked=images.map(data=>({
+      url:previewSafeUrl(data.src,location.href),
+      link:previewSafeUrl(data.link,location.href),
+      thumb:previewSafeUrl(data.thumb,location.href)
+    })).find(data=>data.url);
+    if(!picked)return false;
+    const {url,link,thumb}=picked;
     const gallery=document.createElement('div');gallery.className='gxt-preview-gallery';
-    gallery.setAttribute('data-gxt-inline-preview',item.id);
-    const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='预览图 · 点击查看原图';gallery.appendChild(label);
-    let remaining=0;
-    for(const data of images){
-      const url=previewSafeUrl(data.src,location.href),link=previewSafeUrl(data.link,location.href)||url,thumb=previewSafeUrl(data.thumb,location.href);
-      if(!url)continue;
-      // Keep new links out of the native row's anchor list, so other
-      // result scripts still see exactly the original torrent anchors.
-      const a=document.createElement('button');a.type='button';a.className='gxt-preview-open';a.setAttribute('aria-label','查看原图');
-      a.addEventListener('click',()=>openUrl(link));
-      const img=document.createElement('img');img.alt='预览图';img.decoding='async';img.loading='eager';img.referrerPolicy='no-referrer';
-      remaining++;
-      let tried=false;
-      img.addEventListener('error',()=>{
-        if(!tried&&thumb&&thumb!==url){tried=true;img.src=thumb;return;}
-        a.remove();if(--remaining===0){label.textContent='预览图片暂时无法显示';}
-      });
-      a.appendChild(img);gallery.appendChild(a);img.src=url;
-      break; // At most one valid image per result.
+    gallery.setAttribute('data-gxt-inline-preview',item.id);gallery.dataset.gxtLoadState='pending';
+    const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='图片加载中…';gallery.appendChild(label);
+    const button=document.createElement('button');button.type='button';button.className='gxt-preview-open';button.setAttribute('aria-label','查看原图');
+    button.addEventListener('click',()=>openUrl(link||url));
+    const img=document.createElement('img');img.alt='预览图';img.decoding='async';img.referrerPolicy='no-referrer';
+    button.appendChild(img);gallery.appendChild(button);cell.appendChild(gallery);moveRowToolsLast(cell);
+    const loaded=await new Promise(resolve=>{
+      let done=false,tried=false;
+      const finish=ok=>{if(done)return;done=true;clearTimeout(timer);img.removeEventListener('load',onLoad);img.removeEventListener('error',onError);resolve(ok);};
+      const onLoad=()=>finish(img.naturalWidth>0&&img.naturalHeight>0);
+      const onError=()=>{if(!tried&&thumb&&thumb!==url){tried=true;img.src=thumb;return;}finish(false);};
+      const timer=setTimeout(()=>finish(false),12000);
+      img.addEventListener('load',onLoad);img.addEventListener('error',onError);img.src=url;
+    });
+    if(!loaded||!item.row.isConnected||!gallery.isConnected){
+      gallery.dataset.gxtLoadState='failed';button.remove();img.removeAttribute('src');label.textContent='图片未能加载 · 可打开原详情';
+      return false;
     }
-    if(!remaining)return false;
-    cell.appendChild(gallery);moveRowToolsLast(cell);
-    dedupePreviewRows(item.row.parentElement);
-    return true;
+    gallery.dataset.gxtLoadState='loaded';label.textContent='图片已加载 · 点击查看原图';
+    dedupePreviewRows(item.row.parentElement);return true;
   }
   function previewStatus(s,message=''){
     if(!s||s.stopped)return;
-    s.status.textContent='自动预览 '+s.index+'/'+s.items.length+' · '+(s.paused?(s.reason||'已暂停'):s.index>=s.items.length?'已完成':message||'准备加载')+' · 已识别 '+s.shown+(s.unmatched?' · 待校准/无预览 '+s.unmatched:'');
+    s.status.textContent='自动预览 '+s.index+'/'+s.items.length+' · '+(s.paused?(s.reason||'已暂停'):s.index>=s.items.length?'已完成':message||'准备加载')+' · 已显示 '+s.shown+(s.unmatched?' · 无可用图片 '+s.unmatched:'')+(s.imageFailed?' · 图片未加载 '+s.imageFailed:'')+(s.networkErrors?' · 读取失败 '+s.networkErrors:'');
     s.toggle.hidden=s.index>=s.items.length;
     s.toggle.textContent=s.paused?'继续加载':'暂停';
     s.verify.hidden=!s.verifyUrl;
@@ -3086,8 +3102,9 @@
   async function runPreviewQueue(s){
     if(s.running||s.stopped||s.paused)return;
     s.running=true;
+    const batchEnd=Math.min(s.items.length,s.index+PREVIEW_BATCH_SIZE);
     try{
-      while(!s.paused&&!s.stopped&&s.index<s.items.length){
+      while(!s.paused&&!s.stopped&&s.index<batchEnd){
         // A user-requested main scan has priority; don't issue competing requests.
         if(document.hidden||scanning||foreignLease()){
           previewStatus(s,document.hidden?'等待切回本页':'等待监控扫描完成');
@@ -3102,12 +3119,13 @@
           if(images===null){
             usedNetwork=true;previewStatus(s,'读取详情页…');
             const {doc,url}=await fetchHtml(item.url);
-            images=scope==='en'?await resolvePreviewImages(previewCandidates(doc,url,item.uploader)):jpPreviewCandidates(doc,url,scope);
+            images=scope==='en'?await resolvePreviewImages(previewCandidates(doc,url,item.uploader)):scope==='sukebei'?sukebeiPreviewCandidates(doc):jpPreviewCandidates(doc,url,scope);
             if(s.stopped)break;
             previewCacheWrite(item.key,images,scope);
           }
           if(s.stopped)break;
-          if(scope==='en'?drawPreview(item,images):await drawJpPreview(item,images))s.shown++;else s.unmatched=(s.unmatched||0)+1;
+          const shown=await ((scope==='en'||scope==='sukebei')?drawPreview(item,images):drawJpPreview(item,images));
+          if(shown)s.shown++;else if(images.length)s.imageFailed=(s.imageFailed||0)+1;else s.unmatched=(s.unmatched||0)+1;
           s.index++;s.failures=0;s.verifyUrl='';
         }catch(err){
           if(s.stopped)break;
@@ -3122,12 +3140,69 @@
             s.paused=true;s.reason='连续读取失败，检查网络后再继续';s.verifyUrl=err.url||item.url;
             previewStatus(s);break;
           }
-          s.index++;
+          s.networkErrors=(s.networkErrors||0)+1;s.index++;
         }
         previewStatus(s,'继续加载');
-        if(usedNetwork&&!s.paused&&!s.stopped&&s.index<s.items.length)await new Promise(r=>setTimeout(r,PREVIEW_DELAY));
+        if(usedNetwork&&!s.paused&&!s.stopped&&s.index<batchEnd)await new Promise(r=>setTimeout(r,PREVIEW_DELAY));
       }
+      if(!s.paused&&!s.stopped&&s.index>=batchEnd&&s.index<s.items.length){s.paused=true;s.reason='本批完成，点击继续下一批';}
     }finally{s.running=false;previewStatus(s);}
+  }
+  function isSukebeiListPage(){
+    return isSukebeiSite()&&!/^\/view\//i.test(location.pathname)&&!!document.querySelector('table.torrent-list');
+  }
+  function sukebeiPreviewDetail(row){
+    const a=row.querySelector('td:nth-child(2) a[href*="/view/"]')||row.querySelector('a[href*="/view/"]');
+    if(!a)return null;
+    try{
+      const u=new URL(a.getAttribute('href'),location.href);
+      if(u.hostname.toLowerCase()!=='sukebei.nyaa.si'||!['http:','https:'].includes(u.protocol))return null;
+      const id=u.pathname.match(/^\/view\/(\d+)\/?$/)?.[1];
+      const cell=a.closest('td');
+      if(!id||!cell)return null;
+      return {row,id,url:new URL('/view/'+id,location.origin).href,key:location.hostname+':'+id,uploader:'',title:a,cell,scope:'sukebei'};
+    }catch{return null;}
+  }
+  function sukebeiImageCandidates(text){
+    const found=[],seen=new Set();
+    const add=(url,alt)=>{
+      const src=previewSafeUrl(String(url||'').replace(/[),.;]+$/,''),location.href);
+      if(!src||seen.has(src)||!directImageUrl(src))return;
+      seen.add(src);found.push({src,alt:String(alt||'')});
+    };
+    const md=/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/gi;
+    let m;while((m=md.exec(text)))add(m[2],m[1]);
+    const bare=/https?:\/\/[^\s<>"'()]+?\.(?:jpe?g|png|webp|gif|avif)(?:\?[^\s<>"'()]*)?/gi;
+    while((m=bare.exec(text)))add(m[0],'');
+    return found;
+  }
+  function sukebeiPreviewScore(item){
+    let name='';
+    try{name=decodeURIComponent(new URL(item.src).pathname.split('/').pop()||'');}catch{name='';}
+    name=name.toLowerCase();
+    // Alt text is unreliable: the real sheet is often labeled "Visit javcall.com",
+    // while static_flyer.jpg is the ad. Decide from the file name only.
+    if(/static[_-]?flyer|banner|logo|avatar|favicon|emoji|pixel|spacer|button/.test(name))return -1;
+    if(/_(?:s|thumb|thumbnail|small|sample)\.(?:jpe?g|png|webp|gif|avif)$/.test(name))return 8;
+    return 40;
+  }
+  function sukebeiPreviewCandidates(doc){
+    const el=doc.querySelector('#torrent-description');
+    if(!el)return [];
+    const base=doc.baseURI||location.href;
+    const fromImg=[...el.querySelectorAll('img')].map(img=>({
+      src:previewSafeUrl(img.getAttribute('data-src')||img.getAttribute('src')||'',base),
+      alt:img.getAttribute('alt')||''
+    })).filter(x=>x.src&&directImageUrl(x.src));
+    // Fetched detail HTML is raw Markdown, not 1337-style <img> tags. The live page
+    // renders those URLs later, so read the source text when no image nodes exist.
+    const list=(fromImg.length?fromImg:sukebeiImageCandidates(el.textContent||''))
+      .map(x=>({...x,score:sukebeiPreviewScore(x)})).filter(x=>x.score>0)
+      .sort((a,b)=>b.score-a.score);
+    const best=list[0];
+    if(!best)return [];
+    const display=previewSafeUrl(best.src,location.href);
+    return display?[{src:display,link:display}]:[];
   }
   function init1337Previews(){
     if(!is1337SearchPage()||previewSession)return;
@@ -3188,6 +3263,44 @@
     const status=document.createElement('span'),toggle=document.createElement('button'),verify=document.createElement('button');
     toggle.type='button';verify.type='button';verify.textContent='打开详情 / 验证页';verify.hidden=true;
     const tip=document.createElement('span');tip.textContent='图片不对？打开详情页点「校准预览图」';tip.style.fontSize='12px';
+    bar.append(status,toggle,verify,tip);table.before(bar);
+    const s=previewSession={items,index:0,shown:0,unmatched:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify};
+    toggle.addEventListener('click',()=>{
+      if(s.paused){s.paused=false;s.reason='';s.verifyUrl='';s.failures=0;previewStatus(s);void runPreviewQueue(s);}
+      else {s.paused=true;s.reason='手动暂停';previewStatus(s);}
+    });
+    verify.addEventListener('click',()=>{if(s.verifyUrl)openUrl(s.verifyUrl);});
+    previewStatus(s);void runPreviewQueue(s);
+  }
+  function initSukebeiPreviews(){
+    if(!isSukebeiListPage()||previewSession)return;
+    const table=document.querySelector('table.torrent-list');
+    if(!table||table.getAttribute('data-gxt-preview-controller'))return;
+    const seen=new Set(),items=[];
+    for(const row of table.querySelectorAll('tbody tr')){
+      const item=sukebeiPreviewDetail(row);
+      if(!item||seen.has(item.id))continue;
+      seen.add(item.id);items.push(item);if(items.length>=PREVIEW_MAX_ROWS)break;
+    }
+    if(!items.length)return;
+    table.setAttribute('data-gxt-preview-controller',PREVIEW_CONTROLLER_VERSION);
+    if(!document.getElementById('gxt-sukebei-preview-style')){
+      const style=document.createElement('style');style.id='gxt-sukebei-preview-style';
+      style.textContent=`
+        .gxt-preview-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#eef8f1;border:1px solid #c4e3d0;color:#096740;border-radius:10px;padding:9px;margin:8px 0;font:13px/1.4 system-ui,sans-serif}
+        .gxt-preview-toolbar button{flex:0 0 auto;background:white;border:1px solid #8bc8a2;color:#086a42;border-radius:8px;padding:5px 10px;font:600 13px system-ui,sans-serif}
+        .gxt-preview-toolbar [hidden]{display:none!important}
+        .gxt-preview-gallery{display:flex;clear:both;flex-direction:column;align-items:center;gap:4px;contain:inline-size;box-sizing:border-box;width:100%;min-width:0!important;max-width:min(100%,98vw,960px);margin:8px auto 4px;overflow:hidden;border-radius:8px;padding:0}
+        .gxt-preview-gallery .gxt-preview-label{font:12px/1.4 system-ui,sans-serif;color:#4e6856;text-align:center}
+        .gxt-preview-gallery .gxt-preview-open{display:block;box-sizing:border-box;width:100%;min-width:0!important;max-width:100%;text-align:center;background:transparent!important;border:0!important;padding:0!important;margin:0!important}
+        .gxt-preview-gallery img{display:block;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;max-height:none!important;border-radius:6px;object-fit:contain}
+      `;
+      document.documentElement.appendChild(style);
+    }
+    const bar=document.createElement('div');bar.className='gxt-preview-toolbar';
+    const status=document.createElement('span'),toggle=document.createElement('button'),verify=document.createElement('button');
+    toggle.type='button';verify.type='button';verify.textContent='打开详情 / 验证页';verify.hidden=true;
+    const tip=document.createElement('span');tip.textContent='仅使用直接图片地址；匹配结果需自行确认。';tip.style.fontSize='12px';
     bar.append(status,toggle,verify,tip);table.before(bar);
     const s=previewSession={items,index:0,shown:0,unmatched:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify};
     toggle.addEventListener('click',()=>{
@@ -3435,11 +3548,13 @@
   });
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(scanning)leaseHeartbeat();else refreshLeaseView();}});
   init1337Previews();
+  initSukebeiPreviews();
   initPreviewCalibration();
   initJpLargeCards();
   try{refreshNativeRows();}catch(err){console.warn('[gxt] row toolbar',err);}
-  setTimeout(()=>{init1337Previews();initPreviewCalibration();initJpLargeCards();refreshNativeRows();},700);
+  setTimeout(()=>{init1337Previews();initSukebeiPreviews();initPreviewCalibration();initJpLargeCards();refreshNativeRows();},700);
   window.addEventListener('load',init1337Previews);
+  window.addEventListener('load',initSukebeiPreviews);
   window.addEventListener('load',initPreviewCalibration);
   window.addEventListener('load',initJpLargeCards);
   window.addEventListener('pageshow',event=>{if(event.persisted&&previewSession){previewSession.stopped=false;void runPreviewQueue(previewSession);}});
