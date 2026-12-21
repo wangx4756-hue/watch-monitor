@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.1
+// @version      1.8.2
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  手机本地分类导航 + 批量抓取 1337x/JAVDB + 新种 NEW 标记 + 搜索词映射
+// @description  个人收藏版：本地分类导航、更新监控、手动入库、资料收藏、本地封面及备份恢复
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
