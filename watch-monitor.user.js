@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.47
+// @version      1.8.48
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制。未读页补预览、115 和搜索。
@@ -604,7 +604,7 @@
     }
     view={type:single?'unread-record':'record',kind,id,key,parent:view,groupSize};
     if(single)try{
-      history.pushState({...history.state,gxtSingleUnread:{id,key,groupSize}},'',location.href);
+      history.pushState({...history.state,gxtSingleUnread:{id,key,groupSize,...unreadReturnPosition(view.parent,state)}},'',location.href);
     }catch{}
     render();
   }
@@ -621,8 +621,8 @@
   function restoreListReturn(){
     const marker=history.state?.gxtUnreadReturn;if(!marker||marker.type!=='unread')return false;
     try{const next={...history.state};delete next.gxtUnreadReturn;delete next.gxtSingleUnread;history.replaceState(next,'',location.href);}catch{}
-    view={type:'unread'};renderedViewKey='';
-    scrollPositions.set(JSON.stringify(['unread','','','','']),Math.max(0,Number(marker.scroll)||0));openPanel();return true;
+    view=unreadViewFromMarker(marker);renderedViewKey='';
+    resetUnreadScroll();scrollPositions.set(unreadScrollKey(view.unreadPage),unreadRestoreScroll(marker,view));openPanel();return true;
   }
   function openExistingWatchList(id){
     const state=loadState(),item=state.items[id];
@@ -635,8 +635,9 @@
     if(scanning)return toast('请先停止或完成当前扫描');
     // Opening this entry is the user's explicit acknowledgement of the whole group.
     const result=markOpenedRead(id);if(result==='queued'){toast('已读正在等待同步，保存后再打开原列表');return;}
-    const unreadScroll=view.type==='unread-record'?scrollPositions.get(JSON.stringify(['unread','','','',''])):bodyEl?.scrollTop;
-    const marker={type:'unread',scroll:Math.max(0,Number(unreadScroll)||0),at:Date.now(),target:url,id};
+    const position=unreadReturnPosition(view.type==='unread-record'?view.parent:view,state);
+    const unreadScroll=view.type==='unread-record'?scrollPositions.get(unreadScrollKey(position.page)):bodyEl?.scrollTop;
+    const marker={type:'unread',...position,scroll:Math.max(0,Number(unreadScroll)||0),at:Date.now(),target:url,id};
     try{history.replaceState({...history.state,gxtUnreadReturn:marker},'',location.href);}catch{}
     try{sessionStorage.setItem(LIST_RETURN_KEY,JSON.stringify(marker));}catch{}
     const current=new URL(location.href),target=new URL(url);current.hash='';target.hash='';
@@ -655,7 +656,7 @@
     const marker=history.state?.gxtSingleUnread;
     if(marker&&typeof marker.id==='string'&&loadState().items[marker.id]){
       if(view.type==='unread-record'&&view.id===marker.id)return true;
-      view={type:'unread-record',kind:'scan',id:marker.id,key:marker.key||'',groupSize:Math.max(1,Number(marker.groupSize)||1),parent:{type:'unread'}};
+      view={type:'unread-record',kind:'scan',id:marker.id,key:marker.key||'',groupSize:Math.max(1,Number(marker.groupSize)||1),parent:unreadViewFromMarker(marker)};
       openPanel();return true;
     }
     if(view.type==='unread-record'){view=view.parent||{type:'unread'};render();return true;}
@@ -1555,7 +1556,7 @@
     if(document.getElementById('gxt-fab'))return;
     const fab=document.createElement('button');fab.id='gxt-fab';fab.textContent='导航';
     Object.assign(fab.style,{position:'fixed',right:'14px',bottom:'90px',zIndex:2147483646,background:'#85e3be',color:'#124633',border:'0',borderRadius:'999px',padding:'12px 16px',font:'600 14px system-ui',boxShadow:'0 4px 16px rgba(0,0,0,.25)',cursor:'pointer'});
-    fab.addEventListener('click',()=>{const marker=listReturnTarget();if(marker){view={type:'unread'};scrollPositions.set(JSON.stringify(['unread','','','','']),Math.max(0,Number(marker.scroll)||0));renderedViewKey='';}openPanel();});if(nativeBar?.isConnected&&nativeBar.dataset.inline!=='1')fab.style.display='none';(document.body||document.documentElement).appendChild(fab);
+    fab.addEventListener('click',()=>{const marker=listReturnTarget();if(marker){view=unreadViewFromMarker(marker);resetUnreadScroll();scrollPositions.set(unreadScrollKey(view.unreadPage),unreadRestoreScroll(marker,view));renderedViewKey='';}openPanel();});if(nativeBar?.isConnected&&nativeBar.dataset.inline!=='1')fab.style.display='none';(document.body||document.documentElement).appendChild(fab);
   }
   function ensureUI() {
     if(root)return;
@@ -1587,6 +1588,7 @@
       .gxt-stat-card .small{font-size:13px;color:#666}
       .gxt-badge{display:inline-block;background:#ffe5ea;color:#bb2440;border-radius:999px;padding:2px 7px;font-size:12px;font-weight:700;margin-left:4px}
       .gxt-btn-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+      .gxt-unread-pager{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:10px 0;padding:8px;border:1px solid #d2e8df;border-radius:12px;background:#e8f7ed;color:#126046;font-size:13px;font-weight:650;text-align:center}.gxt-unread-pager .gxt-btn{flex:0 0 auto;padding:9px 10px;color:#126046}.gxt-unread-pager .gxt-btn:disabled{opacity:.45}
       .gxt-btn{border:1px solid #d0d7de;background:#fff;color:#111;border-radius:999px;padding:9px 12px;font-size:14px;font-weight:600}
       .gxt-btn.blue{background:#087747;border-color:#087747;color:#fff}
       .gxt-btn.green{background:#f0fbf5;border-color:#83cfaf;color:#126046}
@@ -1722,19 +1724,71 @@
   function closePanel(){
     if(root)root.style.display='none';
     rememberHomePanel(false);
-    if(view.type==='unread'){delete view.unreadVisit;scrollPositions.set(JSON.stringify(['unread','','','','']),0);renderedViewKey='';}
+    if(view.type==='unread'){delete view.unreadVisit;view.unreadPage=0;resetUnreadScroll();renderedViewKey='';}
     try{refreshNativeToolbar();refreshNativeRows();}catch{}
     if(location.hash===ENTRY_HASH)try{history.replaceState(history.state,'',location.pathname+location.search);}catch{}
   }
 
   // Keep a stable list for this visit: newly read cards must not move the
   // content under a user's finger. A new visit gets a new unread snapshot.
+  const UNREAD_PAGE_SIZE=20;
   let unreadScrollTimer=null;
   function unreadVisitGroups(state,owner=view){
     if(!owner.unreadVisit){
       owner.unreadVisit={rows:groupedUnreadRecords(state).map(g=>({primaryId:g.primaryId,ids:[...g.ids]})),passed:new Set(),lastTop:0,armedUntil:0};
     }
     return owner.unreadVisit.rows.map(g=>({primary:state.items[g.primaryId],primaryId:g.primaryId,ids:g.ids})).filter(g=>g.primary);
+  }
+  // Page the visit snapshot, not the changing live unread count.
+  function unreadPageInfo(state,owner=view){
+    const groups=unreadVisitGroups(state,owner),total=groups.length;
+    const pages=Math.max(1,Math.ceil(total/UNREAD_PAGE_SIZE));
+    const page=Math.max(0,Math.min(pages-1,Math.floor(Number(owner.unreadPage)||0)));
+    owner.unreadPage=page;
+    const begin=page*UNREAD_PAGE_SIZE,end=Math.min(total,begin+UNREAD_PAGE_SIZE);
+    return {page,pages,total,begin,end,rows:groups.slice(begin,end)};
+  }
+  function unreadScrollKey(page=0){return JSON.stringify(['unread','','','','',Math.max(0,Math.floor(Number(page)||0))]);}
+  function resetUnreadScroll(){
+    const prefix='["unread","","","","",';
+    for(const key of scrollPositions.keys())if(key.startsWith(prefix))scrollPositions.delete(key);
+  }
+  function unreadReturnPosition(owner,state){
+    if(owner?.type!=='unread')return {page:0,pageIds:[]};
+    const p=unreadPageInfo(state,owner);
+    return {page:p.page,pageIds:p.rows.map(g=>g.primaryId)};
+  }
+  function unreadViewFromMarker(marker){
+    const owner={type:'unread',unreadPage:Math.max(0,Math.floor(Number(marker?.page)||0))};
+    const state=loadState(),groups=unreadVisitGroups(state,owner);
+    if(Array.isArray(marker?.pageIds)&&marker.pageIds.length){
+      const ids=new Set(marker.pageIds),index=groups.findIndex(g=>ids.has(g.primaryId));
+      owner.unreadPage=index<0?0:Math.floor(index/UNREAD_PAGE_SIZE);
+    }
+    unreadPageInfo(state,owner);
+    return owner;
+  }
+  function unreadRestoreScroll(marker,owner){
+    if(owner.unreadPage!==Number(marker?.page||0))return 0;
+    if(Array.isArray(marker?.pageIds)){
+      const p=unreadPageInfo(loadState(),owner),current=p.rows.map(g=>g.primaryId);
+      if(current.length!==marker.pageIds.length||current.some((id,i)=>id!==marker.pageIds[i]))return 0;
+    }
+    return Math.max(0,Number(marker?.scroll)||0);
+  }
+  function unreadPagerHtml(info){
+    if(info.pages<=1)return '';
+    return `<div class="gxt-unread-pager"><button type="button" class="gxt-btn" data-action="unread-page" data-delta="-1" ${info.page===0?'disabled':''}>← 上一页</button><span>${info.begin+1}–${info.end} / ${info.total} 条 · ${info.page+1}/${info.pages}</span><button type="button" class="gxt-btn" data-action="unread-page" data-delta="1" ${info.page>=info.pages-1?'disabled':''}>下一页 →</button></div>`;
+  }
+  function changeUnreadPage(delta){
+    if(view.type!=='unread'||![-1,1].includes(delta))return;
+    const info=unreadPageInfo(loadState(),view),next=info.page+delta;
+    if(next<0||next>=info.pages)return;
+    view.unreadVisit.armedUntil=0;
+    view.unreadPage=next;
+    // Always begin at the top of the selected page, without arming read-on-scroll.
+    scrollPositions.set(unreadScrollKey(next),0);
+    render();
   }
   function armUnreadScroll(){
     if(view.type==='unread'&&view.unreadVisit&&root?.style.display==='flex')view.unreadVisit.armedUntil=Date.now()+2500;
@@ -2006,8 +2060,9 @@
   function render(){
     ensureUI();
     if(renderedViewKey&&bodyEl)scrollPositions.set(renderedViewKey,bodyEl.scrollTop||0);
-    const nextViewKey=JSON.stringify([view.type,view.key||'',view.catId||'',view.id||'',view.kind||'']);
     const state=loadState(),g=globalStats(state);
+    const unreadPage=view.type==='unread'?unreadPageInfo(state,view):null;
+    const nextViewKey=unreadPage?unreadScrollKey(unreadPage.page):JSON.stringify([view.type,view.key||'',view.catId||'',view.id||'',view.kind||'']);
     const siteLabel=isEnSite()?'1337x 欧美':isJpSite()?'JAVDB 日本':isFc2dbSite()?'FC2DB':isSukebeiSite()?'Sukebei':'未匹配站点';
     const heading=`<div class="gxt-title">1337x & JAV 新种更新库</div>
       <div class="gxt-sub">共 ${g.total} 部（欧美 ${g.en} · 日本 ${g.jp}） · 更新于 ${esc(fmtTime(state.updatedAt))}</div>`;
@@ -2105,9 +2160,9 @@
       bodyEl.innerHTML=unreadListRowHtml({primary:item,groupSize:view.groupSize||1},state,loadCollection(),true);
     }else if(view.type==='unread'){
       const archive=loadCollection();
-      const liveGroups=groupedUnreadRecords(state),groups=unreadVisitGroups(state);
+      const liveGroups=groupedUnreadRecords(state),groups=unreadPage.rows,pager=unreadPagerHtml(unreadPage);
       topEl.innerHTML=`<div class="gxt-headline"><div><div class="gxt-title">未读更新 · ${liveGroups.length} 条</div><div class="gxt-sub">滚动经过自动已读 · 已读暂留本次列表</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>`;
-      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
+      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${pager}${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}${pager}`;
     }else if(view.type==='scan-picker'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">选择扫描区域</div><div class="gxt-sub">选择后直接开始或打开对应扫描站</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${scanPickerHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn" data-action="go-scans">扫描记录</button></div>`;
@@ -3066,7 +3121,8 @@
       if(action==='edit-nav-entry'){changeNavigationEntry(el.dataset.scope);return;}
       if(action==='open-supplemental'){openSupplementalEntry();return;}
       if(action==='supplemental-result'){recordSupplementalResult(el.dataset.id,el.dataset.result);return;}
-      if(action==='go-unread'){if(view.type==='unread-record'){recordBack();return;}scrollPositions.set(JSON.stringify(['unread','','','','']),0);if(view.type==='unread')renderedViewKey='';view={type:'unread'};render();return;}
+      if(action==='go-unread'){if(view.type==='unread-record'){recordBack();return;}resetUnreadScroll();if(view.type==='unread')renderedViewKey='';view={type:'unread',unreadPage:0};render();return;}
+      if(action==='unread-page'){changeUnreadPage(Number(el.dataset.delta));return;}
       if(action==='go-backup'){view={type:'backup'};render();return;}
       if(action==='go-collection'){resetCollectionFilters();view={type:'collection'};render();return;}
       if(action==='go-recent'){view={type:'recent'};render();return;}
