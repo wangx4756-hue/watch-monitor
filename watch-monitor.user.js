@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.41
+// @version      1.8.42
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
@@ -478,16 +478,18 @@
   function customNavigationEntry(state,scope){
     return ['en','jp','fc2','en2'].includes(scope)?validNavigationEntry(state.navigationEntries?.[scope]):'';
   }
-  function manualNavigationEntry(state,scope){return customNavigationEntry(state,scope)||(['en','jp','fc2'].includes(scope)?scopeUrl(scope)+ENTRY_HASH:'');}
+  // Keep manual navigation defaults separate from the scanner's fixed routes.
+  function defaultManualEntry(scope){return scope==='fc2'?FC2_BACKUP_URL:scope==='en2'?'':scopeUrl(scope);}
+  function manualNavigationEntry(state,scope){return customNavigationEntry(state,scope)||(['en','jp','fc2'].includes(scope)?defaultManualEntry(scope)+ENTRY_HASH:'');}
   function watchNavigationUrl(state,entry){
     // The site's keyword search is unchanged. A watch that originally opened a
     // fixed region landing page may use the user's local bookmark instead.
-    return entry.region==='jp'&&isFc2(entry)?customNavigationEntry(state,'fc2')||mainSearchUrl(entry):mainSearchUrl(entry);
+    return entry.region==='jp'&&isFc2(entry)?customNavigationEntry(state,'fc2')||defaultManualEntry('fc2'):mainSearchUrl(entry);
   }
   function changeNavigationEntry(scope){
     if(!['en','jp','fc2','en2'].includes(scope))return;
     if(scanning||handoffBusy||foreignLease())return toast('请先停止扫描再修改入口');
-    const previous=customNavigationEntry(loadState(),scope),defaultUrl=scope==='en2'?'':scopeUrl(scope);
+    const previous=customNavigationEntry(loadState(),scope),defaultUrl=defaultManualEntry(scope);
     const value=prompt(scopeLabel(scope)+' '+(scope==='en2'?'补充入口（手动核对）':'主入口（仅导航）')+'\n输入完整 http/https 网址；留空'+(scope==='en2'?'清除入口':'恢复默认')+'。\n不会改变自动扫描来源或历史记录。',previous||defaultUrl);
     if(value===null)return;
     const url=value.trim()?validNavigationEntry(value):'';
@@ -854,7 +856,7 @@
     if(e.region==='jp'&&isFc2(e)){
       const rest=links.filter((pair,i)=>!(list[i].name==='Sukebei'&&list[i].template===SUKEBEI_TEMPLATE));
       const custom=customNavigationEntry(state,'fc2');
-      return [...(custom?[['自定义入口·仅导航',custom]]:[]),['FC2DB·扫描首选',FC2_URL],['Sukebei·备用',FC2_BACKUP_URL],...rest];
+      return [...(custom?[['自定义入口·仅导航',custom]]:[]),...(custom!==validNavigationEntry(defaultManualEntry('fc2'))?[['Sukebei·默认导航',defaultManualEntry('fc2')]]:[]),['FC2DB·扫描站',FC2_URL],...rest];
     }
     return links;
   }
@@ -1848,7 +1850,7 @@
     const list=scopeEntries(state,scope),job=state.jobs[scope],pending=pendingCount(job),failed=failureKeys(state,scope).length,
       coverage=coverageKeys(state,scope).length,done=list.filter(e=>state.baselineKeys[keyOf(e)]).length,latest=scope==='en'?state.enUpdatedAt:scope==='jp'?state.jpUpdatedAt:Math.max(0,...list.map(e=>state.scanInfo[keyOf(e)]?.lastSuccess||0));
     const label=scopeLabel(scope),site=scope==='en'?'1337x':scope==='jp'?'JAVDB':isSukebeiSite()?'Sukebei（备用）':'FC2DB（首选）';
-    const custom=customNavigationEntry(state,scope);
+    const custom=customNavigationEntry(state,scope),hasSeparateEntry=!!custom||scope==='fc2';
     return `<div class="gxt-link-row"><div class="gxt-name">${label} · ${site}${scope===scopeHere()?' <span class="gxt-pill">当前站点</span>':''}</div>
       <div class="gxt-sub">最近成功：${esc(fmtTime(latest))}</div>
       <div class="gxt-scan-totals"><div><b>${done}/${list.length}</b>已建底库</div><div><b>${failed}</b>失败</div><div><b>${pending}</b>待继续</div></div>
@@ -1856,9 +1858,8 @@
       <div class="gxt-btn-row"><button class="gxt-btn blue" data-action="${pending?'scan-resume':'scan-current'}" data-scope="${scope}">${pending?'继续扫描':'扫描此区'}</button>
       ${failed?`<button class="gxt-btn" data-action="scan-failed" data-scope="${scope}">重扫失败 ${failed}</button>`:''}
       ${coverage?`<button class="gxt-btn" data-action="scan-coverage" data-scope="${scope}">补查覆盖不足 ${coverage}</button>`:''}
-      <button class="gxt-btn" data-action="open-scope" data-scope="${scope}">${custom?'打开扫描站':scope==='fc2'?'打开首选站':'打开站点'}</button>
-      ${scope==='fc2'?`<button class="gxt-btn" data-action="open-url" data-url="${esc(FC2_BACKUP_URL+ENTRY_HASH)}">备用 Sukebei</button>`:''}</div>
-      ${custom?`<div class="gxt-sub">自定义主入口（仅导航）：${esc(new URL(custom).hostname)}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="open-nav-entry" data-scope="${scope}">打开主入口</button><button class="gxt-btn" data-action="edit-nav-entry" data-scope="${scope}">修改主入口</button></div><div class="gxt-sub">扫描仍使用上方已支持的来源。</div>`:`<div class="gxt-btn-row"><button class="gxt-btn" data-action="edit-nav-entry" data-scope="${scope}">自定义主入口</button></div>`}</div>`;
+      <button class="gxt-btn" data-action="open-scope" data-scope="${scope}">${hasSeparateEntry?'打开扫描站':'打开站点'}</button></div>
+      ${hasSeparateEntry?`<div class="gxt-sub">${custom?'自定义':'默认'}主入口（仅导航）：${esc(new URL(custom||defaultManualEntry(scope)).hostname)}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="open-nav-entry" data-scope="${scope}">打开主入口</button><button class="gxt-btn" data-action="edit-nav-entry" data-scope="${scope}">修改主入口</button></div><div class="gxt-sub">扫描仍使用上方已支持的来源。</div>`:`<div class="gxt-btn-row"><button class="gxt-btn" data-action="edit-nav-entry" data-scope="${scope}">自定义主入口</button></div>`}</div>`;
   }
   function scanPickerHtml(state){
     const here=scopeHere();
@@ -1888,7 +1889,7 @@
     if(renderedViewKey&&bodyEl)scrollPositions.set(renderedViewKey,bodyEl.scrollTop||0);
     const nextViewKey=JSON.stringify([view.type,view.key||'',view.catId||'',view.id||'',view.kind||'']);
     const state=loadState(),g=globalStats(state);
-    const siteLabel=isEnSite()?'1337x 欧美':isJpSite()?'JAVDB 日本':isFc2dbSite()?'FC2DB 首选':isSukebeiSite()?'Sukebei 备用':'未匹配站点';
+    const siteLabel=isEnSite()?'1337x 欧美':isJpSite()?'JAVDB 日本':isFc2dbSite()?'FC2DB':isSukebeiSite()?'Sukebei':'未匹配站点';
     const heading=`<div class="gxt-title">1337x & JAV 新种更新库</div>
       <div class="gxt-sub">共 ${g.total} 部（欧美 ${g.en} · 日本 ${g.jp}） · 更新于 ${esc(fmtTime(state.updatedAt))}</div>`;
     if(view.type==='home'){
@@ -1943,7 +1944,7 @@
         </div>
         ${extHtml}
         ${scanInfoHtml(state,e)}
-        <div class="gxt-sub" style="margin-bottom:8px">${e.region==='jp'&&isFc2(e)&&customNavigationEntry(state,'fc2')?`主入口（仅导航）：<a href="${esc(watchNavigationUrl(state,e))}" target="_blank" rel="noopener" style="color:#087747">打开自定义入口 ↗</a> · <button class="gxt-btn" data-action="edit-nav-entry" data-scope="fc2">修改</button>`:`主搜索：<a href="${esc(mainSearchUrl(e))}" target="_blank" rel="noopener" style="color:#087747">打开 ${e.region==='jp'?(isFc2(e)?'FC2DB':'JAVDB'):'1337x'} 最新排序页 ↗</a>`}</div>
+        <div class="gxt-sub" style="margin-bottom:8px">${e.region==='jp'&&isFc2(e)?`主入口（仅导航）：<a href="${esc(watchNavigationUrl(state,e))}" target="_blank" rel="noopener" style="color:#087747">打开 ${customNavigationEntry(state,'fc2')?'自定义入口':'Sukebei'} ↗</a> · <button class="gxt-btn" data-action="edit-nav-entry" data-scope="fc2">修改</button>`:`主搜索：<a href="${esc(mainSearchUrl(e))}" target="_blank" rel="noopener" style="color:#087747">打开 ${e.region==='jp'?(isFc2(e)?'FC2DB':'JAVDB'):'1337x'} 最新排序页 ↗</a>`}</div>
         ${items.map(it=>itemHtml(it,e.name,false,!!saved.find(x=>x.sourceId===it.fullId||!!x.url&&x.url===validNavigationEntry(it.url)))).join('')||`<div class="gxt-empty">${onlyNew?'当前没有未读新种':'还没有入库条目。先去当前站点点底部“扫描当前站”建立底库。'}</div>`}`;
     }else if(view.type==='collection'){
       const archive=loadCollection();
@@ -3069,7 +3070,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.41';
+  const PREVIEW_CONTROLLER_VERSION='1.8.42';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
