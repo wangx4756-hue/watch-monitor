@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.45
+// @version      1.8.46
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制。未读页补预览、115 和搜索。
@@ -1058,6 +1058,11 @@
       return;
     }
     if(restoreListReturn())return;
+    // Browser reload keeps this history entry, but destroys the injected panel.
+    // Restore only an explicitly visible home, never open a panel on a fresh page.
+    if(history.state?.gxtHomeOpen===true&&root?.style.display!=='flex'){
+      view={type:'home'};watchQuery='';openPanel();return;
+    }
     if(history.state?.gxtSingleUnread&&restoreSingleUnread())return;
     if(location.hash===ENTRY_HASH&&!(root?.style.display==='flex'&&view.type==='unread')){view={type:'home'};watchQuery='';openPanel();}
   }
@@ -1701,9 +1706,22 @@
     root.addEventListener('input',onSearchInput);
     bindUnreadScroll();
   }
+  // Use history-entry state rather than a global preference, so unrelated
+  // tabs, detail links, and newly opened pages do not inherit the panel.
+  function rememberHomePanel(open){
+    try{
+      const prior=history.state;
+      if(open?(prior?.gxtHomeOpen===true&&!prior?.gxtSingleUnread):prior?.gxtHomeOpen!==true)return;
+      const next={...prior};
+      if(open){next.gxtHomeOpen=true;delete next.gxtSingleUnread;}
+      else delete next.gxtHomeOpen;
+      history.replaceState(next,'',location.href);
+    }catch{}
+  }
   function openPanel(){captureUpgradeBackup();ensureUI();root.style.display='flex';render();}
   function closePanel(){
     if(root)root.style.display='none';
+    rememberHomePanel(false);
     if(view.type==='unread'){delete view.unreadVisit;scrollPositions.set(JSON.stringify(['unread','','','','']),0);renderedViewKey='';}
     try{refreshNativeToolbar();refreshNativeRows();}catch{}
     if(location.hash===ENTRY_HASH)try{history.replaceState(history.state,'',location.pathname+location.search);}catch{}
@@ -2148,6 +2166,7 @@
     if(view.type==='unread'||view.type==='unread-record')startUnreadPreviews();else unreadPreviewToken++;
     renderNav(state,g);renderedViewKey=nextViewKey;if(bodyEl)bodyEl.scrollTop=scrollPositions.get(nextViewKey)||0;
     if(view.type==='unread'&&view.unreadVisit)view.unreadVisit.lastTop=bodyEl.scrollTop;
+    rememberHomePanel(root.style.display==='flex'&&view.type==='home');
   }
   function renderNav(state,g){
     const label='扫描';
