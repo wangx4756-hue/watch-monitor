@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.46
+// @version      1.8.47
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制。未读页补预览、115 和搜索。
@@ -3198,7 +3198,7 @@
   // result table only; the monitor's database and scan queue are not changed.
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
-  const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
+  const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=NATIVE_BATCH_SIZE;
   const PREVIEW_CONTROLLER_VERSION='1.8.42';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
@@ -3796,7 +3796,8 @@
     if(!s||s.stopped)return;
     const stage=s.paused?(s.reason||'已暂停'):s.index>=s.items.length?(s.unmatched||s.originalOnly||s.fallbackShown||s.imageFailed||s.networkErrors||s.skippedRows?'完成（有未完整显示项）':'已完成'):message||'准备加载';
     const statusText='自动预览 '+s.index+'/'+s.items.length+' · '+stage+' · 已加载图片 '+s.shown+(s.fallbackShown?' · 备用缩略图 '+s.fallbackShown:'')+(s.originalOnly?' · 仅原封面 '+s.originalOnly:'')+(s.unmatched?' · 无可用图片 '+s.unmatched:'')+(s.imageFailed?' · 图片未加载 '+s.imageFailed:'')+(s.networkErrors?' · 读取失败 '+s.networkErrors:'')+(s.skippedRows?' · 已离开页面的项目 '+s.skippedRows:'');
-    const hidden=s.index>=s.items.length,label=s.paused?'继续加载':'暂停',verifyHidden=!s.verifyUrl;
+    const waitingForPage=s.paused&&s.reason==='等待当前显示批次';
+    const hidden=s.index>=s.items.length||waitingForPage,label=s.paused?'继续加载':'暂停',verifyHidden=!s.verifyUrl;
     if(s.status.textContent!==statusText)s.status.textContent=statusText;
     if(s.toggle.hidden!==hidden)s.toggle.hidden=hidden;
     if(s.toggle.textContent!==label)s.toggle.textContent=label;
@@ -3815,7 +3816,9 @@
   async function runPreviewQueue(s){
     if(s.running||s.stopped||s.paused)return;
     s.running=true;
-    const batchEnd=Math.min(s.items.length,s.index+PREVIEW_BATCH_SIZE);
+    // The existing list-page boundaries control the queue when present.
+    // Keep the request limit, delays, and off-page checks unchanged.
+    const batchEnd=nativeBatchLists.size?s.items.length:Math.min(s.items.length,s.index+PREVIEW_BATCH_SIZE);
     try{
       while(!s.paused&&!s.stopped&&s.index<batchEnd){
         if(batchRowHidden(s.items[s.index]?.row)){
