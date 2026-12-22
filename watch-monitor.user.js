@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.42
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
+// @version      1.8.44
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/stable-1.8.44/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/stable-1.8.44/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
@@ -886,7 +886,17 @@
     const date=datedTitleDay(it.title)||monitorDay(it.date),found=scanDay(at);
     return !!date&&!!found&&Date.parse(found+'T00:00:00Z')-Date.parse(date+'T00:00:00Z')>365*86400000;
   }
+  // Cache identity calculations for a record object without caching read flags.
+  const unreadVersionCache=new WeakMap();
   function unreadVersionMeta(it){
+    if(!it||typeof it!=='object')return {key:'',resolution:0};
+    const prior=unreadVersionCache.get(it),review=!!it.monitorReview;
+    if(prior&&prior.title===it.title&&prior.date===it.date&&prior.addedAt===it.addedAt&&prior.region===it.region&&prior.review===review)return prior.result;
+    const result=computeUnreadVersionMeta(it);
+    unreadVersionCache.set(it,{title:it.title,date:it.date,addedAt:it.addedAt,region:it.region,review,result});
+    return result;
+  }
+  function computeUnreadVersionMeta(it){
     let resolution=0;const qualityTags=new Set();
     const title=String(it?.title||'').normalize('NFKC').toLowerCase()
       .replace(/(^|[^\p{L}\p{N}])(360|480|540|576|720|1080|1440|2160|4320)p(?=$|[^\p{L}\p{N}])/giu,(_,lead,p)=>{
@@ -924,9 +934,19 @@
     }
     return stats;
   }
-  function unreadGroupFor(state,id){
+  function buildUnreadGroupIndex(state){
+    const index=new Map();
+    for(const id of listedIds(state)){
+      const it=state.items[id];if(!it?.isNew||it.seen||it.monitorReview)continue;
+      const k=unreadVersionMeta(it).key,key=k?'group:'+k:'single:'+id;
+      if(!index.has(key))index.set(key,[]);index.get(key).push(id);
+    }
+    return index;
+  }
+  function unreadGroupFor(state,id,prepared=null){
     const it=state.items[id];if(!it||it.monitorReview)return [];
     const key=unreadVersionMeta(it).key;
+    if(prepared)return (prepared.get(key?'group:'+key:'single:'+id)||[]).filter(x=>{const r=state.items[x];return r?.isNew&&!r.seen&&!r.monitorReview;});
     return listedIds(state).filter(x=>{const r=state.items[x];return r?.isNew&&!r.seen&&!r.monitorReview&&(x===id||key&&unreadVersionMeta(r).key===key);});
   }
   function groupedUnreadRecords(state,ids=listedIds(state)){
@@ -1070,11 +1090,11 @@
   function persistPendingReads(){
     try{sessionStorage.setItem(READ_PENDING_KEY,JSON.stringify([...pendingReads].map(([id,at])=>({id,at}))));}catch{}
   }
-  function applyReadChange(state,id,desired,auto=false){
+  function applyReadChange(state,id,desired,auto=false,prepared=null){
     const it=state.items[id];if(!it)return false;
     if(it.monitorReview){if(auto)return false;throw new Error('此记录仍待确认，请先在监控待确认中处理');}
     if(desired){
-      const group=unreadGroupFor(state,id);
+      const group=unreadGroupFor(state,id,prepared);
       if(!auto&&!it.seen&&!group.includes(id))group.push(id);
       if(!group.length)return false;
       const token=group.length>1?leaseToken():'';
@@ -1109,8 +1129,8 @@
     if(!pendingReads.size)return;
     try{
       if(document.hidden||readBusy()){scheduleReadRetry();return;}
-      const state=loadState(),ids=[...pendingReads.keys()];let changed=false;
-      for(const id of ids)if(state.items[id]&&!state.items[id].monitorReview)changed=applyReadChange(state,id,true)||changed;
+      const state=loadState(),ids=[...pendingReads.keys()],prepared=buildUnreadGroupIndex(state);let changed=false;
+      for(const id of ids)if(state.items[id]&&!state.items[id].monitorReview)changed=applyReadChange(state,id,true,false,prepared)||changed;
       if(changed)saveState(state);
       for(const id of ids)pendingReads.delete(id);persistPendingReads();readRetryAttempts=0;
       if(changed){toast('待保存的已读状态已同步');nativeSync();}
@@ -2300,10 +2320,12 @@
     if(utc.getUTCFullYear()!==y||utc.getUTCMonth()!==mo-1||utc.getUTCDate()!==d)return '';
     return [String(y),String(mo).padStart(2,'0'),String(d).padStart(2,'0')].join('-');
   }
+  let monitorDayFormatter=null;
   function scanDay(timestamp){
     if(!Number.isFinite(Number(timestamp))||Number(timestamp)<=0)return '';
     try{
-      const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Number(timestamp)));
+      const formatter=monitorDayFormatter||(monitorDayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}));
+      const parts=formatter.formatToParts(new Date(Number(timestamp)));
       const values=Object.fromEntries(parts.map(p=>[p.type,p.value]));
       return values.year+'-'+values.month+'-'+values.day;
     }catch{return '';}
@@ -3070,7 +3092,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.42';
+  const PREVIEW_CONTROLLER_VERSION='1.8.44';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
