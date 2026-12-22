@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.42
+// @version      1.8.45
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
-// @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
+// @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制。未读页补预览、115 和搜索。
 // @match        *://1337x.to/*
 // @match        *://*.1337x.to/*
 // @match        *://1337x.st/*
@@ -33,6 +33,7 @@
 // @connect      fc2db.com
 // @connect      imgtraffic.com
 // @connect      javdb.com
+// @connect      *
 // @match        *://bt4gprx.com/*
 // @match        *://*.bt4gprx.com/*
 // @match        *://bt4g.org/*
@@ -143,6 +144,7 @@
   let view = {type:'home'};
   let watchQuery = '', catQuery = '';
   let showExt = true, onlyNew = false, scanning = false, stopScan = false;
+  let unreadPreviewToken = 0;
   let collectionBusy=false;
   let collectionQuery='',collectionSort='recent',collectionStatus='all',collectionBatch=false;
   const collectionSelected=new Set(),scrollPositions=new Map();let renderedViewKey='';
@@ -886,7 +888,18 @@
     const date=datedTitleDay(it.title)||monitorDay(it.date),found=scanDay(at);
     return !!date&&!!found&&Date.parse(found+'T00:00:00Z')-Date.parse(date+'T00:00:00Z')>365*86400000;
   }
+  // Cache only immutable-for-this-lookup identity fields; read flags are
+  // deliberately excluded because they are handled independently.
+  const unreadVersionCache=new WeakMap();
   function unreadVersionMeta(it){
+    if(!it||typeof it!=='object')return {key:'',resolution:0};
+    const prior=unreadVersionCache.get(it),review=!!it.monitorReview;
+    if(prior&&prior.title===it.title&&prior.date===it.date&&prior.addedAt===it.addedAt&&prior.region===it.region&&prior.review===review)return prior.result;
+    const result=computeUnreadVersionMeta(it);
+    unreadVersionCache.set(it,{title:it.title,date:it.date,addedAt:it.addedAt,region:it.region,review,result});
+    return result;
+  }
+  function computeUnreadVersionMeta(it){
     let resolution=0;const qualityTags=new Set();
     const title=String(it?.title||'').normalize('NFKC').toLowerCase()
       .replace(/(^|[^\p{L}\p{N}])(360|480|540|576|720|1080|1440|2160|4320)p(?=$|[^\p{L}\p{N}])/giu,(_,lead,p)=>{
@@ -924,9 +937,19 @@
     }
     return stats;
   }
-  function unreadGroupFor(state,id){
+  function buildUnreadGroupIndex(state){
+    const index=new Map();
+    for(const id of listedIds(state)){
+      const it=state.items[id];if(!it?.isNew||it.seen||it.monitorReview)continue;
+      const k=unreadVersionMeta(it).key,key=k?'group:'+k:'single:'+id;
+      if(!index.has(key))index.set(key,[]);index.get(key).push(id);
+    }
+    return index;
+  }
+  function unreadGroupFor(state,id,prepared=null){
     const it=state.items[id];if(!it||it.monitorReview)return [];
     const key=unreadVersionMeta(it).key;
+    if(prepared)return (prepared.get(key?'group:'+key:'single:'+id)||[]).filter(x=>{const r=state.items[x];return r?.isNew&&!r.seen&&!r.monitorReview;});
     return listedIds(state).filter(x=>{const r=state.items[x];return r?.isNew&&!r.seen&&!r.monitorReview&&(x===id||key&&unreadVersionMeta(r).key===key);});
   }
   function groupedUnreadRecords(state,ids=listedIds(state)){
@@ -1070,11 +1093,11 @@
   function persistPendingReads(){
     try{sessionStorage.setItem(READ_PENDING_KEY,JSON.stringify([...pendingReads].map(([id,at])=>({id,at}))));}catch{}
   }
-  function applyReadChange(state,id,desired,auto=false){
+  function applyReadChange(state,id,desired,auto=false,prepared=null){
     const it=state.items[id];if(!it)return false;
     if(it.monitorReview){if(auto)return false;throw new Error('此记录仍待确认，请先在监控待确认中处理');}
     if(desired){
-      const group=unreadGroupFor(state,id);
+      const group=unreadGroupFor(state,id,prepared);
       if(!auto&&!it.seen&&!group.includes(id))group.push(id);
       if(!group.length)return false;
       const token=group.length>1?leaseToken():'';
@@ -1109,8 +1132,8 @@
     if(!pendingReads.size)return;
     try{
       if(document.hidden||readBusy()){scheduleReadRetry();return;}
-      const state=loadState(),ids=[...pendingReads.keys()];let changed=false;
-      for(const id of ids)if(state.items[id]&&!state.items[id].monitorReview)changed=applyReadChange(state,id,true)||changed;
+      const state=loadState(),ids=[...pendingReads.keys()],prepared=buildUnreadGroupIndex(state);let changed=false;
+      for(const id of ids)if(state.items[id]&&!state.items[id].monitorReview)changed=applyReadChange(state,id,true,false,prepared)||changed;
       if(changed)saveState(state);
       for(const id of ids)pendingReads.delete(id);persistPendingReads();readRetryAttempts=0;
       if(changed){toast('待保存的已读状态已同步');nativeSync();}
@@ -1587,6 +1610,9 @@
       .gxt-unread-tools button.primary{background:#087747;color:#fff;border-color:#087747}
       .gxt-unread-tools button[data-active="1"]{background:#fef3c7;color:#79510e;border-color:#e8c66f}
       .gxt-unread-tools button[data-action="unread-local"]{background:#fff;color:#235c47;border-color:#c0dece}
+      .gxt-unread-tools button[data-action="unread-search"],.gxt-unread-tools button[data-action="unread-115"],.gxt-unread-tools button[data-action="prepare-115"]{background:#edf3ff;color:#205caa;border-color:#aac4ef}
+      .gxt-unread-preview{margin-top:10px}
+      .gxt-unread-preview img{display:block;width:100%;height:auto;border-radius:8px;background:#f4f7f5}
       .gxt-unread-tools button:disabled{opacity:.48;cursor:default}
       .gxt-unread-tools button:focus-visible,.gxt-unread-list-row .gxt-item-title:focus-visible{outline:2px solid #16805b;outline-offset:2px}
       .gxt-magnet{font-size:12px;color:#444;word-break:break-all;margin-top:8px;background:#f8fafc;border-radius:8px;padding:8px;border:1px dashed #d7dee8}
@@ -1747,17 +1773,92 @@
     const readStatus=it.seen?'<span class="gxt-pill">✓ 已读</span>':waiting?'<span class="gxt-pill">已读待同步</span>':it.isNew?'<span class="gxt-new">NEW</span>':'';
     const count=group.ids?.length||group.groupSize||1;
     const pill=value=>value?`<span class="gxt-pill">${esc(value)}</span>`:'';
+    const title=String(it.title||'').trim();
+    const q=encodeURIComponent(title);
+    const jp=it.region==='jp'||['javdb','sukebei','fc2db'].includes(it.source);
+    const searches=title?(jp?[
+      ['Sukebei',`https://sukebei.nyaa.si/?q=${q}&f=0&c=0_0`],
+      ['BTSOW',`https://btsow.garden/search/${q}`],
+      ['BT4G',`https://bt4gprx.com/search?q=${q}&orderby=time`]
+    ]:[
+      ['BTSOW',`https://btsow.garden/search/${q}`],
+      ['BT4G',`https://bt4gprx.com/search?q=${q}&orderby=time`]
+    ]).map(([name,url])=>`<button type="button" data-action="unread-search" data-url="${esc(url)}">${esc(name)}</button>`).join(''):'';
+    const availability=downloadAvailability(it);
+    const magnet=availability==='available'?validMagnetUri(it.magnet):'';
+    const cloud=availability==='future'?'':magnet
+      ?`<button type="button" data-action="unread-115" data-id="${esc(id)}">${esc(BROWSER_115_LABEL)}</button>`
+      :`<button type="button" data-action="prepare-115" data-id="${esc(id)}" title="${esc(BROWSER_115_HINT)}">115云下载</button>`;
     return `<article class="gxt-unread-list-row" data-unread-row="${esc(id)}" data-read-state="${readState}">
       <div class="gxt-item-title" ${single?'style="cursor:default"':`role="button" tabindex="0" data-action="record-open" data-kind="scan" data-id="${esc(id)}" data-key="${esc(key)}"`}>${esc(it.title)}</div>
       <div class="gxt-item-meta">${readStatus}${pill(it.date)}${pill(it.size)}${pill(source)}${count>1?pill('合并 '+count+' 条'):''}</div>
+      <div class="gxt-unread-preview" data-unread-preview="${esc(id)}">预览加载中…</div>
       <div class="gxt-unread-tools">
         ${btn('unread-save',saved?'★ 已收藏':'☆ 收藏','',!!saved,!saved&&!keys.length)}
         <button type="button" data-action="seen-item" data-id="${esc(id)}" data-seen="${it.seen?1:0}" ${waiting?'disabled':''}>${it.seen?'撤销已读':waiting?'已读待同步':'标为已读'}</button>
+        ${searches}
+        ${cloud}
         ${btn('unread-copy-title','复制标题')}
         ${btn('unread-local','查本地资料')}
         ${details}
       </div>
     </article>`;
+  }
+  function unreadPreviewSpec(it){
+    let u;
+    try{u=new URL(it.url);}catch{return null;}
+    if(it.source==='1337x'){
+      const id=u.pathname.match(/\/torrent\/(\d+)/)?.[1];
+      return id?{scope:'en',key:u.hostname+':'+id}:null;
+    }
+    if(it.source==='sukebei'){
+      const id=u.pathname.match(/\/view\/(\d+)/)?.[1];
+      return id?{scope:'sukebei',key:u.hostname+':'+id}:null;
+    }
+    if(it.source==='javdb'||it.source==='fc2db')return {scope:it.source,key:u.hostname+':'+u.pathname};
+    return null;
+  }
+  async function startUnreadPreviews(){
+    const token=++unreadPreviewToken;
+    const rows=[...bodyEl.querySelectorAll('[data-unread-preview]')].slice(0,40);
+    const state=loadState();
+    for(const slot of rows){
+      if(token!==unreadPreviewToken||!['unread','unread-record'].includes(view.type))return;
+      const it=state.items[slot.getAttribute('data-unread-preview')];
+      const spec=it&&unreadPreviewSpec(it);
+      if(!spec){slot.textContent='没有可用预览图';continue;}
+      try{
+        while(token===unreadPreviewToken&&(document.hidden||scanning||foreignLease()))await new Promise(r=>setTimeout(r,1600));
+        if(token!==unreadPreviewToken)return;
+        let images=previewCacheRead(spec.key,spec.scope);
+        let usedNetwork=false;
+        if(images===null){
+          usedNetwork=true;
+          const {doc,url}=await fetchHtml(it.url);
+          if(token!==unreadPreviewToken)return;
+          if(!samePreviewPage(it.url,url))throw new Error('详情页不匹配');
+          const revision=previewRules(spec.scope).revision;
+          images=spec.scope==='en'?await resolvePreviewImages(previewCandidates(doc,url,'')):spec.scope==='sukebei'?await sukebeiPreviewCandidates(doc):jpPreviewCandidates(doc,url,spec.scope);
+          previewCacheWrite(spec.key,images||[],spec.scope,revision);
+        }
+        if(token!==unreadPreviewToken||!slot.isConnected)return;
+        const picked=(images||[]).map(data=>previewSafeUrl(data.src,location.href)).find(Boolean);
+        if(!picked){slot.textContent='没有可用预览图';continue;}
+        slot.textContent='';
+        const img=document.createElement('img');
+        img.alt='预览图';img.decoding='async';img.referrerPolicy='no-referrer';
+        img.addEventListener('click',()=>openUrl((images.find(data=>previewSafeUrl(data.src,location.href)===picked)?.link)||picked));
+        slot.appendChild(img);
+        let fallback='';
+        try{const host=new URL(picked).hostname;if(spec.scope==='sukebei'||/(?:^|\.)imagetwist\.com$/i.test(host)){const u=new URL(picked);fallback='https://i0.wp.com/'+u.host+u.pathname+'?ssl=1';}}catch{}
+        const loaded=await loadDisplayedImage(img,picked,fallback,null);
+        if(token!==unreadPreviewToken)return;
+        if(!loaded.ok&&slot.isConnected)slot.textContent='图片未能加载';
+        if(usedNetwork)await new Promise(r=>setTimeout(r,700));
+      }catch(err){
+        if(token===unreadPreviewToken&&slot.isConnected)slot.textContent='预览读取失败';
+      }
+    }
   }
   function unreadSave(id){
     const state=loadState(),item=state.items[id];if(!item)return toast('该资料已不存在');
@@ -2044,6 +2145,7 @@
         <div class="gxt-sub">备份包含关注列表、点击次数、底库、已读 / NEW 状态、站外链接、自定义主入口、人工核对记录、失败项、断点和当前个人收藏（含本地封面）。旧版备份没有收藏时，恢复不会清除现有收藏。</div>`;
     }
     if(view.type==='home'||view.type==='cat')refreshSearch(state);
+    if(view.type==='unread'||view.type==='unread-record')startUnreadPreviews();else unreadPreviewToken++;
     renderNav(state,g);renderedViewKey=nextViewKey;if(bodyEl)bodyEl.scrollTop=scrollPositions.get(nextViewKey)||0;
     if(view.type==='unread'&&view.unreadVisit)view.unreadVisit.lastTop=bodyEl.scrollTop;
   }
@@ -2300,10 +2402,12 @@
     if(utc.getUTCFullYear()!==y||utc.getUTCMonth()!==mo-1||utc.getUTCDate()!==d)return '';
     return [String(y),String(mo).padStart(2,'0'),String(d).padStart(2,'0')].join('-');
   }
+  let monitorDayFormatter=null;
   function scanDay(timestamp){
     if(!Number.isFinite(Number(timestamp))||Number(timestamp)<=0)return '';
     try{
-      const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Number(timestamp)));
+      const formatter=monitorDayFormatter||(monitorDayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}));
+      const parts=formatter.formatToParts(new Date(Number(timestamp)));
       const values=Object.fromEntries(parts.map(p=>[p.type,p.value]));
       return values.year+'-'+values.month+'-'+values.day;
     }catch{return '';}
@@ -3002,6 +3106,12 @@
       if(action==='toggle-new'){setCollectionTab(view.key,onlyNew?'all':'new');return;}
       if(action==='mark-seen'){markSeenByKey(el.dataset.key);return;}
       if(action==='mark-all-seen'){markAllSeen();return;}
+      if(action==='unread-search'){if(el.dataset.url)openUrl(el.dataset.url);return;}
+      if(action==='unread-115'){
+        const link=validMagnetUri(loadState().items[el.dataset.id]?.magnet);
+        if(link)reportBrowser115Handoff(tryBrowser115Handoff(link,el,event.isTrusted===true));
+        return;
+      }
       if(action==='seen-item'){
         const state=loadState(),it=state.items[el.dataset.id];
         if(it&&!it.monitorReview){const desired=el.dataset.seen!=='1';
@@ -3143,7 +3253,7 @@
   }
   function previewShape(entries){return entries.map(e=>mediaKind(e.value)).join('|');}
   function previewRuleKey(scope){return scope==='en'?PREVIEW_RULE_KEY:STORE_KEY+'_'+scope+'_preview_rules_v1';}
-  function previewCacheKey(scope){return scope==='en'?PREVIEW_CACHE_KEY:STORE_KEY+'_'+scope+'_preview_urls_'+(scope==='sukebei'?'v2':'v1');}
+  function previewCacheKey(scope){return scope==='en'?PREVIEW_CACHE_KEY:STORE_KEY+'_'+scope+'_preview_urls_'+(scope==='sukebei'?'v7':'v1');}
   function previewRules(scope='en'){
     try{
       const v=GM_getValue(previewRuleKey(scope),{});
@@ -3651,14 +3761,16 @@
     button.addEventListener('click',()=>openUrl(link||url));
     const img=document.createElement('img');img.alt='预览图';img.decoding='async';img.referrerPolicy='no-referrer';
     button.appendChild(img);gallery.appendChild(button);cell.appendChild(gallery);moveRowToolsLast(cell);
-    const loaded=await loadDisplayedImage(img,url,item.scope==='sukebei'?'':thumb,signal);
+    let imageFallback=item.scope==='sukebei'?'':thumb;
+    if(item.scope==='sukebei'){try{const u=new URL(url);imageFallback='https://i0.wp.com/'+u.host+u.pathname+'?ssl=1';}catch{imageFallback='';}}
+    const loaded=await loadDisplayedImage(img,url,imageFallback,signal);
     if(loaded.cancelled||signal?.aborted){gallery.remove();img.removeAttribute('src');return 'cancelled';}
     if(!previewItemCurrent(item)||!item.cell.contains(gallery)||revision!==previewRules(item.scope||'en').revision){gallery.remove();img.removeAttribute('src');return 'skipped';}
     if(!loaded.ok||!gallery.isConnected){
       gallery.dataset.gxtLoadState='failed';button.remove();img.removeAttribute('src');label.textContent='图片未能加载 · 可打开原详情';
       return 'failed';
     }
-    gallery.dataset.gxtLoadState=loaded.fallback?'fallback':'loaded';label.textContent=loaded.fallback?'仅加载了备用缩略图 · 内容未核实':item.scope==='sukebei'?'自动匹配图片 · 内容未核实':'图片已加载 · 点击查看原图';
+    gallery.dataset.gxtLoadState=loaded.fallback?'fallback':'loaded';label.textContent=loaded.fallback?'仅加载了备用缩略图 · 内容未核实':item.scope==='sukebei'?'全片预览 · 点击查看原图':'图片已加载 · 点击查看原图';
     dedupePreviewRows(item.row.parentElement);return loaded.fallback?'fallback':'shown';
   }
   function previewStatus(s,message=''){
@@ -3706,7 +3818,7 @@
             const {doc,url}=await fetchHtml(item.url);
             if(!await waitForPreviewReady(s)||s.stopped||s.paused)break;
             if(!samePreviewPage(item.url,url))throw new RequestError('详情页地址与当前项目不匹配',item.url,'PREVIEW_MISMATCH');
-            images=scope==='en'?await resolvePreviewImages(previewCandidates(doc,url,item.uploader)):scope==='sukebei'?sukebeiPreviewCandidates(doc):jpPreviewCandidates(doc,url,scope);
+            images=scope==='en'?await resolvePreviewImages(previewCandidates(doc,url,item.uploader)):scope==='sukebei'?await sukebeiPreviewCandidates(doc):jpPreviewCandidates(doc,url,scope);
             if(s.stopped)break;
             previewCacheWrite(item.key,images,scope,revision);
           }
@@ -3766,7 +3878,10 @@
     const found=[],seen=new Set();
     const add=(url,alt)=>{
       const src=previewSafeUrl(String(url||'').replace(/[),.;]+$/,''),location.href);
-      if(!src||seen.has(src)||!directImageUrl(src))return;
+      let host='';
+      try{host=new URL(src).hostname;}catch{host='';}
+      const twist=/(?:^|\.)imagetwist\.com$/i.test(host);
+      if(!src||seen.has(src)||!(directImageUrl(src)||twist))return;
       seen.add(src);found.push({src,alt:String(alt||'')});
     };
     const md=/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/gi;
@@ -3782,10 +3897,49 @@
     // Alt text is unreliable: the real sheet is often labeled "Visit javcall.com",
     // while static_flyer.jpg is the ad. Decide from the file name only.
     if(/static[_-]?flyer|banner|logo|avatar|favicon|emoji|pixel|spacer|button/.test(name))return -1;
-    if(/_(?:s|thumb|thumbnail|small|sample)\.(?:jpe?g|png|webp|gif|avif)$/.test(name))return 8;
-    return 40;
+    if(/_s\.(?:jpe?g|png|webp|gif|avif)$/.test(name))return 80;
+    if(/_preview\.(?:jpe?g|png|webp|gif|avif)$/.test(name)||/(?:^|\.)imagetwist\.com$/i.test((()=>{try{return new URL(item.src).hostname;}catch{return '';}})()))return 78;
+    if(/contact|screenshot|timeline|全片/.test(name))return 70;
+    if(/_(?:thumb|thumbnail|small|sample)\.(?:jpe?g|png|webp|gif|avif)$/.test(name))return 10;
+    return 30;
   }
-  function sukebeiPreviewCandidates(doc){
+  async function sukebeiDirectImage(pageUrl){
+    let src=previewSafeUrl(pageUrl,location.href);
+    for(let hop=0;hop<5&&src;hop++){
+      let path='';
+      try{path=new URL(src).pathname;}catch{return '';}
+      if(/\/uploads\/users\//i.test(path))return src;
+      let res;
+      try{res=await fetchWithTimeout(src,15000,false);}catch{return '';}
+      const headers=String(res.headers||'');
+      const text=String(res.text||'');
+      const loc=(headers.match(/(?:^|\n)location:\s*(\S+)/i)||[])[1];
+      const nextUrl=loc||(res.url&&res.url!==src?res.url:'');
+      if((res.status>=300&&res.status<400)||(nextUrl&&!text)){
+        const next=previewSafeUrl(nextUrl,src);
+        if(!next||next===src)return '';
+        src=next;continue;
+      }
+      if(/content-type:\s*image\//i.test(headers)&&directImageUrl(src))return src;
+      const raw=[...text.matchAll(/\[img\](https?:\/\/[^\[\]\s"'<>]+)\[\/img\]/gi)].map(m=>m[1]);
+      const tags=[...text.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)].map(m=>m[1]);
+      const pics=[...text.matchAll(/<img[^>]*class=["'][^"']*\bpic\b[^"']*["'][^>]*src=["']([^"']+)["']|<img[^>]*src=["']([^"']+)["'][^>]*class=["'][^"']*\bpic\b[^"']*["']/gi)].map(m=>m[1]||m[2]);
+      const loose=[...text.matchAll(/https?:\/\/[^"'\\\s<>]+\/uploads\/users\/[^"'\\\s<>]+?\.(?:jpe?g|png|webp)/gi)].map(m=>m[0]);
+      const twist=[...text.matchAll(/https?:\/\/img\d*\.imagetwist\.com\/i\/\d+\/[^"'\\\s<>]+?\.(?:jpe?g|png|webp)/gi)].map(m=>m[0]);
+      const found=[...pics,...raw,...tags,...loose,...twist].map(u=>previewSafeUrl(u,res.url||src)).filter(Boolean);
+      const clean=u=>{try{const x=new URL(u);const hit=x.pathname.match(/\/i\/\d+\/[^/]+\.(?:jpe?g|png|webp)/i);if(!hit||/\/th\//i.test(x.pathname))return '';return x.origin+hit[0];}catch{return '';}};
+      const storage=found.find(u=>{try{const p=new URL(u).pathname;return /\/uploads\/users\//i.test(p)&&directImageUrl(u)&&!/avatar|favicon|logo|flags?\//i.test(p);}catch{return false;}});
+      if(storage)return storage;
+      const sheet=found.map(clean).find(Boolean);
+      if(sheet)return sheet;
+      const full=found.find(u=>/\/i\/\d+\//i.test(u)&&!/\/th\//i.test(u)&&directImageUrl(u));
+      if(full)return clean(full)||full;
+      if(/content-type:\s*image\//i.test(headers))return src;
+      return '';
+    }
+    return '';
+  }
+  async function sukebeiPreviewCandidates(doc){
     const el=doc.querySelector('#torrent-description');
     if(!el)return [];
     const base=doc.baseURI||location.href;
@@ -3795,13 +3949,17 @@
     })).filter(x=>x.src&&directImageUrl(x.src));
     // Fetched detail HTML is raw Markdown, not 1337-style <img> tags. The live page
     // renders those URLs later, so read the source text when no image nodes exist.
-    const list=(fromImg.length?fromImg:sukebeiImageCandidates(el.textContent||''))
+    const ranked=(fromImg.length?fromImg:sukebeiImageCandidates(el.textContent||''))
       .map(x=>({...x,score:sukebeiPreviewScore(x)})).filter(x=>x.score>0)
       .sort((a,b)=>b.score-a.score);
-    const best=list[0];
-    if(!best)return [];
-    const display=previewSafeUrl(best.src,location.href);
-    return display?[{src:display,link:display}]:[];
+    const sheets=ranked.filter(x=>x.score>=70);
+    const list=sheets.length?sheets.slice(0,2):ranked.slice(0,1);
+    const out=[];
+    for(const item of list){
+      const direct=previewSafeUrl(await sukebeiDirectImage(item.src),location.href);
+      if(direct&&directImageUrl(direct)&&!out.some(x=>x.src===direct))out.push({src:direct,link:item.src});
+    }
+    return out;
   }
   function init1337Previews(){
     if(!is1337SearchPage()||previewSession)return;
@@ -3908,6 +4066,11 @@
       else {s.paused=true;s.reason='手动暂停';s.imageAbort?.abort();previewStatus(s);}
     });
     verify.addEventListener('click',()=>{if(s.verifyUrl)openUrl(s.verifyUrl);});
+    const keptRevision=previewRules('sukebei').revision;
+    for(const item of items){
+      const cached=previewCacheRead(item.key,'sukebei');
+      if(cached&&cached.length)void drawPreview(item,cached,keptRevision,null);
+    }
     previewStatus(s);void runPreviewQueue(s);
   }
 
@@ -4146,6 +4309,7 @@
   window.addEventListener('popstate',()=>{if(!restoreListReturn())restoreSingleUnread();});
   setTimeout(injectFab,500);setTimeout(injectFab,1500);setTimeout(injectFab,3000);
   window.addEventListener('pagehide',()=>{
+    unreadPreviewToken++;
     if(previewSession){previewSession.stopped=true;previewSession.imageAbort?.abort();}
     if(unreadScrollTimer!==null){clearTimeout(unreadScrollTimer);unreadScrollTimer=null;}
     if(pendingReads.size)persistPendingReads();
