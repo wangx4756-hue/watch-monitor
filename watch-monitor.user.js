@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.48
+// @version      1.8.49
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制。未读页补预览、115 和搜索。
@@ -568,7 +568,7 @@
   function collectionName(state,key){return entryByKey(state,key)?.name||key.split('::').slice(1).join('::')||key;}
   function collectionCardHtml(x,state,key,detail=false){
     const names=x.keys.map(k=>collectionName(state,k));
-    return `<div class="gxt-item">${collectionBatch&&!detail?`<button class="gxt-btn ${collectionSelected.has(x.id)?'blue':''}" data-action="collection-select" data-id="${esc(x.id)}" aria-pressed="${collectionSelected.has(x.id)}">${collectionSelected.has(x.id)?'✓ 已选':'选择'}</button>`:''}<div class="gxt-item-title" ${detail?'':`data-action="record-open" data-kind="saved" data-id="${esc(x.id)}" data-key="${esc(key||'')}"`}>${esc(x.title)}</div><div class="gxt-item-meta"><span class="gxt-pill">${esc(COLLECTION_STATUS[x.status]||'待整理')}</span>${x.date?`<span class="gxt-pill">${esc(x.date)}</span>`:''}${names.length?`<span class="gxt-pill">${esc(names.join(' · '))}</span>`:''}</div>${x.cover?`<img loading="lazy" alt="本地资料封面" src="${esc(x.cover)}" style="display:block;width:100%;height:auto;max-height:${detail?60:28}vh;object-fit:contain;margin-top:8px;border-radius:10px">`:''}${detail&&x.location?`<div class="gxt-sub" style="overflow-wrap:anywhere">位置：${esc(x.location)}</div>`:''}${detail&&x.note?`<div class="gxt-sub" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.note)}</div>`:''}<div class="gxt-item-actions">${detail?`${x.url?`<button data-action="open-url" data-url="${esc(x.url)}">打开资料 ↗</button>`:''}<button data-action="collection-edit" data-id="${esc(x.id)}" data-key="${esc(key||'')}">编辑 / 换封面</button><button data-action="collection-delete" data-id="${esc(x.id)}" data-key="${esc(key||'')}">删除收藏</button>`:`<button class="primary" data-action="record-open" data-kind="saved" data-id="${esc(x.id)}" data-key="${esc(key||'')}">查看详情 ›</button>`}</div></div>`;
+    return `<div class="gxt-item">${collectionBatch&&!detail?`<button class="gxt-btn ${collectionSelected.has(x.id)?'blue':''}" data-action="collection-select" data-id="${esc(x.id)}" aria-pressed="${collectionSelected.has(x.id)}">${collectionSelected.has(x.id)?'✓ 已选':'选择'}</button>`:''}<div class="gxt-item-title" ${detail?'':`data-action="record-open" data-kind="saved" data-id="${esc(x.id)}" data-key="${esc(key||'')}"`}>${esc(x.title)}</div><div class="gxt-item-meta"><span class="gxt-pill">${esc(COLLECTION_STATUS[x.status]||'待整理')}</span>${x.date?`<span class="gxt-pill">${esc(x.date)}</span>`:''}${names.length?`<span class="gxt-pill">${esc(names.join(' · '))}</span>`:''}</div>${x.cover?`<img loading="lazy" alt="本地资料封面" src="${esc(x.cover)}" style="display:block;width:auto;max-width:100%;height:auto;max-height:${detail?60:28}vh;object-fit:contain;object-position:center;margin:8px auto 0;border-radius:10px;image-rendering:auto">`:''}${detail&&x.location?`<div class="gxt-sub" style="overflow-wrap:anywhere">位置：${esc(x.location)}</div>`:''}${detail&&x.note?`<div class="gxt-sub" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.note)}</div>`:''}<div class="gxt-item-actions">${detail?`${x.url?`<button data-action="open-url" data-url="${esc(x.url)}">打开资料 ↗</button>`:''}<button data-action="collection-edit" data-id="${esc(x.id)}" data-key="${esc(key||'')}">编辑 / 换封面</button><button data-action="collection-delete" data-id="${esc(x.id)}" data-key="${esc(key||'')}">删除收藏</button>`:`<button class="primary" data-action="record-open" data-kind="saved" data-id="${esc(x.id)}" data-key="${esc(key||'')}">查看详情 ›</button>`}</div></div>`;
   }
   function collectionFiltered(state,archive,key='',cat=''){
     const q=collectionQuery.normalize('NFKC').trim().toLowerCase();
@@ -1618,8 +1618,9 @@
       .gxt-unread-tools button[data-active="1"]{background:#fef3c7;color:#79510e;border-color:#e8c66f}
       .gxt-unread-tools button[data-action="unread-local"]{background:#fff;color:#235c47;border-color:#c0dece}
       .gxt-unread-tools button[data-action="unread-search"],.gxt-unread-tools button[data-action="unread-115"],.gxt-unread-tools button[data-action="prepare-115"]{background:#edf3ff;color:#205caa;border-color:#aac4ef}
-      .gxt-unread-preview{margin-top:10px}
-      .gxt-unread-preview img{display:block;width:100%;height:auto;border-radius:8px;background:#f4f7f5}
+      .gxt-unread-preview{box-sizing:border-box;width:100%;min-width:0;max-width:1200px;margin:10px auto 0;text-align:center;overflow:hidden}
+      .gxt-unread-preview img{display:block!important;box-sizing:border-box!important;width:auto!important;min-width:0!important;max-width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;aspect-ratio:auto!important;object-fit:contain!important;object-position:center!important;margin-inline:auto!important;border-radius:8px;image-rendering:auto!important}
+      @media(max-width:800px){.gxt-unread-preview{width:calc(100% + 12px);max-width:none;margin-inline:-6px}}
       .gxt-unread-tools button:disabled{opacity:.48;cursor:default}
       .gxt-unread-tools button:focus-visible,.gxt-unread-list-row .gxt-item-title:focus-visible{outline:2px solid #16805b;outline-offset:2px}
       .gxt-magnet{font-size:12px;color:#444;word-break:break-all;margin-top:8px;background:#f8fafc;border-radius:8px;padding:8px;border:1px dashed #d7dee8}
@@ -4077,10 +4078,10 @@
          Keep links and every original result column at their existing widths. */
       tr.gxt-preview-row>td{padding:4px!important;background:#f2f8f3!important;min-width:0!important;max-width:0!important;overflow:hidden!important;box-sizing:border-box}
       tr.gxt-preview-row{max-width:100%}
-      .gxt-preview-gallery{display:flex;clear:both;flex-direction:column;align-items:center;gap:4px;contain:inline-size;box-sizing:border-box;width:100%;min-width:0!important;max-width:min(100%,98vw,960px);margin:8px auto 4px;overflow:hidden;border-radius:8px;padding:0}
+      .gxt-preview-gallery{display:flex;clear:both;flex-direction:column;align-items:center;gap:4px;contain:inline-size;box-sizing:border-box;width:100%;min-width:0!important;max-width:min(100%,calc(100vw - 12px),1200px);margin:8px auto 4px;overflow:hidden;border-radius:8px;padding:0}
       .gxt-preview-gallery .gxt-preview-label{font:12px/1.4 system-ui,sans-serif;color:#4e6856;text-align:center}
       .gxt-preview-gallery a,.gxt-preview-gallery .gxt-preview-open{display:block;box-sizing:border-box;width:100%;min-width:0!important;max-width:100%;text-align:center;background:transparent!important;border:0!important;padding:0!important;margin:0!important}
-      .gxt-preview-gallery img{display:block;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;max-height:none!important;border-radius:6px;object-fit:contain}
+      .gxt-preview-gallery img{display:block!important;box-sizing:border-box!important;width:auto!important;min-width:0!important;max-width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;aspect-ratio:auto!important;object-fit:contain!important;object-position:center!important;margin-inline:auto!important;border-radius:6px;image-rendering:auto!important}
       .gxt-readable-title{font-size:18px!important;font-weight:700!important;line-height:1.4!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;max-width:100%!important}
       .gxt-title-person{color:#7042b6!important;background:#f4ecff;border-radius:3px}
       .gxt-title-series{color:#08734b!important;background:#e6f6ee;border-radius:3px}
@@ -4126,10 +4127,10 @@
         .gxt-preview-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#eef8f1;border:1px solid #c4e3d0;color:#096740;border-radius:10px;padding:9px;margin:8px 0;font:13px/1.4 system-ui,sans-serif}
         .gxt-preview-toolbar button{flex:0 0 auto;background:white;border:1px solid #8bc8a2;color:#086a42;border-radius:8px;padding:5px 10px;font:600 13px system-ui,sans-serif}
         .gxt-preview-toolbar [hidden]{display:none!important}
-        .gxt-preview-gallery{display:flex;clear:both;flex-direction:column;align-items:center;gap:4px;contain:inline-size;box-sizing:border-box;width:100%;min-width:0!important;max-width:min(100%,98vw,960px);margin:8px auto 4px;overflow:hidden;border-radius:8px;padding:0}
+        .gxt-preview-gallery{display:flex;clear:both;flex-direction:column;align-items:center;gap:4px;contain:inline-size;box-sizing:border-box;width:100%;min-width:0!important;max-width:min(100%,calc(100vw - 12px),1200px);margin:8px auto 4px;overflow:hidden;border-radius:8px;padding:0}
         .gxt-preview-gallery .gxt-preview-label{font:12px/1.4 system-ui,sans-serif;color:#4e6856;text-align:center}
         .gxt-preview-gallery .gxt-preview-open{display:block;box-sizing:border-box;width:100%;min-width:0!important;max-width:100%;text-align:center;background:transparent!important;border:0!important;padding:0!important;margin:0!important}
-        .gxt-preview-gallery img{display:block;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;max-height:none!important;border-radius:6px;object-fit:contain}
+        .gxt-preview-gallery img{display:block!important;box-sizing:border-box!important;width:auto!important;min-width:0!important;max-width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;aspect-ratio:auto!important;object-fit:contain!important;object-position:center!important;margin-inline:auto!important;border-radius:6px;image-rendering:auto!important}
       `;
       document.documentElement.appendChild(style);
     }
@@ -4190,9 +4191,9 @@
         .gxt-jp-card .gxt-title-person{color:#7042b6!important;background:#f4ecff;border-radius:3px}
         .gxt-jp-card .gxt-title-series{color:#08734b!important;background:#e6f6ee;border-radius:3px}
         .gxt-jp-card .gxt-title-date{color:#a5520a!important;background:#fff1df;border-radius:3px}
-        .gxt-jp-card .gxt-jp-cover-frame{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;max-height:none!important;min-height:0!important;aspect-ratio:auto!important;padding:0!important;overflow:visible!important}
-        .gxt-jp-card img.gxt-jp-cover{display:block!important;box-sizing:border-box!important;position:static!important;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;max-height:none!important;object-fit:contain!important;transform:none!important}
       }
+      .gxt-jp-card .gxt-jp-cover-frame{box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;max-height:none!important;min-height:0!important;aspect-ratio:auto!important;padding:0!important;overflow:visible!important}
+      .gxt-jp-card img.gxt-jp-cover{display:block!important;box-sizing:border-box!important;position:static!important;width:auto!important;min-width:0!important;max-width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;aspect-ratio:auto!important;object-fit:contain!important;object-position:center!important;margin-inline:auto!important;transform:none!important;image-rendering:auto!important}
     `;
     document.documentElement.appendChild(style);
   }
