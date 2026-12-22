@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.28
+// @version      1.8.29
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
@@ -592,9 +592,22 @@
     archive.recent=[{kind,id,key,at:Date.now()},...archive.recent.filter(x=>x.kind!==kind||x.id!==id)].slice(0,60);saveCollection(archive);
     const readId=kind==='scan'?id:archive.items[id]?.sourceId;
     if(readId){
-      try{markOpenedRead(readId,kind==='scan'&&view.type==='unread');}catch(err){console.warn('[gxt] auto-read',err);toast('已打开详情，当前未能保存已读状态');}
+      try{markOpenedRead(readId,kind==='scan'&&(view.type==='unread'||view.type==='detail'&&onlyNew),kind==='scan'&&view.type==='detail'?view.key:'');}catch(err){console.warn('[gxt] auto-read',err);toast('已打开详情，当前未能保存已读状态');}
     }
     view={type:'record',kind,id,key,parent:view};render();
+  }
+  // Reuse the watch's existing navigation entry, not a new per-record query.
+  // Opening a list does not imply that the user has viewed this record.
+  function openExistingWatchList(id){
+    const state=loadState(),item=state.items[id];
+    if(!item||item.source!=='1337x')return toast('原列表不可用，请点击标题查看本地详情');
+    const entries=recordKeys(state,id).map(key=>entryByKey(state,key)).filter(e=>e?.region==='en');
+    const entry=entries.find(e=>e.catId===item.catId&&e.name===item.keyword)||entries[0];
+    if(!entry)return toast('找不到所属关注，请点击标题查看本地详情');
+    const url=validNavigationEntry(watchNavigationUrl(state,entry));
+    if(!url)return toast('列表入口无效，请点击标题查看本地详情');
+    if(scanning)return toast('请先停止或完成当前扫描');
+    location.assign(url);
   }
   function recordBack(){view=view.parent||{type:'collection'};render();}
   function recordStatus(id,status){if(!has(COLLECTION_STATUS,status))return;const a=loadCollection();if(!has(a.items,id))return;a.items[id].status=status;a.items[id].updatedAt=Date.now();saveCollection(a);render();}
@@ -800,11 +813,10 @@
   }
   function entryStats(state,e) {
     const k=keyOf(e);
-    let total=0,fresh=0;
-    for(const id of state.keywordItems[k]||[]){
-      const it=state.items[id];if(!it)continue;
-      total++;if(it.isNew&&!it.seen)fresh++;
-    }
+    const ids=state.keywordItems[k]||[];
+    let total=0;
+    for(const id of ids)if(state.items[id])total++;
+    const fresh=groupedUnreadRecords(state,ids).length;
     return {total:Math.max(total,Number(state.counts[k])||0),fresh};
   }
   function listedIds(state) {
@@ -821,7 +833,14 @@
       .replace(/\(\s*\)|\[\s*\]|\{\s*\}/g,' ')
       .replace(/[._\s]+/g,' ').replace(/(?:\s*[-–—]\s*)+$/,'').trim();
     const day=monitorDay(it?.date);
-    const key=day&&title.length>=6&&qualityTags.size<=1&&['en','jp'].includes(it.region)&&!it.monitorReview?JSON.stringify([it.region,day,title]):'';
+    // A partial date is not a release date. Match the displayed month/day
+    // within a discovery year; never invent a publication year.
+    const rawDate=String(it?.date||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+    const discovered=scanDay(it?.addedAt);
+    const partial=rawDate.match(/^(?:(?:\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?$/i);
+    const labelDay=partial?partial[1].slice(0,3)+'-'+String(Number(partial[2])).padStart(2,'0'):'';
+    const dateKey=day?'date:'+day:labelDay&&discovered?'label:'+discovered.slice(0,4)+':'+labelDay:'';
+    const key=dateKey&&title.length>=6&&qualityTags.size<=1&&['en','jp'].includes(it.region)&&!it.monitorReview?JSON.stringify([it.region,dateKey,title]):'';
     return {key,resolution};
   }
   function groupedUnreadRecords(state,ids=listedIds(state)){
@@ -831,7 +850,7 @@
       if(!it||!it.isNew||it.seen)continue;
       const meta=unreadVersionMeta(it),key=meta.key?'group:'+meta.key:'single:'+id;
       const at=Number(it.addedAt)||0,entry=groups.get(key);
-      if(!entry){groups.set(key,{ids:[id],primary:it,primaryId:id,resolution:meta.resolution,latestAt:at});continue;}
+      if(!entry){groups.set(key,{key,ids:[id],primary:it,primaryId:id,resolution:meta.resolution,latestAt:at});continue;}
       entry.ids.push(id);entry.latestAt=Math.max(entry.latestAt,at);
       if(meta.resolution>entry.resolution||meta.resolution===entry.resolution&&(at>(Number(entry.primary.addedAt)||0)||at===(Number(entry.primary.addedAt)||0)&&id<entry.primaryId)){
         entry.primary=it;entry.primaryId=id;entry.resolution=meta.resolution;
@@ -956,11 +975,11 @@
     const keys=item?recordKeys(state,item.fullId):[];
     const context={page,item,saved,keys,title:item?.title||saved?.title||'',scope:page.source==='1337x'?'en':'jp'};context.links=sharedReferenceLinks(state,archive,context);return context;
   }
-  function markOpenedRead(id,grouped=false){
+  function markOpenedRead(id,grouped=false,watchKey=''){
     const state=loadState(),it=state.items[id];
     if(!it||it.seen||!it.isNew||it.monitorReview)return false;
     if(scanning||gettingMagnet.size||foreignLease())throw new Error('正在扫描或请求，未修改已读');
-    const group=grouped?groupedUnreadRecords(state).find(g=>g.primaryId===id):null;
+    const group=grouped?groupedUnreadRecords(state,watchKey?(state.keywordItems[watchKey]||[]):undefined).find(g=>g.primaryId===id):null;
     const ids=group?.ids||[id],token=ids.length>1?leaseToken():'';
     for(const memberId of ids){
       const member=state.items[memberId];
@@ -1435,7 +1454,7 @@
       availability==='missing'?`<button data-action="retry-magnet" data-id="${esc(it.fullId)}">重新检查磁力</button>`:
       availability==='unknown'?`<button data-action="get-magnet" data-id="${esc(it.fullId)}">检查磁力</button><button data-action="prepare-115" data-id="${esc(it.fullId)}" title="${esc(BROWSER_115_HINT)}">115云下载</button>`:'';
 
-    if(view.type!=='record')return `<div class="gxt-item ${fresh?'fresh':''}"><div class="gxt-item-title" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">${esc(it.title)}</div><div class="gxt-item-meta">${fresh?'<span class="gxt-new">NEW</span>':it.seen?'<span class="gxt-pill">已读</span>':''}${unread&&groupSize>1?`<span class="gxt-pill">合并 ${groupSize} 条</span>`:''}${collected?'<span class="gxt-pill">☆ 已收藏</span>':''}${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}</div><div class="gxt-item-actions"><button class="primary" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">查看详情 ›</button></div></div>`;
+    if(view.type!=='record')return `<div class="gxt-item ${fresh?'fresh':''}"><div class="gxt-item-title" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">${esc(it.title)}</div><div class="gxt-item-meta">${fresh?'<span class="gxt-new">NEW</span>':it.seen?'<span class="gxt-pill">已读</span>':''}${unread&&groupSize>1?`<span class="gxt-pill">合并 ${groupSize} 条</span>`:''}${collected?'<span class="gxt-pill">☆ 已收藏</span>':''}${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}</div><div class="gxt-item-actions">${unread&&it.source==='1337x'?`<button class="primary" data-action="record-list" data-id="${esc(it.fullId)}">查看原列表 ›</button>`:`<button class="primary" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">查看详情 ›</button>`}</div></div>`;
     return `<div class="gxt-item ${fresh?'fresh':''}">
       <div class="gxt-item-title">${fresh?'● ':''}${esc(it.title)}</div>
       <div class="gxt-item-meta">
@@ -1549,8 +1568,9 @@
     if(view.type==='home'){
       topEl.innerHTML=`<div class="gxt-headline"><div><div class="gxt-title">关注更新库</div><div class="gxt-sub">本地数据 · ${esc(siteLabel)}</div></div><button class="gxt-close" data-action="close" aria-label="关闭">×</button></div>`;
       const cards=CATS.map(c=>{
-        const list=state.watchlist.filter(e=>e.catId===c.id);let fresh=0,total=0;
-        for(const e of list){const st=entryStats(state,e);fresh+=st.fresh;total+=st.total;}
+        const list=state.watchlist.filter(e=>e.catId===c.id);let total=0;
+        const fresh=groupedUnreadRecords(state,list.flatMap(e=>state.keywordItems[keyOf(e)]||[])).length;
+        for(const e of list)total+=entryStats(state,e).total;
         return `<button class="gxt-stat-card" data-action="open-cat" data-cat="${c.id}"><span class="gxt-stat-top"><span class="gxt-stat-mark" aria-hidden="true">${c.unit==='位'?'人':'▤'}</span><span class="big">${esc(c.label)}</span>${fresh?`<span class="gxt-badge">NEW ${fresh}</span>`:''}</span><span class="small">${list.length} ${c.unit} · 入库 ${total} 部</span></button>`;
       }).join('');
       const scan=scanOverview(state);
@@ -1581,7 +1601,7 @@
       const archive=loadCollection(),tab=archive.prefs[view.key]||'all',saved=collectionForKey(archive,view.key);
       onlyNew=tab==='new';
       let items=(state.keywordItems[view.key]||[]).map(id=>state.items[id]).filter(Boolean);
-      if(onlyNew)items=items.filter(it=>it.isNew&&!it.seen);
+      if(onlyNew)items=groupedUnreadRecords(state,state.keywordItems[view.key]||[]).map(g=>g.primary);
       items.sort((a,b)=>Number(b.isNew&&!b.seen)-Number(a.isNew&&!a.seen)||(b.addedAt||0)-(a.addedAt||0));
       const extHtml=showExt?`<div class="gxt-sub">按当前分类匹配；“索引”为网页检索，“待测”为未实测直达链接。</div><div class="gxt-ext-wrap">${extLinks(e,state).map(([name,url])=>`<button class="gxt-ext" data-action="open-url" data-url="${esc(url)}">${esc(name)} ↗</button>`).join('')}</div>`:'';
       topEl.innerHTML=`<div class="gxt-bar" style="margin-top:0"><button class="gxt-back" data-action="back-cat" data-cat="${e.catId}">← 返回</button><div class="gxt-bar-title">${esc(e.name)}</div><span style="font-size:13px;color:#666">${st.total} 部</span></div>`;
@@ -2016,6 +2036,7 @@
     const k=keyOf(entry),ids=new Set(state.keywordItems[k]||[]),now=Date.now();
     results=[...new Map(results.map(r=>[resultId(r),r])).values()];
     const guard=scanFreshGuard(state,entry,results,isFirstBaseline,now,sourceHint,coverage);
+    const priorUnreadKeys=new Set(groupedUnreadRecords(state).map(g=>g.key)),freshIds=[];
     // Only compare against previously read records belonging to this watch item.
     const priorItems=[...ids].map(id=>state.items[id]).filter(Boolean);
     const readFingerprints=new Set(priorItems.filter(it=>it.seen===true).map(readMatchFingerprint).filter(Boolean));
@@ -2033,7 +2054,7 @@
       const remember=(it,decision)=>{it.monitorReview={kind:decision.kind,reason:decision.reason,releaseDay:decision.day,foundAt:now,from:decision.from};};
       if(!existing){
         const it={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew:d.kind==='new',seen:false,addedAt:now-i,magnet:''};
-        if(d.kind==='new')fresh++;
+        if(d.kind==='new'){fresh++;freshIds.push(fullId);}
         else if(d.kind==='review'){review++;held++;remember(it,d);}
         else if(d.kind==='future'){future++;held++;remember(it,d);}
         else if(d.kind==='old'){old++;held++;}
@@ -2047,7 +2068,7 @@
           if(duplicateReason||(guard.strict&&d.kind!=='new')){
             it.isNew=false;delete it.monitorBaseline;
             remember(it,{...d,kind:'review',reason:duplicateReason||d.reason||'缺少可靠新增证据'});review++;held++;
-          }else{it.isNew=true;delete it[clearField];fresh++;}
+          }else{it.isNew=true;delete it[clearField];fresh++;freshIds.push(fullId);}
         };
         // Future records were already cached. Promote only when actually observed
         // again at or after their recorded release day, not merely when the clock changes.
@@ -2074,7 +2095,8 @@
       // Preserve the earlier cutoff and missing anchor across incomplete scans.
       state.jpScanSnapshots[guard.snapKey]={at:coverage.gap&&guard.lastCheck?guard.lastCheck:now,checkedAt:now,ids:headIds.length?headIds:guard.snapshot?.ids||[],gapIds:coverage.gap?coverage.gapIds||[]:[]};
     }
-    return {fresh,held,review,old,future,duplicate,baseline};
+    const groupedFresh=groupedUnreadRecords(state,freshIds).filter(g=>!priorUnreadKeys.has(g.key)).length;
+    return {fresh:groupedFresh,freshRecords:fresh,held,review,old,future,duplicate,baseline};
   }
   function pendingReviewIds(state){
     return listedIds(state).filter(id=>state.items[id]?.monitorReview?.kind==='review'&&!state.items[id].seen&&!state.items[id].isNew)
@@ -2591,6 +2613,7 @@
       if(action==='recent-clear'){if(confirm('清空最近浏览？不会删除资料。')){const a=loadCollection();a.recent=[];saveCollection(a);render();}return;}
       if(action==='collection-category'){resetCollectionFilters();view={type:'collection-cat',catId:el.dataset.cat};render();return;}
       if(action==='collection-key'){resetCollectionFilters();view={type:'collection-key',key:el.dataset.key,catId:el.dataset.cat};render();return;}
+      if(action==='record-list'){openExistingWatchList(el.dataset.id);return;}
       if(action==='record-open'){recordOpen(el.dataset.kind,el.dataset.id,el.dataset.key||'');return;}
       if(action==='record-back'){recordBack();return;}
       if(action==='reference-settings'){openReferenceSettings(el.dataset.scope);return;}
@@ -2701,7 +2724,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.28';
+  const PREVIEW_CONTROLLER_VERSION='1.8.29';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
