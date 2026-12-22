@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.33
+// @version      1.8.34
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制，不使用额外图片代理。
@@ -1466,6 +1466,18 @@
       .gxt-item-title{font-size:15px;font-weight:650;line-height:1.35;word-break:break-word}
       .gxt-item-meta{font-size:12.5px;color:#666;margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
       .gxt-pill{background:#f3f4f6;border-radius:999px;padding:2px 7px;font-size:12px;color:#555}
+      /* Same compact, wrapping action layout as the existing list toolbar. */
+      .gxt-unread-list-row{border:1px solid #dce7df;border-left:3px solid #dc3150;background:#fff;border-radius:10px;padding:12px;margin-bottom:10px}
+      .gxt-unread-list-row .gxt-item-title{font-size:18px;font-weight:700;line-height:1.4;white-space:normal;overflow-wrap:anywhere;word-break:normal;max-width:100%;color:#174e3d;cursor:pointer}
+      .gxt-unread-list-row .gxt-item-meta{margin-top:8px;font-size:13px}
+      .gxt-unread-list-row .gxt-pill{font-size:12px}
+      .gxt-unread-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+      .gxt-unread-tools button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:6px 10px;border-radius:8px;border:1px solid #a4dabc;background:#e6f6ee;color:#08734b;font:600 13px/1.25 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation}
+      .gxt-unread-tools button.primary{background:#087747;color:#fff;border-color:#087747}
+      .gxt-unread-tools button[data-active="1"]{background:#fef3c7;color:#79510e;border-color:#e8c66f}
+      .gxt-unread-tools button[data-action="unread-local"]{background:#fff;color:#235c47;border-color:#c0dece}
+      .gxt-unread-tools button:disabled{opacity:.48;cursor:default}
+      .gxt-unread-tools button:focus-visible,.gxt-unread-list-row .gxt-item-title:focus-visible{outline:2px solid #16805b;outline-offset:2px}
       .gxt-magnet{font-size:12px;color:#444;word-break:break-all;margin-top:8px;background:#f8fafc;border-radius:8px;padding:8px;border:1px dashed #d7dee8}
       .gxt-item-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
       .gxt-item-actions button,.gxt-item-actions .gxt-115-link{border:1px solid #d0d7de;background:#fff;border-radius:999px;padding:7px 11px;font-size:13px}
@@ -1548,6 +1560,7 @@
     topEl=root.querySelector('#gxt-top-inner');bodyEl=root.querySelector('#gxt-body');navEl=root.querySelector('#gxt-nav');progressEl=root.querySelector('#gxt-progress');pauseEl=root.querySelector('#gxt-pause');
     root.querySelector('#gxt-file-input').addEventListener('change',importBackupFile);
     root.addEventListener('click',onRootClick);
+    root.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('.gxt-unread-list-row .gxt-item-title[role="button"]')){event.preventDefault();event.target.click();}});
     root.addEventListener('input',onSearchInput);
   }
   function openPanel(){captureUpgradeBackup();ensureUI();root.style.display='flex';render();}
@@ -1557,6 +1570,39 @@
     if(location.hash===ENTRY_HASH)try{history.replaceState(history.state,'',location.pathname+location.search);}catch{}
   }
 
+  // Render the already stored records only. Keep the unread list independent
+  // of detail fetching and third-party media requests.
+  function unreadListRowHtml(group,state,archive){
+    const it=group.primary,id=it.fullId,keys=recordKeys(state,id),saved=findCollection(archive,it);
+    const key=keys.find(k=>{const e=entryByKey(state,k);return e?.catId===it.catId&&e.name===it.keyword;})||keys[0]||'';
+    const source=({'1337x':'1337x','javdb':'JAVDB','sukebei':'Sukebei','fc2db':'FC2DB'})[it.source]||'';
+    const btn=(action,label,classes='',active=false,disabled=false)=>`<button type="button" class="${classes}" data-action="${action}" data-id="${esc(id)}" data-key="${esc(key)}" data-active="${active?1:0}" ${disabled?'disabled':''}>${esc(label)}</button>`;
+    const details=`<button type="button" class="primary" data-action="${it.source==='1337x'?'record-list':'record-open'}" data-kind="scan" data-id="${esc(id)}" data-key="${esc(key)}">${it.source==='1337x'?'查看原列表 ›':'查看详情 ›'}</button>`;
+    const pill=value=>value?`<span class="gxt-pill">${esc(value)}</span>`:'';
+    return `<article class="gxt-unread-list-row" data-unread-row="${esc(id)}">
+      <div class="gxt-item-title" role="button" tabindex="0" data-action="record-open" data-kind="scan" data-id="${esc(id)}" data-key="${esc(key)}">${esc(it.title)}</div>
+      <div class="gxt-item-meta"><span class="gxt-new">NEW</span>${pill(it.date)}${pill(it.size)}${pill(source)}${group.ids.length>1?pill('合并 '+group.ids.length+' 条'):''}</div>
+      <div class="gxt-unread-tools">
+        ${details}
+        ${btn('unread-save',saved?'★ 已收藏':'☆ 收藏','',!!saved,!saved&&!keys.length)}
+        <button type="button" data-action="seen-item" data-id="${esc(id)}" data-seen="0">标为已读</button>
+        ${btn('unread-copy-title','复制标题')}
+        ${btn('unread-local','查本地资料')}
+      </div>
+    </article>`;
+  }
+  function unreadSave(id){
+    const state=loadState(),item=state.items[id];if(!item)return toast('该资料已不存在');
+    const archive=loadCollection(),saved=findCollection(archive,item),keys=recordKeys(state,id);
+    if(saved){
+      if(!confirm('取消此条收藏？不会删除扫描库或实际文件。'))return;
+      delete archive.items[saved.id];saveCollection(archive);toast('已取消收藏');
+    }else{
+      if(!nativeBookmark({item,keys,saved:null},archive))return toast('未找到所属关注，无法收藏');
+      saveCollection(archive);toast('已收藏，关联 '+keys.length+' 项关注');
+    }
+    render();
+  }
   function itemHtml(it,keyword,unread=false,collected=false,groupSize=1) {
     const fresh=it.isNew&&!it.seen;
     const availability=downloadAvailability(it);
@@ -1735,7 +1781,7 @@
         ${items.map(it=>itemHtml(it,e.name,false,!!saved.find(x=>x.sourceId===it.fullId||!!x.url&&x.url===validNavigationEntry(it.url)))).join('')||`<div class="gxt-empty">${onlyNew?'当前没有未读新种':'还没有入库条目。先去当前站点点底部“扫描当前站”建立底库。'}</div>`}`;
     }else if(view.type==='collection'){
       const archive=loadCollection();
-      topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">我的收藏</div><div class="gxt-sub">'+Object.keys(archive.items).length+' 条个人资料</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
+      topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">我的收藏</div><div class="gxt-sub">'+Object.keys(archive.items).length+' 条个人资料</div></div>'+(view.parent?.type==='unread'?'<button class="gxt-back" data-action="record-back">← 返回未读</button>':'<button class="gxt-back" data-action="back-home">← 首页</button>')+'</div>';
       bodyEl.innerHTML=collectionHomeHtml(state,archive);
     }else if(view.type==='collection-cat'){
       const archive=loadCollection(),c=categoryOf(view.catId),groups=collectionGroups(state,archive,view.catId);
@@ -1770,7 +1816,7 @@
       const archive=loadCollection();
       const groups=groupedUnreadRecords(state),rawCount=groups.reduce((n,g)=>n+g.ids.length,0);
       topEl.innerHTML=`<div class="gxt-title">未读新种</div><div class="gxt-sub">共 ${groups.length} 条未读${rawCount>groups.length?` · 合并 ${rawCount-groups.length} 条重复记录`: ''} · 不删除原记录</div><div class="gxt-bar"><button class="gxt-back" data-action="back-home">← 返回首页</button><div class="gxt-bar-title">未读 ${groups.length}</div></div>`;
-      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${groups.map(g=>itemHtml(g.primary,g.primary.keyword,true,!!findCollection(archive,g.primary),g.ids.length)).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
+      bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}`;
     }else if(view.type==='scan-picker'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">选择扫描区域</div><div class="gxt-sub">选择后直接开始或打开对应扫描站</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${scanPickerHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn" data-action="go-scans">扫描记录</button></div>`;
@@ -2732,6 +2778,12 @@
       if(action==='collection-category'){resetCollectionFilters();view={type:'collection-cat',catId:el.dataset.cat};render();return;}
       if(action==='collection-key'){resetCollectionFilters();view={type:'collection-key',key:el.dataset.key,catId:el.dataset.cat};render();return;}
       if(action==='record-list'){openExistingWatchList(el.dataset.id);return;}
+      if(action==='unread-save'){unreadSave(el.dataset.id);return;}
+      if(action==='unread-copy-title'){const item=loadState().items[el.dataset.id];if(item)copyText(item.title,'已复制资料标题');else toast('该资料已不存在');return;}
+      if(action==='unread-local'){
+        const item=loadState().items[el.dataset.id];if(!item)return toast('该资料已不存在');
+        resetCollectionFilters();collectionQuery=item.title;view={type:'collection',parent:view};render();return;
+      }
       if(action==='record-open'){recordOpen(el.dataset.kind,el.dataset.id,el.dataset.key||'');return;}
       if(action==='record-back'){recordBack();return;}
       if(action==='reference-settings'){openReferenceSettings(el.dataset.scope);return;}
@@ -2842,7 +2894,7 @@
   const PREVIEW_CACHE_KEY=STORE_KEY+'_1337_preview_urls_v4';
   const PREVIEW_RULE_KEY=STORE_KEY+'_1337_preview_rules_v1';
   const PREVIEW_MAX_ROWS=30, PREVIEW_MAX_IMAGES=1, PREVIEW_DELAY=1450, PREVIEW_BATCH_SIZE=8;
-  const PREVIEW_CONTROLLER_VERSION='1.8.33';
+  const PREVIEW_CONTROLLER_VERSION='1.8.34';
   const PREVIEW_CACHE_SCHEMA=2;
   let previewSession=null;
   function is1337SearchPage(){
