@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.8.49
+// @version      1.8.50
 // @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/main/watch-monitor.user.js
 // @description  安全维护：完整升级快照，保留旧快照与已读保护，暂停及后台请求控制。未读页补预览、115 和搜索。
@@ -179,8 +179,8 @@
     s.clickStats=record(s.clickStats);
     // A manual entrance is a local bookmark, never a parser or a scan endpoint.
     const entrances=record(s.navigationEntries);s.navigationEntries={};
-    for(const scope of ['en','jp','fc2','en2']){const url=validNavigationEntry(entrances[scope]);if(url)s.navigationEntries[scope]=url;}
-    s.supplementalChecks=Array.isArray(s.supplementalChecks)?s.supplementalChecks.filter(x=>isRecord(x)&&typeof x.id==='string'&&!!validNavigationEntry(x.url)&&Number.isFinite(x.openedAt)&&x.openedAt>0).map(x=>({id:x.id,url:validNavigationEntry(x.url),openedAt:x.openedAt,checkedAt:Number.isFinite(x.checkedAt)&&x.checkedAt>=x.openedAt?x.checkedAt:0,result:['update','same','failed'].includes(x.result)&&Number.isFinite(x.checkedAt)&&x.checkedAt>=x.openedAt?x.result:''})).slice(0,30):[];
+    for(const scope of ['en','jp','fc2','en2','jp2']){const url=validNavigationEntry(entrances[scope]);if(url)s.navigationEntries[scope]=url;}
+    s.supplementalChecks=normalizeSupplementalChecks(s.supplementalChecks);
     for(const [k,v] of Object.entries(s.clickStats)){
       const n=Number(isRecord(v)?v.count:v);
       if(!Number.isFinite(n)||n<0)delete s.clickStats[k];
@@ -440,7 +440,7 @@
   function scopeHere(){return isEnSite()?'en':isJpSite()?'jp':(isFc2dbSite()||isSukebeiSite())?'fc2':null;}
   function scopeFor(e){return e.region==='en'?'en':isFc2(e)?'fc2':'jp';}
   function scopeEntries(state,scope){return state.watchlist.filter(e=>scope==='en'?e.region==='en':scope==='jp'?e.region==='jp':scope==='fc2'?e.region==='jp'&&isFc2(e):false);}
-  function scopeLabel(scope){return scope==='en'?'欧美':scope==='en2'?'欧美二':scope==='jp'?'日本':'FC2';}
+  function scopeLabel(scope){return scope==='en'?'欧美':scope==='en2'?'欧美二':scope==='jp'?'日本':scope==='jp2'?'日本副站':'FC2';}
   function scopeUrl(scope){return scope==='en'?(isEnSite()?location.origin+'/':'https://1337x.to/'):scope==='jp'?(isJpSite()?location.origin+'/':'https://javdb.com/'):FC2_URL;}
   function validNavigationEntry(value){
     if(typeof value!=='string')return '';
@@ -478,10 +478,10 @@
   }
   function referenceLabel(link){return link.url.includes(REFERENCE_TOKEN)?(/(?:搜索|检索|下载)$/.test(link.name)?link.name:link.name+' 检索'):link.name+' ↗';}
   function customNavigationEntry(state,scope){
-    return ['en','jp','fc2','en2'].includes(scope)?validNavigationEntry(state.navigationEntries?.[scope]):'';
+    return ['en','jp','fc2','en2','jp2'].includes(scope)?validNavigationEntry(state.navigationEntries?.[scope]):'';
   }
   // Keep manual navigation defaults separate from the scanner's fixed routes.
-  function defaultManualEntry(scope){return scope==='fc2'?FC2_BACKUP_URL:scope==='en2'?'':scopeUrl(scope);}
+  function defaultManualEntry(scope){return scope==='fc2'?FC2_BACKUP_URL:isSupplementalScope(scope)?'':scopeUrl(scope);}
   function manualNavigationEntry(state,scope){return customNavigationEntry(state,scope)||(['en','jp','fc2'].includes(scope)?defaultManualEntry(scope)+ENTRY_HASH:'');}
   function watchNavigationUrl(state,entry){
     // The site's keyword search is unchanged. A watch that originally opened a
@@ -489,41 +489,72 @@
     return entry.region==='jp'&&isFc2(entry)?customNavigationEntry(state,'fc2')||defaultManualEntry('fc2'):mainSearchUrl(entry);
   }
   function changeNavigationEntry(scope){
-    if(!['en','jp','fc2','en2'].includes(scope))return;
+    if(!['en','jp','fc2','en2','jp2'].includes(scope))return;
     if(scanning||handoffBusy||foreignLease())return toast('请先停止扫描再修改入口');
     const previous=customNavigationEntry(loadState(),scope),defaultUrl=defaultManualEntry(scope);
-    const value=prompt(scopeLabel(scope)+' '+(scope==='en2'?'补充入口（手动核对）':'主入口（仅导航）')+'\n输入完整 http/https 网址；留空'+(scope==='en2'?'清除入口':'恢复默认')+'。\n不会改变自动扫描来源或历史记录。',previous||defaultUrl);
+    const supplemental=isSupplementalScope(scope);
+    const value=prompt(scopeLabel(scope)+' '+(supplemental?'补充入口（手动核对）':'主入口（仅导航）')+'\n输入完整 http/https 网址；留空'+(supplemental?'清除入口':'恢复默认')+'。\n不会改变自动扫描来源或历史记录。',previous||defaultUrl);
     if(value===null)return;
     const url=value.trim()?validNavigationEntry(value):'';
     if(value.trim()&&!url)return alert('请输入有效的完整 http/https 网址，不要包含账号密码。');
     requireWritable();const state=loadState();state.navigationEntries||={};
     const custom=url&&url!==validNavigationEntry(defaultUrl);
     if(custom)state.navigationEntries[scope]=url;else delete state.navigationEntries[scope];
-    saveState(state);render();toast(scope==='en2'?(custom?'欧美二入口已保存（手动核对）':'已清除欧美二入口'):(custom?'主入口已保存（仅导航）':'已恢复默认主入口'));
+    saveState(state);render();toast(supplemental?(custom?scopeLabel(scope)+'入口已保存（手动核对）':'已清除'+scopeLabel(scope)+'入口'):(custom?'主入口已保存（仅导航）':'已恢复默认主入口'));
   }
   // A supplementary bookmark deliberately records manual checks separately from
   // verified scan jobs. A mere page opening is never counted as a successful scan.
-  function supplementalChecksFor(state){
-    const url=customNavigationEntry(state,'en2');return url?(state.supplementalChecks||[]).filter(x=>x.url===url):[];
+  function isSupplementalScope(scope){return scope==='en2'||scope==='jp2';}
+  function normalizeSupplementalChecks(value){
+    if(!Array.isArray(value))return [];
+    const counts={en2:0,jp2:0},out=[];
+    for(const x of value){
+      if(!isRecord(x)||typeof x.id!=='string'||!validNavigationEntry(x.url)||!Number.isFinite(x.openedAt)||x.openedAt<=0)continue;
+      if(x.scope!=null&&!isSupplementalScope(x.scope))continue;
+      const scope=x.scope||'en2';
+      if(counts[scope]>=30)continue;counts[scope]++;
+      const checked=Number.isFinite(x.checkedAt)&&x.checkedAt>=x.openedAt;
+      out.push({id:x.id,scope,url:validNavigationEntry(x.url),openedAt:x.openedAt,checkedAt:checked?x.checkedAt:0,result:checked&&['update','same','failed'].includes(x.result)?x.result:''});
+    }
+    return out;
+  }
+  function swapNavigationEntries(scope){
+    if(!isSupplementalScope(scope))return;
+    if(scanning||handoffBusy||foreignLease())return toast('请等待当前扫描结束');
+    const state=loadState(),primary=scope==='jp2'?'jp':'en',secondaryUrl=customNavigationEntry(state,scope);
+    if(!secondaryUrl)return toast('请先设置副入口');
+    const primaryUrl=customNavigationEntry(state,primary)||defaultManualEntry(primary);
+    if(!primaryUrl||!confirm('互换主、副导航入口？不会改变自动扫描来源、底库或已读状态。'))return;
+    requireWritable();
+    if(secondaryUrl===validNavigationEntry(defaultManualEntry(primary)))delete state.navigationEntries[primary];
+    else state.navigationEntries[primary]=secondaryUrl;
+    state.navigationEntries[scope]=primaryUrl;
+    saveState(state);render();toast('主、副导航入口已互换');
+  }
+  function supplementalChecksFor(state,scope='en2'){
+    if(!isSupplementalScope(scope))return [];
+    const url=customNavigationEntry(state,scope);return url?(state.supplementalChecks||[]).filter(x=>(x.scope||'en2')===scope&&x.url===url):[];
   }
   const SUPPLEMENTAL_RESULTS={update:'人工确认有更新',same:'人工确认无更新',failed:'访问失败'};
-  function openSupplementalEntry(){
+  function openSupplementalEntry(scope='en2'){
+    if(!isSupplementalScope(scope))return;
     if(scanning||handoffBusy||foreignLease())return toast('请等待当前扫描结束');
-    const state=loadState(),url=customNavigationEntry(state,'en2');
-    if(!url){changeNavigationEntry('en2');return;}
-    requireWritable();state.supplementalChecks=[{id:leaseToken(),url,openedAt:Date.now(),checkedAt:0,result:''},...(state.supplementalChecks||[])].slice(0,30);saveState(state);
+    const state=loadState(),url=customNavigationEntry(state,scope);
+    if(!url){changeNavigationEntry(scope);return;}
+    requireWritable();state.supplementalChecks=normalizeSupplementalChecks([{id:leaseToken(),scope,url,openedAt:Date.now(),checkedAt:0,result:''},...(state.supplementalChecks||[])]);saveState(state);
     view={type:'scans'};render();openUrl(url);
   }
-  function recordSupplementalResult(id,result){
-    if(!has(SUPPLEMENTAL_RESULTS,result))return;
+  function recordSupplementalResult(id,result,scope='en2'){
+    if(!isSupplementalScope(scope)||!has(SUPPLEMENTAL_RESULTS,result))return;
     if(scanning||handoffBusy||foreignLease())return toast('请等待当前扫描结束');
-    const state=loadState(),latest=supplementalChecksFor(state)[0];
-    if(!latest||latest.id!==id)return toast('请先打开欧美二入口，再记录人工核对结果');
+    const state=loadState(),latest=supplementalChecksFor(state,scope)[0];
+    if(!latest||latest.id!==id)return toast('请先打开'+scopeLabel(scope)+'入口，再记录人工核对结果');
     latest.checkedAt=Date.now();latest.result=result;saveState(state);render();toast('人工核对结果已保存');
   }
-  function supplementalCheckHtml(state){
-    const url=customNavigationEntry(state,'en2'),checks=supplementalChecksFor(state),latest=checks[0];
-    return `<div class="gxt-link-row"><div class="gxt-name">欧美二 · 手动补充入口</div><div class="gxt-sub">${url?esc(new URL(url).hostname):'尚未设置网址'} · 独立记录，不计入自动扫描和 NEW</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="open-supplemental">${url?'打开欧美二':'设置入口'}</button>${url?'<button class="gxt-btn" data-action="edit-nav-entry" data-scope="en2">修改入口</button>':''}</div>${latest?`<div class="gxt-sub">最近打开：${esc(fmtTime(latest.openedAt))}</div><div class="gxt-sub">${latest.result?esc(fmtTime(latest.checkedAt))+' · '+esc(SUPPLEMENTAL_RESULTS[latest.result]):'尚未记录人工核对结果'}</div><div class="gxt-btn-row">${Object.entries(SUPPLEMENTAL_RESULTS).map(([key,label])=>`<button class="gxt-btn" data-action="supplemental-result" data-id="${esc(latest.id)}" data-result="${key}">${esc(label)}</button>`).join('')}</div>`:''}${checks.length>1?`<div class="gxt-sub">此前人工记录</div>${checks.slice(1,6).map(x=>`<div class="gxt-sub">${esc(fmtTime(x.checkedAt||x.openedAt))} · ${esc(SUPPLEMENTAL_RESULTS[x.result]||'未核对')}</div>`).join('')}`:''}</div>`;
+  function supplementalCheckHtml(state,scope='en2'){
+    if(!isSupplementalScope(scope))return '';
+    const url=customNavigationEntry(state,scope),checks=supplementalChecksFor(state,scope),latest=checks[0],label=scopeLabel(scope),primary=scope==='jp2'?'jp':'en';
+    return `<div class="gxt-link-row"><div class="gxt-name">${esc(label)} · 手动补充入口</div><div class="gxt-sub">${url?esc(new URL(url).hostname):'尚未设置网址'} · 独立记录，不计入自动扫描和 NEW</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="open-supplemental" data-scope="${scope}">${url?'打开'+esc(label):'设置入口'}</button>${url?`<button class="gxt-btn" data-action="edit-nav-entry" data-scope="${scope}">修改入口</button>`:''}</div>${scope==='jp2'?`<div class="gxt-sub">主入口（仅导航） · ${esc(new URL(manualNavigationEntry(state,primary)).hostname)}</div><div class="gxt-btn-row"><button class="gxt-btn" data-action="open-nav-entry" data-scope="${primary}">打开主入口</button><button class="gxt-btn" data-action="edit-nav-entry" data-scope="${primary}">修改主入口</button>${url?`<button class="gxt-btn" data-action="swap-nav-entries" data-scope="${scope}">主副入口互换</button>`:''}</div>`:''}${latest?`<div class="gxt-sub">最近打开：${esc(fmtTime(latest.openedAt))}</div><div class="gxt-sub">${latest.result?esc(fmtTime(latest.checkedAt))+' · '+esc(SUPPLEMENTAL_RESULTS[latest.result]):'尚未记录人工核对结果'}</div><div class="gxt-btn-row">${Object.entries(SUPPLEMENTAL_RESULTS).map(([key,label])=>`<button class="gxt-btn" data-action="supplemental-result" data-scope="${scope}" data-id="${esc(latest.id)}" data-result="${key}">${esc(label)}</button>`).join('')}</div>`:''}${checks.length>1?`<div class="gxt-sub">此前人工记录</div>${checks.slice(1,6).map(x=>`<div class="gxt-sub">${esc(fmtTime(x.checkedAt||x.openedAt))} · ${esc(SUPPLEMENTAL_RESULTS[x.result]||'未核对')}</div>`).join('')}`:''}</div>`;
   }
   const COLLECTION_STATUS={pending:'待整理',saved:'已保存',broken:'链接失效'};
   function emptyCollection(){return {version:1,items:{},prefs:{},recent:[],referenceLinks:{en:[],jp:[]}};}
@@ -2037,8 +2068,8 @@
   }
   function scanPickerHtml(state){
     const here=scopeHere();
-    return ['en','en2','jp'].map(scope=>{
-      if(scope==='en2'){const url=customNavigationEntry(state,'en2');return `<button class="gxt-link-row" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer" data-action="open-supplemental" ${scanning||handoffBusy?'disabled':''}><div class="gxt-row-main"><div><div class="gxt-name">欧美二</div><div class="gxt-sub">${url?esc(new URL(url).hostname):'自定义网址'} · 手动核对</div></div><span class="gxt-count">${url?'打开入口':'设置入口'} ›</span></div></button>`;}
+    return ['en','en2','jp','jp2'].map(scope=>{
+      if(isSupplementalScope(scope)){const url=customNavigationEntry(state,scope);return `<button class="gxt-link-row" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer" data-action="open-supplemental" data-scope="${scope}" ${scanning||handoffBusy?'disabled':''}><div class="gxt-row-main"><div><div class="gxt-name">${esc(scopeLabel(scope))}</div><div class="gxt-sub">${url?esc(new URL(url).hostname):'自定义网址'} · 手动核对</div></div><span class="gxt-count">${url?'打开入口':'设置入口'} ›</span></div></button>`;}
       const list=scopeEntries(state,scope),pending=pendingCount(state.jobs[scope]);
       const title=scope==='en'?'欧美 · 1337x':'日本 · JAVDB（含 FC2）';
       return `<button class="gxt-link-row" style="display:block;width:100%;text-align:left;color:inherit;cursor:pointer" data-action="scan-current" data-scope="${scope}" ${!list.length||scanning||handoffBusy?'disabled':''}><div class="gxt-row-main"><div><div class="gxt-name">${esc(title)}${scope===here?' <span class="gxt-pill">当前站点</span>':''}</div><div class="gxt-sub">${list.length} 项关注${pending?' · '+pending+' 项待继续':''}</div></div><span class="gxt-count">${pending?'继续扫描':'开始扫描'} ›</span></div></button>`;
@@ -2171,7 +2202,8 @@
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">扫描记录</div><div class="gxt-sub">失败重扫 · 断点续扫</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div><div class="gxt-status"><span>${scanning?'本次扫描正在运行':'请选择需要扫描的区域'}</span></div>
         ${['en','jp','fc2'].map(scope=>scanAreaHtml(state,scope)).join('')}
-        ${supplementalCheckHtml(state)}
+        ${supplementalCheckHtml(state,'en2')}
+        ${supplementalCheckHtml(state,'jp2')}
         ${monitorReviewHtml(state)}
         ${jpRepairHtml(state)}
         ${state.lastError?`<div class="gxt-note">最近错误：${esc(state.lastError)}</div>`:''}
@@ -2416,7 +2448,7 @@
     const history=sourceHistory(state,entry,source),target=new Set(history.target);
     const needed=Math.min(2,target.size),results=new Map();
     let requested=initialUrl,pages=0,headIds=[],overlap=0,joined=false,reason='',unparsedRows=0;
-    const first=source==='fc2db'||source==='sukebei'?!hasFc2SourceBaseline(state,keyOf(entry),source):!state.baselineKeys[keyOf(entry)];
+    const first=!hasScanSourceBaseline(state,entry,source);
     while(requested){
       const {doc,url}=await fetchHtml(requested,true);
       if(!sameScanPage(requested,url,source))throw new RequestError('搜索词、排序或页码发生变化，旧库未修改',requested,'SEARCH_REDIRECT');
@@ -2462,9 +2494,19 @@
     }
   }
   function fc2SourceKey(key,source){return key+'::'+source;}
-  function hasFc2SourceBaseline(state,key,source){
-    return !!state.fc2SourceBaselines[fc2SourceKey(key,source)]||
-      !!state.baselineKeys[key]&&(state.keywordItems[key]||[]).some(id=>state.items[id]?.source===source);
+  function hasScanSourceBaseline(state,entry,source){
+    if(!source)return false;
+    const key=keyOf(entry),sourceKey=fc2SourceKey(key,source);
+    // Never infer a new source's baseline from a different source's success.
+    if(state.fc2SourceBaselines?.[sourceKey]||state.jpScanSnapshots?.[sourceKey])return true;
+    if(!state.baselineKeys?.[key])return false;
+    const sources=new Set((state.keywordItems[key]||[]).map(id=>state.items[id]?.source).filter(Boolean));
+    const previous=state.scanInfo?.[key]?.source;if(previous)sources.add(previous);
+    if(!sources.size){const prefix=key+'::';for(const k of Object.keys(state.jpScanSnapshots||{}))if(k.startsWith(prefix))sources.add(k.slice(prefix.length));for(const k of Object.keys(state.fc2SourceBaselines||{}))if(k.startsWith(prefix)&&state.fc2SourceBaselines[k])sources.add(k.slice(prefix.length));}
+    if(sources.size)return sources.has(source);
+    // Old single-source backups can lack source metadata. Preserve only the
+    // original single-source baseline; multiple-source entries stay isolated.
+    return !isFc2(entry)&&source===(entry.region==='en'?'1337x':'javdb');
   }
 
   // JP search results may be reshuffled to include old releases. ID novelty
@@ -2810,7 +2852,7 @@
         const current=loadState(),j=current.jobs[scope],entry=entryByKey(current,k);
         if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
         if(entry){
-          const first=fc2?!hasFc2SourceBaseline(current,k,source):!current.baselineKeys[k];
+          const first=!hasScanSourceBaseline(current,entry,source);
           const merged=mergeResults(current,entry,results,first,source,coverage);
           j.newItems=(j.newItems||0)+merged.fresh;j.heldOld=(j.heldOld||0)+merged.held;
           j.reviewItems=(j.reviewItems||0)+merged.review;j.oldItems=(j.oldItems||0)+merged.old;j.futureItems=(j.futureItems||0)+merged.future;
@@ -3120,8 +3162,9 @@
       if(action==='open-scope'){const scope=el.dataset.scope;if(['en','jp','fc2'].includes(scope))openUrl(scopeUrl(scope)+ENTRY_HASH);return;}
       if(action==='open-nav-entry'){const scope=el.dataset.scope;if(['en','jp','fc2'].includes(scope))openUrl(manualNavigationEntry(loadState(),scope));return;}
       if(action==='edit-nav-entry'){changeNavigationEntry(el.dataset.scope);return;}
-      if(action==='open-supplemental'){openSupplementalEntry();return;}
-      if(action==='supplemental-result'){recordSupplementalResult(el.dataset.id,el.dataset.result);return;}
+      if(action==='open-supplemental'){openSupplementalEntry(el.dataset.scope||'en2');return;}
+      if(action==='swap-nav-entries'){swapNavigationEntries(el.dataset.scope);return;}
+      if(action==='supplemental-result'){recordSupplementalResult(el.dataset.id,el.dataset.result,el.dataset.scope||'en2');return;}
       if(action==='go-unread'){if(view.type==='unread-record'){recordBack();return;}resetUnreadScroll();if(view.type==='unread')renderedViewKey='';view={type:'unread',unreadPage:0};render();return;}
       if(action==='unread-page'){changeUnreadPage(Number(el.dataset.delta));return;}
       if(action==='go-backup'){view={type:'backup'};render();return;}
