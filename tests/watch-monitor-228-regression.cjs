@@ -5,9 +5,10 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is235=/@version\s+1\.9\.235\b/.test(src);
-const is233=/@version\s+1\.9\.23[345]\b/.test(src);
-const is230=/@version\s+1\.9\.23[012345]\b/.test(src);
+const is236=/@version\s+1\.9\.236\b/.test(src);
+const is235=/@version\s+1\.9\.23[56]\b/.test(src);
+const is233=/@version\s+1\.9\.23[3456]\b/.test(src);
+const is230=/@version\s+1\.9\.23[0123456]\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -53,17 +54,17 @@ await test('confirmed candidate reused without asking again',async()=>{const a={
 await test('later image in same verified record used after first load fails',async()=>{let n=0;const r=await lookup(item,'preview',async s=>[row(s)],async()=>({value:'https://example.invalid/bad.jpg',imageType:'cover',alternatives:[{value:'https://example.invalid/good.jpg',imageType:'cover'}]}),()=>true,async()=>++n===2);assert.equal(r.status,'ready');assert.equal(r.value,'https://example.invalid/good.jpg');assert.equal(r.source,'javdb')});
 await test('matched record with no image is distinguished from no matched record',async()=>{const r=await lookup(item,'preview',async s=>s==='javdb'?[row(s)]:[],async()=> '');assert.equal(r.status,'none');assert.equal(r.attempts[0].stage,'匹配记录未提取到图片');assert.equal(r.attempts[1].stage,'无匹配记录')});
 await test('backup source switch independent and does not search disabled source',()=>{gm.set('gxt230-supplement-sources',{knaben:false,javdb:false});assert(!call('gxt228Order',item,'magnet').includes('knaben'));assert(!call('gxt228Order',item,'preview').includes('javdb'));gm.delete('gxt230-supplement-sources')});
-await test('back guard returns from detail to category to home to native page',()=>{
-const hctx=vm.createContext({history:{state:{},pushState(s){this.state=s},back(){}},location:{href:'https://example.invalid/'},Date,Math,gxt222Leaving:false,gxt230BackId:'',gxt230BackNative:null,gxt230ClosingGuard:false,view:{type:'detail',catId:'cat1'},root:{style:{display:'flex'},querySelectorAll:()=>[]},document:{getElementById:()=>null},gxt227FlushScrollPass:()=>{},gxt226SavePanel:()=>{},render:()=>{},closePanel(){hctx.root.style.display='none'},entryByKey:()=>null,loadState:()=>({})});
+await test('back guard returns from detail to category to home, with home boundary in 236',()=>{
+const hctx=vm.createContext({history:{state:{},pushState(s){this.state=s},back(){}},location:{href:'https://example.invalid/'},Date,Math,gxt222Leaving:false,gxt230BackId:'',gxt230BackNative:null,gxt230ClosingGuard:false,view:{type:'detail',catId:'cat1'},root:{style:{display:'flex'},querySelectorAll:()=>[]},document:{getElementById:()=>null},gxt227FlushScrollPass:()=>{},gxt226SavePanel:()=>{},gxt235PanelBack(){hctx.view=vm.runInContext('gxt230BackParent(view)',hctx);vm.runInContext('gxt230ArmBack()',hctx);},render:()=>{},closePanel(){hctx.root.style.display='none'},entryByKey:()=>null,loadState:()=>({})});
 vm.runInContext(take('  function gxt230ArmBack(){','  function openPanel(){'),hctx);
 vm.runInContext('gxt230ArmBack()',hctx);assert(hctx.history.state.gxt230Back);
 hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.equal(hctx.view.type,'cat');
 hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.equal(hctx.view.type,'home');
-hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.equal(hctx.root.style.display,'none');
+hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.equal(hctx.root.style.display,is236?'flex':'none');
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.23[2345]\b/.test(src)){
+if(/@version\s+1\.9\.23[23456]\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -110,7 +111,7 @@ if(is233){
  await test('higher resolution wins even if default source already returned a valid result',async()=>{const seen=[];const q=await query(async s=>{seen.push(s);return [mk(s,s==='sukebei'?2160:1080)]});assert.deepEqual([...new Set(seen)],['btsow','sukebei','bt4g','knaben']);assert.equal(q.source,'sukebei');assert.equal(q.res,2160);});
  await test('equal resolution uses BTSOW and reports as default source',async()=>{const q=await query(async s=>[mk(s,1080)]);assert.equal(q.source,'btsow');assert(q.nativeDefault);});
  await test('manual verification or partial source is not a complete comparison',async()=>{const q=await query(async s=>{if(s==='btsow')throw Object.assign(Error('verify'),{code:'VERIFY',url:'https://example.invalid/challenge'});return Object.assign([mk(s,1080)],{partial:true})});assert(q.incomplete);assert.equal(q.verifySource,'btsow');assert.equal(q.source,'sukebei');});
- await test('verified 8K stops further searches',async()=>{const seen=[];const q=await query(async s=>{seen.push(s);return [mk(s,4320)]});assert.deepEqual(seen,['btsow']);assert.equal(q.res,4320);});
+ await test('8K result is compared without assuming a global maximum',async()=>{const seen=[];const q=await query(async s=>{seen.push(s);return [mk(s,4320)]});assert.deepEqual([...new Set(seen)],is236?['btsow','sukebei','bt4g','knaben']:['btsow']);assert.equal(q.res,4320);});
  await test('no automatic image supplementation or verification redirection',()=>{assert(src.includes('function gxt228PreviewMissing(){return false;}'));assert(src.includes("if(kind!=='magnet'||!container?.isConnected"));assert(src.includes("function backgroundVerify(){return '';}"));assert(src.includes('function finishVerifyReturn(){return false;}'));assert(!take('  function gxt229MountMedia(','  function gxt229VisibleRow(').includes('全片预览'));});
 }
 if(is235){
@@ -130,6 +131,43 @@ if(is235){
   const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123'};
   assert(call('gxt228Match',av,{source:'btsow',title:'TEST . 123 2160p'},'magnet'));
   assert(!call('gxt228Match',av,{source:'btsow',title:'TEST . 1234 2160p'},'magnet'));
+ });
+}
+
+if(is236){
+ const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123',url:'https://avsox.shop/cn/movies/cache'};
+ const key=call('gxt228Key',av,'magnet'),magnet='magnet:?xt=urn:btih:'+'c'.repeat(40);
+ const good={status:'ready',res:1080,source:'btsow',value:magnet,incomplete:true};
+ await test('successful partial result persists indefinitely, source preference changes do not invalidate',()=>{
+  call('gxt228Save',key,good);time+=365*86400000;
+  const before=writes;assert.equal(call('gxt228Read',key).value,magnet);assert.equal(writes,before);
+  gm.set('gxt230-supplement-sources',{knaben:false});assert.equal(call('gxt228Key',av,'magnet'),key);gm.delete('gxt230-supplement-sources');
+  assert.notEqual(call('gxt228Key',{...av,code:'TEST-124',title:'TEST-124 Example'},'magnet'),key);
+ });
+ await test('manual failure or downgrade preserves cached best; upgrade replaces it',()=>{
+  assert.equal(call('gxt228Save',key,{status:'fail'}).value,magnet);
+  assert.equal(call('gxt228Save',key,{...good,res:720,value:'magnet:?xt=urn:btih:'+'d'.repeat(40)}).res,1080);
+  assert.equal(call('gxt228Save',key,{...good,res:2160}).res,2160);
+ });
+ await test('negative cache expires after 24 hours and old exact valid result migrates',()=>{
+  const x={...av,url:av.url+'2'},k=call('gxt228Key',x,'magnet');
+  call('gxt228Save',k,{status:'none'});time+=86399999;assert.equal(call('gxt228Read',k).status,'none');time+=1;assert.equal(call('gxt228Read',k),null);
+  const y={...av,url:av.url+'3'},ky=call('gxt228Key',y,'magnet'),old=JSON.parse(ky);old[0]='235';old[8]='btsow,sukebei,bt4g,knaben';
+  gm.set('gxt-supplement-v1',{[JSON.stringify(old)]:{...good,until:1}});assert.equal(call('gxt228Read',ky).value,magnet);
+ });
+ await test('size fallback is exact-unit only; never outranks verified resolution',async()=>{
+  assert.equal(call('gxt236Size','2 GiB'),2147483648);assert.equal(call('gxt236Size','file 3 GB'),0);
+  const found=await call('gxt228Lookup',av,'magnet',()=>true,()=>{},async source=>source==='btsow'||source==='sukebei'?[{source,title:'TEST-123 Example 1080p',size:source==='btsow'?'2 GB':'4 GB',url:magnet}]:[],async r=>r.url);
+  assert.equal(found.source,'sukebei');assert.equal(found.sizeBytes,4000000000);
+  assert(call('gxt236Compare',{res:1080,sizeBytes:1},{res:720,sizeBytes:999})>0);
+  const unknown=await call('gxt228Lookup',av,'magnet',()=>true,()=>{},async source=>source==='btsow'?[{source,title:'TEST-123 Example',size:'1 GB',url:magnet},{source,title:'TEST-123 Example alternative',size:'3 GB',url:'magnet:?xt=urn:btih:'+'e'.repeat(40)}]:[],async r=>r.url);
+  assert.equal(unknown.res,0);assert.equal(unknown.sizeBytes,3000000000);assert(unknown.incomplete);
+ });
+ await test('two consecutive source failures cool down without issuing another network request',async()=>{
+  let requests=0;ctx.avsoxPost=async()=>{requests++;throw new RequestError('network','','NETWORK')};ctx.fetchHtml=async()=>{requests++;throw new RequestError('network','','NETWORK')};
+  for(const q of ['COOL-1','COOL-2'])await assert.rejects(call('gxt228Search','btsow',q),e=>e.code==='NETWORK');
+  const before=requests;await assert.rejects(call('gxt228Search','btsow','COOL-3'),e=>e.code==='COOLDOWN');assert.equal(requests,before);
+  time+=120001;await assert.rejects(call('gxt228Search','btsow','COOL-4'),e=>e.code==='NETWORK');assert(requests>before);
  });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
