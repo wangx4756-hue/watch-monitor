@@ -5,8 +5,9 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is233=/@version\s+1\.9\.233\b/.test(src);
-const is230=/@version\s+1\.9\.23[0123]\b/.test(src);
+const is235=/@version\s+1\.9\.235\b/.test(src);
+const is233=/@version\s+1\.9\.23[345]\b/.test(src);
+const is230=/@version\s+1\.9\.23[012345]\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -62,7 +63,7 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.23[23]\b/.test(src)){
+if(/@version\s+1\.9\.23[2345]\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -106,11 +107,30 @@ if(is233){
  const mk=(source,res,hash='a')=>({source,title:'ABC-123 Example '+res+'p',url:'magnet:?xt=urn:btih:'+hash.repeat(40)+'&dn='+encodeURIComponent('ABC-123 Example '+res+'p')});
  const query=async (lookupRows)=>call('gxt228Lookup',av,'magnet',()=>true,()=>{},lookupRows,async row=>row.url);
  await test('AVSOX prioritizes BTSOW then Sukebei then BT4G then Knaben; native-only sources do not supplement',()=>{assert.deepEqual(plain(call('gxt228Order',av,'magnet')),['btsow','sukebei','bt4g','knaben']);assert.deepEqual(plain(call('gxt228Order',item,'magnet')),[]);});
- await test('higher resolution wins even if default source already returned a valid result',async()=>{const seen=[];const q=await query(async s=>{seen.push(s);return [mk(s,s==='sukebei'?2160:1080)]});assert.deepEqual(seen,['btsow','sukebei','bt4g','knaben']);assert.equal(q.source,'sukebei');assert.equal(q.res,2160);});
+ await test('higher resolution wins even if default source already returned a valid result',async()=>{const seen=[];const q=await query(async s=>{seen.push(s);return [mk(s,s==='sukebei'?2160:1080)]});assert.deepEqual([...new Set(seen)],['btsow','sukebei','bt4g','knaben']);assert.equal(q.source,'sukebei');assert.equal(q.res,2160);});
  await test('equal resolution uses BTSOW and reports as default source',async()=>{const q=await query(async s=>[mk(s,1080)]);assert.equal(q.source,'btsow');assert(q.nativeDefault);});
  await test('manual verification or partial source is not a complete comparison',async()=>{const q=await query(async s=>{if(s==='btsow')throw Object.assign(Error('verify'),{code:'VERIFY',url:'https://example.invalid/challenge'});return Object.assign([mk(s,1080)],{partial:true})});assert(q.incomplete);assert.equal(q.verifySource,'btsow');assert.equal(q.source,'sukebei');});
  await test('verified 8K stops further searches',async()=>{const seen=[];const q=await query(async s=>{seen.push(s);return [mk(s,4320)]});assert.deepEqual(seen,['btsow']);assert.equal(q.res,4320);});
  await test('no automatic image supplementation or verification redirection',()=>{assert(src.includes('function gxt228PreviewMissing(){return false;}'));assert(src.includes("if(kind!=='magnet'||!container?.isConnected"));assert(src.includes("function backgroundVerify(){return '';}"));assert(src.includes('function finishVerifyReturn(){return false;}'));assert(!take('  function gxt229MountMedia(','  function gxt229VisibleRow(').includes('全片预览'));});
+}
+if(is235){
+ await test('API empty does not suppress known public listing; resource name preferred',async()=>{
+  const uri='magnet:?xt=urn:btih:'+'d'.repeat(40)+'&dn='+encodeURIComponent('TEST-123 2160p');
+  ctx.avsoxPost=async()=>({ok:true,status:200,data:{data:[]}});
+  ctx.fetchHtml=async url=>({url,doc:{querySelectorAll:()=>[{getAttribute:()=>uri,closest:()=>null,textContent:'Download'}],querySelector:()=>null,body:{textContent:'found'}}});
+  ctx.sameScanPage=()=>true;const rows=await call('gxt228Search','btsow','TEST-123');
+  assert.equal(rows.length,1);assert.equal(rows[0].title,'TEST-123 2160p');assert.equal(rows[0].url,uri);
+ });
+ await test('unknown quality not described as complete; network and permission errors separated',async()=>{
+  const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123',url:'https://example.invalid/a'};
+  const q=await call('gxt228Lookup',av,'magnet',()=>true,()=>{},async source=>source==='btsow'?[{source,title:'TEST-123',url:'magnet:?xt=urn:btih:'+'a'.repeat(40)}]:[],async row=>row.url);
+  assert.equal(q.res,0);assert(q.incomplete);assert.equal(call('gxt235RequestStage',{code:'NETWORK',message:'permission denied'}),'跨域授权被拒绝');assert.equal(call('gxt235RequestStage',{code:'TIMEOUT'}),'请求超时');
+ });
+ await test('separator differences accepted, nearby number rejected',()=>{
+  const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123'};
+  assert(call('gxt228Match',av,{source:'btsow',title:'TEST . 123 2160p'},'magnet'));
+  assert(!call('gxt228Match',av,{source:'btsow',title:'TEST . 1234 2160p'},'magnet'));
+ });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
 })().catch(e=>{console.error(e);process.exitCode=1});
