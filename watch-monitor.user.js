@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.9.224
+// @version      1.9.225
+// 1.9.225 选字操作条与系统菜单分离，展开标题去下划线，1337 站内系列和人物搜索独立取词及多人切换。
 // 1.9.224 关注名称直接去所选站点，未读数字打开未读；右侧及长按菜单保留完整本地库。
 // 1.9.223 导航选字层级修复、长按关注/收藏管理、逐站独立入口与编辑保留。
 // 1.9.222 跨站读取自动接续、保留导航位置、单次防循环、待确认记录展开核对。
@@ -5117,9 +5118,12 @@ function paintListTitles(candidates,region){
       if(anchor.getAttribute('href')==='#'||anchor.getAttribute('href')?.startsWith('javascript:'))anchor.setAttribute('href',raw);
     }
     anchor.removeAttribute('target');
+    // Only links explicitly intercepted for in-place row expansion lose link decoration.
+    anchor.style.setProperty('text-decoration','none','important');
+    anchor.style.setProperty('text-decoration-line','none','important');
     if(isEnSite()&&anchor.hasAttribute('href')&&raw&&/\/torrent\//i.test(raw)&&!anchor.querySelector('img,svg')){
-      anchor.removeAttribute('href');anchor.setAttribute('role','link');anchor.tabIndex=0;
-      anchor.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();anchor.click();}});
+      anchor.removeAttribute('href');anchor.setAttribute('role','button');anchor.tabIndex=0;
+      anchor.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();anchor.click();}});
     }
     if(anchor.dataset.gxtHold==='1')return;
     anchor.dataset.gxtHold='1';
@@ -9846,6 +9850,117 @@ function paintListTitles(candidates,region){
     if(!name||(series&&sameWatchName(name,series)))return '';
     return name;
   }
+  // 1337 native in-site series/person search only. Never change generic release searches.
+  function gxt225Date(text){
+    const m=String(text||'').match(/(^|[^\d])((?:19|20)?\d{2}[.\/_\s-](?:1[0-2]|0?[1-9])[.\/_\s-](?:3[01]|[12]\d|0?[1-9]))(?!\d)/);
+    return m?{start:m.index+m[1].length,end:m.index+m[0].length}:null;
+  }
+  function gxt225NameText(value){
+    return String(value||'').normalize('NFKC').replace(/[._]+/g,' ').replace(/(?<=\p{L})-(?=\p{L})/gu,' ').replace(/\s+/g,' ').trim();
+  }
+  function gxt225Known(text,watchlist,cat){
+    const hits=[],escRe=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    for(const e of watchlist||[]){
+      if(e?.catId!==cat||!e.name)continue;
+      for(const alias of new Set([e.name,e.keyword,e.sourceKeywords?.['1337']].filter(Boolean))){
+        const parts=String(alias).trim().split(/[\s._-]+/).filter(Boolean);
+        if(!parts.length)continue;
+        const re=new RegExp(parts.map(escRe).join('[\\s._-]*'),'giu');
+        for(const m of text.matchAll(re)){
+          const start=m.index,end=start+m[0].length;
+          if(/[\p{L}\p{N}]/u.test(text[start-1]||'')||/[\p{L}\p{N}]/u.test(text[end]||''))continue;
+          hits.push({name:gxt225NameText(e.name),start,end});
+        }
+      }
+    }
+    const chosen=[];
+    for(const h of hits.sort((a,b)=>a.start-b.start||b.end-a.end)){
+      if(!chosen.some(x=>h.start<x.end&&h.end>x.start))chosen.push(h);
+    }
+    return chosen;
+  }
+  const GXT225_NAME_STOP=new Set(('a an the and or with without for from to in on at by of my your his her our their this that these those is are was were be been being has have had does do did can could will would wants want gets get got going goes back again new best first last episode season part chapter official full video clip trailer preview scene sample exclusive special uncensored xxx hd sd fhd uhd web webrip webdl bluray bdrip hdrip hevc avc hdr dv mp4 mkv avi mov aac x264 x265 h264 h265 p2p xc wrb internal repack proper srt sub subs bedroom bed audition morning evening night day fun story stories adventure adventures party date love kiss surprise beautiful lovely sexy busty redhead blonde brunette big small hot young mature real amazing wild welcome home house room office school vacation workout show time takes take makes make meets meet brings bring tries try enjoys enjoy loves likes plays play returns return arrives arrive begins begin goes comes come coming looking looks look shows show starts start finishes finish kisses enjoys interview interviews casting castingcall performance session solo duo double triple compilation collection complete release').split(' '));
+  function gxt225GuessPerson(segment,explicitBoundary){
+    const normalized=gxt225NameText(segment).replace(/^[\s:;–—-]+/,'');
+    const words=[];let ended=false;
+    for(const tok of normalized.split(/\s+/)){
+      const clean=tok.replace(/^[('"“]+|[)'",;:!?“”]+$/g,'');
+      if(!clean||GXT225_NAME_STOP.has(clean.toLowerCase())||!/^\p{L}[\p{L}'’]{0,29}$/u.test(clean)||((clean.length===1)&&(!words.length||!/^\p{Lu}$/u.test(clean)))){ended=true;break;}
+      words.push(clean);if(words.length===4)break;
+    }
+    if(!words.length)return '';
+    // A known or explicit boundary may support a three-part name; otherwise
+    // avoid swallowing additional title words. The editable dialog is authoritative.
+    return words.slice(0,words.length===3&&(explicitBoundary||ended)?3:2).join(' ');
+  }
+  function gxt225NativeWords(title,watchlist){
+    const text=String(title||'').normalize('NFKC').replace(/\s+/g,' ').trim();
+    const date=gxt225Date(text);
+    const seriesHits=gxt225Known(text,watchlist,'en_series');
+    let series='',tail='';
+    if(date&&date.start>0){
+      const prefix=text.slice(0,date.start).replace(/^[\s._/-]+|[\s._/-]+$/g,'');
+      if(prefix.length<=80&&/\p{L}/u.test(prefix)&&!/(?:\b(?:1080p|720p|2160p|4k|xxx|mp4|mkv)\b)/i.test(prefix)){
+        const known=seriesHits.find(h=>h.start===0&&/^[\s._/-]*$/.test(text.slice(h.end,date.start)));
+        series=known?.name||gxt225NameText(prefix);
+      }
+      tail=text.slice(date.end);
+    }else if(seriesHits[0]?.start===0){
+      series=seriesHits[0].name;tail=text.slice(seriesHits[0].end);
+    }else if(date){tail=text.slice(date.end);}
+    const people=[],push=(name,position)=>{name=gxt225NameText(name);if(name&&!people.some(x=>x.name.toLowerCase()===name.toLowerCase()))people.push({name,position});};
+    const searchText=tail||text;
+    const known=gxt225Known(searchText,watchlist,'en_actress');
+    for(const h of known)push(h.name,h.start);
+    // Guess only from a dated or known-series prefix, not from arbitrary prose.
+    if(tail){
+      let head=tail.replace(/^[\s._:–—-]+/,'');
+      const lead=tail.indexOf(head);
+      const cut=head.search(/\s[-–—]\s|\s*\[[^\]]*\]|\s*\([^)]*\)|\b(?:1080p|720p|2160p|4320p|4k|8k|xxx|mp4|mkv|x264|x265|hevc|webrip)\b/i);
+      const bounded=cut>=0;
+      if(bounded)head=head.slice(0,cut);
+      const splitter=/\s*(?:[,;&+/]|\band\b)\s*/gi;
+      const segments=[];let start=0;
+      for(const m of head.matchAll(splitter)){segments.push({text:head.slice(start,m.index),start,explicit:true});start=m.index+m[0].length;}
+      segments.push({text:head.slice(start),start,explicit:bounded||segments.length>0});
+      // Stop guessing at the first ambiguous segment; known names are already kept.
+      for(const seg of segments){
+        const trim=seg.text.trim(),pos=lead+seg.start+seg.text.indexOf(trim);
+        if(!trim)continue;
+        const exact=known.find(h=>h.start===pos);
+        if(exact)continue;
+        const guessed=gxt225GuessPerson(trim,seg.explicit);
+        if(!guessed)break;
+        const nextKnown=known.find(h=>h.start>=pos&&h.start<pos+trim.length);
+        if(!nextKnown||nextKnown.start>=pos+guessed.length)push(guessed,pos);
+        // Do not mistake later conjunctions in a scene description for cast separators.
+        const remainder=gxt225NameText(trim).slice(guessed.length).trim();
+        if(remainder)break;
+      }
+    }
+    return {series,people:people.sort((a,b)=>a.position-b.position).map(x=>x.name)};
+  }
+  function gxt225NativeScope(item,kind){
+    return (kind==='series'||kind==='person')&&isEnSite()&&nativeListPage()&&sourceFromUrl(item?.url||'')==='1337x'&&!item?.row?.closest?.('#gxt-root');
+  }
+  function gxt225CycleIndex(host,n){
+    const raw=Number(host?.dataset?.gxt225NextPerson||0);
+    return n?((Number.isSafeInteger(raw)&&raw>=0?raw:0)%n):0;
+  }
+  function gxt225PersonDialog(people,host){
+    return new Promise(resolve=>{
+      let i=gxt225CycleIndex(host,people.length);
+      const {card,dismiss}=gxt221Modal('人物搜索 · 核对姓名',()=>resolve(null));
+      const input=gxt221KeywordInput(people[i]||'');input.placeholder='未能准确识别时，请填写人名';card.append(input);
+      const note=document.createElement('div');note.className='gxt-223-label';card.append(note);
+      const line=document.createElement('div');line.className='gxt-221-grid';card.append(line);
+      const update=()=>{note.textContent=people.length?('候选 '+(i+1)+' / '+people.length+' · 可手动修改'):'未能可靠识别，请手动输入';if(host&&people.length)host.dataset.gxt225NextPerson=String((i+1)%people.length);};
+      if(people.length>1){const next=document.createElement('button');next.type='button';next.textContent='换下一个人名';next.addEventListener('click',()=>{i=(i+1)%people.length;input.value=people[i];update();});line.append(next);}
+      const go=document.createElement('button');go.type='button';go.className='series';go.textContent='搜索';
+      const finish=()=>{const word=input.value.replace(/\s+/g,' ').trim();if(!word)return toast('请填写人名');resolve(word);dismiss();};
+      go.addEventListener('click',finish);input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();finish();}});line.append(go);update();
+    });
+  }
   function paintNavTitles(){
     if(!bodyEl)return;
     let patterns=null;
@@ -9986,6 +10101,14 @@ function paintListTitles(candidates,region){
         button.addEventListener('click',async event=>{
           event.preventDefault();event.stopPropagation();
           if(typeof event.stopImmediatePropagation==='function')event.stopImmediatePropagation();
+          if(gxt225NativeScope(item,kind)){
+            const title=titleEl()?.textContent||item.title||'';
+            const words=gxt225NativeWords(title,loadState().watchlist);
+            if(kind==='person')button.textContent=words.people.length>1?'人物 · '+words.people.length+' 人':'人物';
+            const edited=kind==='person'?await gxt225PersonDialog(words.people,host):await askRescueKeyword(words.series,'系列搜索 · 不含日期');
+            if(edited)openUrl(urlOf(encodeURIComponent(edited)));
+            return;
+          }
           const store='gxtRescue'+(kind==='default'?'Keyword':kind);
           const current=host?.dataset?.[store]||(kind==='series'?rescueSeriesKeyword(titleEl()):kind==='person'?rescuePersonKeyword(titleEl()):defaultRescueKeyword(titleEl()));
           const edited=await askRescueKeyword(current,label+' 搜索');
@@ -11238,19 +11361,33 @@ function paintListTitles(candidates,region){
     stage.addEventListener('wheel',e=>{e.preventDefault();const r=stage.getBoundingClientRect();zoom(scale*(e.deltaY>0?.8:1.25),e.clientX-r.left,e.clientY-r.top);},{passive:false});
     copy.addEventListener('load',paint);gxt223TopLayer(wrap);document.addEventListener('keydown',key);window.addEventListener('resize',paint);
   }
+  function gxt225SelectionPosition(rect,vp,width,height,toolbarWidth,toolbarHeight){
+    const left=vp?.offsetLeft||0,top=vp?.offsetTop||0,w=vp?.width||width,h=vp?.height||height;
+    const margin=12,low=Math.max(top+margin,top+h-toolbarHeight-margin);
+    // The native Android action bar is not part of the DOM. Dock far away
+    // from selection; use the opposite edge if selection itself is low.
+    const y=rect.bottom>low-96?top+margin:low;
+    return {left:Math.max(left+8,left+(w-toolbarWidth)/2),top:y};
+  }
   function initSelectionWatchShortcut(){
     if(document.getElementById('gxt-221-selection'))return;
     gxt221EnableZoom();
     const style=document.createElement('style');style.id='gxt-221-style';
     style.textContent=`
       ${GXT221_TITLE}{user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:none!important}
+      html.gxt-ui-219.gxt-ui-219 :is(a[data-gxt-hold="1"],#gxt-root .gxt-unread-list-row:not(.gxt-name-row) .gxt-item-title,#gxt-avsox-plain .gxt-avsox-title,html.gxt-avsox-tidy a.movie-card[data-gxt-title-row] :is(.title,.movie-name)){text-decoration:none!important;text-decoration-line:none!important}
+      html.gxt-ui-219.gxt-ui-219 :is(a[data-gxt-hold="1"],a[data-gxt-hold="1"] span){text-decoration:none!important;text-decoration-line:none!important}
+      html.gxt-ui-219.gxt-list-mode.gxt-list-mode table.table-list td.name a:is([href*="/torrent/"],[data-gxt-href*="/torrent/"]),
+      html.gxt-ui-219.gxt-list-mode.gxt-list-mode table.torrent-list a:is([href*="/view/"],[data-gxt-href*="/view/"]),
+      html.gxt-ui-219.gxt-list-mode.gxt-list-mode .movie-list .item a[data-gxt-href*="/v/"],
+      html.gxt-ui-219.gxt-avsox-tidy.gxt-avsox-tidy a.movie-card[data-gxt-title-row]{text-decoration:none!important;text-decoration-line:none!important}
       #gxt-root .gxt-name-row .gxt-item-title{user-select:none!important;-webkit-user-select:none!important;-webkit-touch-callout:none!important}
       #gxt-root [data-manage-collection] .gxt-item-meta{user-select:none!important;-webkit-user-select:none!important}
       #gxt-221-modal .danger{background:#fee2e2;color:#b91c1c}
       #gxt-221-modal .gxt-223-label{display:block;font:600 14px/1.4 system-ui;color:#52606d;margin:12px 0 6px}
       ${GXT221_IMAGES}{cursor:zoom-in}
       #gxt-root,#gxt-root .gxt-body,#gxt-avsox-plain{touch-action:pan-y pinch-zoom!important}
-      #gxt-221-selection{position:fixed;z-index:2147483647;display:none;gap:6px;padding:5px;border-radius:12px;background:#fff;box-shadow:0 3px 15px #0004;max-width:calc(100vw - 16px)}
+      #gxt-221-selection{position:fixed;z-index:2147483647;display:none;gap:8px;padding:6px;border-radius:12px;background:#fff;box-shadow:0 3px 15px #0004;max-width:calc(100vw - 16px)}
       #gxt-221-selection button,#gxt-221-modal button,#gxt-221-viewer button{appearance:none;min-height:40px;padding:7px 14px;border:0;border-radius:10px;color:#23433b;background:#e6f0fa;font:650 15px/1.3 system-ui,sans-serif;cursor:pointer}
       #gxt-221-selection button:first-child,#gxt-221-modal .series{background:#6ee7b7;color:#14532d}
       #gxt-221-modal .person{background:#f3e8ff;color:#7e22ce}
@@ -11288,15 +11425,16 @@ function paintListTitles(candidates,region){
       const action=element.closest('.gxt-unread-list-row')?.querySelector('[data-rescue-scope]');
       const inNav=!!element.closest('#gxt-root');source=item?.source||action?.dataset.rescueSource||(inNav?'':sourceFromUrl(location.href));scope=item?.region||action?.dataset.rescueScope||searchScope(source,element);
       gxt223TopLayer(toolbar);toolbar.style.display='flex';
-      const vp=window.visualViewport,vw=vp?.width||innerWidth,vh=vp?.height||innerHeight,left=vp?.offsetLeft||0,top=vp?.offsetTop||0;
-      toolbar.style.left=Math.max(left+8,Math.min(left+vw-toolbar.offsetWidth-8,rect.left))+'px';
-      const below=rect.bottom+10;toolbar.style.top=Math.max(top+8,Math.min(top+vh-toolbar.offsetHeight-8,below+toolbar.offsetHeight<top+vh?below:rect.top-toolbar.offsetHeight-10))+'px';
+      const p=gxt225SelectionPosition(rect,window.visualViewport,innerWidth,innerHeight,toolbar.offsetWidth,toolbar.offsetHeight);
+      toolbar.style.left=p.left+'px';toolbar.style.top=p.top+'px';
     };
     const schedule=()=>{clearTimeout(timer);timer=setTimeout(show,180);};
     document.addEventListener('selectionchange',schedule);document.addEventListener('touchend',schedule,{passive:true});document.addEventListener('mouseup',schedule);
-    document.addEventListener('scroll',hide,true);
+    document.addEventListener('scroll',schedule,true);
+    window.visualViewport?.addEventListener('resize',schedule);window.visualViewport?.addEventListener('scroll',schedule);
     toolbar.addEventListener('pointerdown',e=>{pressed=true;e.preventDefault();});
     toolbar.addEventListener('pointercancel',()=>{pressed=false;schedule();});
+    toolbar.addEventListener('pointerup',()=>{setTimeout(()=>{if(pressed){pressed=false;schedule();}},250);});
     for(const [button,mode] of [[follow,'follow'],[search,'search']])button.addEventListener('click',e=>{
       e.preventDefault();e.stopPropagation();const name=selected;pressed=false;hide();if(!name)return;
       window.getSelection()?.removeAllRanges();gxt221OpenSelection(name,mode,source,scope);
