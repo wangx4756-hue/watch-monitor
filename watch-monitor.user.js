@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.9.238
+// @version      1.9.239
+// 1.9.239 厂牌后缀与多证据匹配、候选画质和大小突出显示。
 // 1.9.238 候选诊断、明确选用原因、手动版本锁定。
 // 1.9.237 有效结果统计、画质达标停止、大小证据与低清复查。
 // 1.9.236 长期结果缓存、画质与大小比较、导航返回边界。
@@ -2250,16 +2251,101 @@
       .replace(/\b(?:360|480|540|576|720|1080|1440|2160|4320)\s*[pi]\b|\b(?:8k|4k|uhd|fhd|hd|sd|mp4|mkv|avi|wmv|x264|x265|h264|h265|hevc|web[-_. ]?dl|web[-_. ]?rip)\b/gi,' ')
       .replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ');
   }
-  function gxt229Publisher(title){
-    const t=String(title||'').normalize('NFKC').toLowerCase();
-    if(/\b(?:caribbeancom|carib|caribbean)\b|カリビアン/.test(t))return 'caribbeancom';
-    if(/\b(?:pacopacomama|pacopaco)\b|パコパコ/.test(t))return 'pacopacomama';
-    if(/\b1pondo\b|一本道/.test(t))return '1pondo';
-    if(/\b10musume\b|天然むすめ/.test(t))return '10musume';
+  const GXT239_PAIR='\\d{6}[-_.\\s]+\\d{2,4}';
+  const GXT239_SUFFIX='pacopacomama|pacopaco|paco|caribbeancom|caribbean|carib|1pondo|10musume';
+  function gxt239PairIds(text){
+    const t=String(text||'').normalize('NFKC');
+    return [...new Set([...t.matchAll(/(?:^|[^a-z0-9])(\d{6})[-_.\s]+(\d{2,4})(?![a-z0-9])/gi)].map(m=>m[1]+'-'+m[2]))];
+  }
+  function gxt239PublisherInfo(title){
+    const t=String(title||'').normalize('NFKC').toLowerCase(),found=new Set();
+    if(/\b(?:caribbeancom|carib|caribbean)\b|カリビアン/.test(t))found.add('caribbeancom');
+    if(/\b(?:pacopacomama|pacopaco)\b|パコパコ/.test(t))found.add('pacopacomama');
+    if(/\b1pondo\b|一本道/.test(t))found.add('1pondo');
+    if(/\b10musume\b|天然むすめ/.test(t))found.add('10musume');
+    // The short alias PACO is meaningful only next to a complete catalog pair.
+    // Never strip an arbitrary word or infer a publisher from a bare date.
+    const suffix=new RegExp('(?:^|[^a-z0-9])'+GXT239_PAIR+'[-_.\\s]+paco(?![a-z0-9])','i');
+    const prefix=new RegExp('(?:^|[^a-z0-9])paco[-_.\\s]+'+GXT239_PAIR+'(?![a-z0-9])','i');
+    if(suffix.test(t)||prefix.test(t))found.add('pacopacomama');
+    return {brand:found.size===1?[...found][0]:'',conflict:found.size>1};
+  }
+  function gxt229Publisher(title){return gxt239PublisherInfo(title).brand;}
+  function gxt239EvidenceTitle(title,stripPairs=false){
+    let t=String(title||'').normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g,'');
+    t=t.replace(/[\[【(](?:uncensored|censored|cracked|無修正|无码|無碼|有碼|有码|破解)[\]】)]/gi,' ');
+    if(stripPairs){
+      // Preserve any non-ASCII character before the number. Short aliases are
+      // removed only as exact adjacent catalog decorations, not elsewhere.
+      t=t.replace(new RegExp('(^|[^a-z0-9])(?:'+GXT239_SUFFIX+')[-_.\\s]+'+GXT239_PAIR+'(?![a-z0-9])','gi'),'$1 ');
+      t=t.replace(new RegExp('(^|[^a-z0-9])'+GXT239_PAIR+'(?![a-z0-9])(?:[-_.\\s]+(?:'+GXT239_SUFFIX+')(?![a-z0-9]))?','gi'),'$1 ');
+      t=t.replace(/\b(?:caribbeancom|carib|caribbean|pacopacomama|pacopaco|1pondo|10musume)\b|カリビアンコム|カリビアン|パコパコママ|パコパコ|一本道|天然むすめ/gi,' ');
+    }
+    t=t.replace(/\b(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b/g,' ')
+      .replace(/(?:^|[^a-z0-9])(?:h[. _-]?26[45]|x[. _-]?26[45]|full[ ._-]*hd|hdr10|hdr|10[ ._-]*bit|8[ ._-]*bit|avc|aac|hevc|web[ ._-]*(?:dl|rip))(?=$|[^a-z0-9])/gi,m=>/^\w/i.test(m)?' ':m[0]+' ')
+      .replace(/(?:19|20)\d{2}年\s*\d{1,2}月\s*\d{1,2}日/g,' ');
+    return gxt229NormalizedTitle(t).replace(/\s+/g,'');
+  }
+  function gxt229PairTitle(title){return gxt239EvidenceTitle(title,true);}
+  function gxt239ReleaseDate(item){
+    // Torrent upload dates are not the publication date. Use explicit release
+    // metadata or a date actually written in the title; never infer from age.
+    const values=[item?.releaseDate,item?.release_date,...(['avsox','javdb'].includes(item?.source)?[item?.date]:[]),item?.title];
+    for(const value of values){
+      const hits=new Set();
+      for(const m of String(value||'').normalize('NFKC').matchAll(/(?:^|\D)((?:19|20)\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})(?:日)?(?!\d)/g)){
+        const y=Number(m[1]),month=Number(m[2]),day=Number(m[3]),date=new Date(Date.UTC(y,month-1,day));
+        if(date.getUTCFullYear()===y&&date.getUTCMonth()===month-1&&date.getUTCDate()===day)hits.add(m[1]+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0'));
+      }
+      if(hits.size===1)return [...hits][0];
+      if(hits.size>1)return '';
+    }
     return '';
   }
-  function gxt229PairTitle(title){
-    return gxt229NormalizedTitle(String(title||'').replace(/\b\d{6}[-_]\d{2,4}\b/g,' ').replace(/\b(?:caribbeancom|carib|caribbean|pacopacomama|pacopaco|1pondo|10musume)\b|カリビアンコム|カリビアン|パコパコママ|パコパコ|一本道|天然むすめ/gi,' ').replace(/\b(?:19|20)\d{2}[-/.]\d{2}[-/.]\d{2}\b/g,' ')).replace(/\s+/g,'');
+  function gxt239People(item){
+    const out=new Set();
+    const fields=[item?.performers,item?.actors,item?.actresses,item?.cast,item?.person,item?.actor,item?.actress];
+    if(item?.catId==='jp_actress'&&item?.keyword)fields.push(item.keyword);
+    for(const field of fields){
+      for(const raw of Array.isArray(field)?field:[field]){
+        const name=String(typeof raw==='object'&&raw?raw.name||'':raw||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
+        if(!name||name.length>80||/[,、;；|/]/.test(name))continue;
+        if(/^[a-z .'-]+$/i.test(name)){if(name.replace(/[^a-z]/g,'').length<6||!name.includes(' '))continue;}
+        else if([...name.replace(/\s/g,'')].length<3)continue;
+        out.add(name);
+      }
+    }
+    return [...out];
+  }
+  function gxt239NameInTitle(name,title){
+    const t=String(title||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ');
+    if(/^[a-z .'-]+$/i.test(name)){
+      const escaped=name.replace(/[.*+?^$\{\}()|[\]\\]/g,'\\$&').replace(/ +/g,'[ ._-]+');
+      return new RegExp('(?:^|[^a-z0-9])'+escaped+'(?![a-z0-9])','i').test(t);
+    }
+    return t.replace(/\s+/g,'').includes(name.replace(/\s+/g,''));
+  }
+  function gxt239CrossEvidence(a,b){
+    const da=gxt239ReleaseDate(a),db=gxt239ReleaseDate(b),pa=gxt239People(a),pb=gxt239People(b);
+    const commonPerson=pa.some(n=>pb.includes(n));
+    const personConflict=pa.length>0&&pb.length>0&&!commonPerson;
+    const samePerson=commonPerson||!personConflict&&(pa.some(n=>gxt239NameInTitle(n,b.title))||pb.some(n=>gxt239NameInTitle(n,a.title)));
+    return {sameDate:!!(da&&db&&da===db),dateConflict:!!(da&&db&&da!==db),samePerson,personConflict};
+  }
+  function gxt239StrongTitle(a,b,allowMinor=false){
+    if(!a||!b)return false;
+    if(a===b)return a.length>=8;
+    // Only allow near-identical titles when independently corroborated by
+    // explicit person and date. Restrict containment to substantial overlap.
+    const x=[...a],y=[...b],small=Math.min(x.length,y.length),large=Math.max(x.length,y.length);
+    if(small<12||small/large<0.85)return false;
+    if(a.includes(b)||b.includes(a))return true;
+    if(!allowMinor)return false;
+    const pairs=new Map();
+    for(let i=0;i<x.length-1;i++){const k=x[i]+x[i+1];pairs.set(k,(pairs.get(k)||0)+1);}
+    let common=0;
+    for(let i=0;i<y.length-1;i++){const k=y[i]+y[i+1],n=pairs.get(k)||0;if(n){common++;pairs.set(k,n-1);}}
+    return 2*common/(x.length+y.length-2)>=0.90;
   }
   function gxt229Resolution(title){
     const values=resolutionValues(title);
@@ -2283,10 +2369,11 @@
     if(new Set(fc).size===1)return {kind:'code',id:'fc2:'+fc[0],query:'FC2-PPV-'+fc[0],part};
     if(fc.length)return null;
     // Numeric date/serial pairs must be recognized before uploader/studio suffixes.
-    const pair=raw.match(/(?:^|\D)(\d{6})[-_](\d{2,4})(?!\d)/);
-    if(pair){
-      const brand=gxt229Publisher(title+' '+code),meaning=gxt229PairTitle(title);
-      return {kind:'pair',id:pair[1]+'-'+pair[2],query:pair[1]+'-'+pair[2],brand,meaning,part};
+    const pairs=gxt239PairIds(raw),titlePairs=gxt239PairIds(title);
+    if(pairs.length){
+      const all=[...new Set([...pairs,...titlePairs])];if(all.length!==1)return null;
+      const info=gxt239PublisherInfo(title+' '+code),meaning=gxt229PairTitle(title);
+      return {kind:'pair',id:all[0],query:all[0],brand:info.brand,brandConflict:info.conflict,meaning,part};
     }
     const candidates=[];
     for(const m of raw.matchAll(/(?:^|[^a-z0-9])([a-z]{2,12})[ ._-]+(\d{2,7})(?![a-z0-9])/gi)){
@@ -2308,7 +2395,7 @@
     }
     if(compact.length===1)return compact[0];
     if(compact.length>1)return null;
-    if(dated&&exact.length>=18)return {kind:'title',id:exact,query:title.slice(0,160),part};
+    if((dated||gxt239ReleaseDate(item))&&exact.length>=18)return {kind:'title',id:exact,query:title.slice(0,160),part};
     return null;
   }
   function gxt232Queries(id){
@@ -2320,30 +2407,43 @@
     }
     return [id.query];
   }
-  function gxt235Mismatch(item,row,kind){
+  function gxt239MatchEvidence(item,row,kind){
     const a=gxt228Identity(item),b=gxt228Identity({...row,region:gxt228Region(item)});
-    if(!b)return '编号无法识别或有多个编号';
-    if(!a||a.kind!==b.kind||a.id!==b.id)return '编号不一致';
-    if(a.part!==b.part)return '分段不一致';
-    return gxt228Match(item,row,kind)?'一致':'版本或标题证据不足';
-  }
-  function gxt228Match(item,row,kind){
-    const a=gxt228Identity(item),b=gxt228Identity({...row,region:gxt228Region(item)});
-    if(!a||!b||a.id!==b.id||a.kind!==b.kind||a.part!==b.part)return false;
-    // A bare date/serial may be shared by different publishers. Search it,
-    // then require the same publisher OR an independently identical meaningful title.
-    if(a.kind==='pair'){
-      if(a.brand&&b.brand&&a.brand!==b.brand)return false;
-      if(!(a.brand&&b.brand&&a.brand===b.brand)&&!(a.meaning&&b.meaning&&a.meaning.length>=8&&a.meaning===b.meaning))return false;
-    }
-    const edition=t=>String(t||'').normalize('NFKC').toLowerCase().match(/\b(?:remastered|remaster|extended|uncut|uncensored|censored|cracked|compilation|collection|complete|sample|trailer|demo|vr)\b|(?:合集|総集編|破解|無修正|无码|有碼|有码)/g)||[];
-    const editions=t=>[...new Set(edition(t))].sort().join('|');
-    // A missing label is not proof of a different edition; explicit conflicting
-    // labels or sample/collection/part markers must never be silently accepted.
+    const bad=reason=>({ok:false,reason}),good=reason=>({ok:true,reason});
+    if(!a||!b)return bad('编号无法识别或有多个编号');
+    if(a.part!==b.part)return bad('分段不一致');
+    const edition=t=>String(t||'').normalize('NFKC').toLowerCase().match(/\b(?:remastered|remaster|extended|uncut|uncensored|censored|cracked|compilation|collection|complete|sample|trailer|demo|vr)\b|(?:合集|総集編|破解|無修正|无码|無碼|有碼|有码|予告編|预告片|預告片|サンプル|试看|試看)/g)||[];
+    const alias={remastered:'remaster',無修正:'uncensored',无码:'uncensored',無碼:'uncensored',有碼:'censored',有码:'censored',破解:'cracked',合集:'collection',総集編:'collection',compilation:'collection',予告編:'trailer',预告片:'trailer',預告片:'trailer',サンプル:'sample',试看:'sample',試看:'sample'};
+    const editions=t=>[...new Set(edition(t).map(e=>alias[e]||e))].sort().join('|');
     const ea=editions(item.title),eb=editions(row.title);
-    if(ea!==eb&&(ea&&eb||/sample|trailer|demo|collection|compilation|合集|総集編|vr/i.test(ea+' '+eb)))return false;
-    return true;
+    if([ea,eb].some(e=>e.split('|').includes('uncensored')&&e.split('|').includes('censored')))return bad('版本标记存在冲突');
+    // Explicit conflicting versions and sample/collection/part markers never
+    // pass solely because the title or person appears similar.
+    if(ea!==eb&&(ea&&eb||/sample|trailer|demo|collection|compilation|合集|総集編|vr/i.test(ea+' '+eb)))return bad('版本标记不一致，需核实');
+    if(gxt228Region(item)!=='jp'){
+      return a.kind===b.kind&&a.id===b.id?good(a.kind==='code'?'编号一致':'完整标题一致'):bad('编号不一致');
+    }
+    // Never use date/person to override a distinct explicit catalog number.
+    if(a.kind!==b.kind||a.kind!=='title'&&a.id!==b.id)return bad('编号不一致');
+    if(a.kind==='code')return good('编号一致');
+    if(a.kind==='pair'){
+      if(a.brandConflict||b.brandConflict||a.brand&&b.brand&&a.brand!==b.brand)return bad('厂牌明确冲突，需核实');
+      const exact=!!(a.meaning&&b.meaning&&a.meaning.length>=8&&a.meaning===b.meaning);
+      if(a.brand&&b.brand&&a.brand===b.brand)return good('完整编号及厂牌一致');
+      if(exact)return good('完整编号及标准化主体标题一致');
+      const cross=gxt239CrossEvidence(item,row);
+      if(cross.sameDate&&cross.samePerson&&!cross.dateConflict&&!cross.personConflict&&gxt239StrongTitle(a.meaning,b.meaning,true))return good('完整编号、日期、人物及主体标题交叉一致');
+      return bad('编号一致，版本或主体标题证据不足');
+    }
+    if(a.id===b.id)return good('完整标题一致');
+    const ap=gxt239PublisherInfo(item.title),bp=gxt239PublisherInfo(row.title);
+    if(ap.conflict||bp.conflict||ap.brand&&bp.brand&&ap.brand!==bp.brand)return bad('厂牌明确冲突，需核实');
+    const cross=gxt239CrossEvidence(item,row);
+    if(cross.sameDate&&cross.samePerson&&!cross.dateConflict&&!cross.personConflict&&gxt239StrongTitle(gxt239EvidenceTitle(item.title),gxt239EvidenceTitle(row.title)))return good('日期、人物及主体标题交叉一致');
+    return bad('日期、人物或主体标题证据不足');
   }
+  function gxt235Mismatch(item,row,kind){const r=gxt239MatchEvidence(item,row,kind);return r.ok?'一致':r.reason;}
+  function gxt228Match(item,row,kind){return gxt239MatchEvidence(item,row,kind).ok;}
   function gxt236Size(value){
     if(typeof value==='number')return Number.isSafeInteger(value)&&value>0?value:0;
     const raw=String(value||'').normalize('NFKC').trim();
@@ -3024,7 +3124,7 @@
       }
       const res=isMagnet&&!row.qualityConflict?gxt229ResolvedQuality(value,row.title):0;
       const sizeBytes=isMagnet?(gxt228StrictMagnet(row.magnet||row.url)===value?gxt236RowSize(row):gxt237MagnetSize(value)):0;
-      const resolved={status:'ready',source,url:/^https?:/i.test(row.url||'')?row.url:gxt228SiteUrl(source,id.query),value,imageType,res,sizeBytes,siteTitle:row.siteTitle??row.title,resourceTitle:isMagnet?gxt235ResourceName(value,''):'',seeds:gxt238Seeds(row.seeds??row.seeders),match:original?'原页一致':id.kind==='code'?'编号一致':id.kind==='pair'?'编号及厂牌/标题核对一致':'完整标题一致',targetTitle:row.title,searchProvider:row.searchProvider||'',attempts};
+      const resolved={status:'ready',source,url:/^https?:/i.test(row.url||'')?row.url:gxt228SiteUrl(source,id.query),value,imageType,res,sizeBytes,siteTitle:row.siteTitle??row.title,resourceTitle:isMagnet?gxt235ResourceName(value,''):'',seeds:gxt238Seeds(row.seeds??row.seeders),match:original?'原页一致':gxt239MatchEvidence(item,row,kind).reason,targetTitle:row.title,searchProvider:row.searchProvider||'',attempts};
       capture(row,resolved,'ready','');return resolved;
     };
     const rank=r=>!r?-1:isMagnet?r.res:({cover:4,full:3,sample:2,unknown:1}[r.imageType]||1);
@@ -3069,7 +3169,7 @@
         if(isMagnet){
           const selectedRows=new Set((chosen.rows||[]).map(row=>gxt238CandidateKey(gxt238Candidate(row))));
           for(const row of siteRows){
-            if(!gxt238SameIdentity(item,row))continue;
+            if(!gxt238SameIdentity(item,row)&&!gxt228Match(item,row,kind))continue;
             if(!gxt228Match(item,row,kind)){capture(row,null,'review',gxt235Mismatch(item,row,kind));reviewCandidates.push(row);}
             else if(!selectedRows.has(gxt238CandidateKey(gxt238Candidate(row))))capture(row,null,chosen.ambiguous?'review':'unexamined',chosen.ambiguous?'多个版本缺少可靠区分信息':'达到详情读取上限，未进一步读取');
           }
@@ -3143,11 +3243,24 @@
     const heading=document.createElement('h3');heading.textContent=title;box.append(heading);
     const close=()=>overlay.remove();gxt228Button(box,'关闭',close);overlay.append(box);gxt223TopLayer(overlay);gxt230ArmBack();return {box,close};
   }
+  function gxt239CandidateMeta(parent,res,sizeBytes,seeds){
+    const line=document.createElement('div');line.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0';
+    const quality=document.createElement('span'),size=document.createElement('span');
+    quality.textContent=res?res+'P':'分辨率未知';
+    quality.style.cssText='font:750 19px/1.4 system-ui;padding:3px 8px;border-radius:8px;background:'+(res>=2160?'#e0edff':res>=1080?'#def8ec':res>0?'#fff0db':'#edf0f3')+';color:'+(res>=2160?'#174bad':res>=1080?'#14643e':res>0?'#9a4d08':'#52606d');
+    size.textContent=sizeBytes?(sizeBytes/1000000000).toFixed(2)+' GB':'大小未知';
+    size.style.cssText='font:750 19px/1.4 system-ui;color:#172033;padding:3px 0';
+    line.append(quality,size);
+    const count=document.createElement('span');count.textContent='做种 '+(seeds==null?'未知':seeds);count.style.cssText='font:500 13px/1.4 system-ui;color:#52606d';line.append(count);
+    parent.append(line);return line;
+  }
   function gxt230ReviewDialog(item,kind,rows,confirmRow){
     const {box,close}=gxt230Dialog('人工核实');
     const original=document.createElement('p');original.textContent='原条目：'+item.title;box.append(original);
     for(const row of rows){const card=document.createElement('div');card.style.cssText='border:1px solid #dce3eb;border-radius:10px;padding:12px;margin:10px 0';
-      const text=document.createElement('div');text.textContent=gxt228Label(row.source)+' · '+(gxt229Resolution(row.title)?gxt229Resolution(row.title)+'P · ':'')+row.title;card.append(text);
+      const text=document.createElement('div');text.textContent=gxt228Label(row.source);text.style.fontWeight='700';card.append(text);
+      gxt239CandidateMeta(card,gxt237RowResolution(row),gxt236RowSize(row),gxt238Seeds(row.seeds??row.seeders));
+      const heading=document.createElement('div');heading.textContent=row.siteTitle??row.title;heading.style.cssText='font:600 15px/1.5 system-ui;overflow-wrap:anywhere';card.append(heading);
       if(/^https?:/i.test(row.url||''))gxt228Button(card,'查看来源',()=>openUrl(row.url));
       gxt228Button(card,'确认同一作品',()=>{close();confirmRow(row);});box.append(card);
     }
@@ -3171,9 +3284,10 @@
         const chosen=gxt238CandidateKey(row)===selected;
         const card=document.createElement('div');card.style.cssText='border:1px solid '+(chosen?'#68d7ae':'#dce3eb')+';border-radius:12px;padding:12px;margin:10px 0;background:'+(chosen?'#edfdf4':'#fff')+';overflow-wrap:anywhere';
         add(card,'div',gxt228Label(row.source)+' · '+(chosen?(result.manualLocked?'当前锁定':'当前采用'):row.state==='ready'?(gxt238CandidateKey(row)===recommended?'自动比较优先':'有效候选'):row.state==='review'?'待核实':row.state==='unexamined'?'未读取详情':'读取失败'),'font-weight:700;color:#172033');
-        add(card,'div',(row.res?row.res+'P':'分辨率未知')+' · '+(row.sizeBytes?(row.sizeBytes/1000000000).toFixed(2)+' GB':'大小未知')+' · 做种 '+(row.seeds==null?'未知':row.seeds),'font-weight:650;margin:5px 0');
-        add(card,'div','搜索记录标题：'+(row.siteTitle||'未读取'),'font-size:13px;margin-top:5px');
-        add(card,'div','资源名称：'+(row.resourceTitle||'未提供'),'font-size:13px;margin-top:3px');
+        gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds);
+        add(card,'div','搜索记录标题：'+(row.siteTitle||'未读取'),'font:650 15px/1.5 system-ui;margin-top:5px;overflow-wrap:anywhere');
+        add(card,'div','资源名称：'+(row.resourceTitle||'未提供'),'font:500 14px/1.5 system-ui;margin-top:3px;overflow-wrap:anywhere');
+        add(card,'div','核对：'+(row.match||row.reason||'待确认'),'font-size:13px;color:#475569;margin:4px 0');
         add(card,'div','原因：'+gxt238CandidateReason(row,result),'font-size:13px;color:#475569;margin:5px 0');
         if(row.detailUrl||/^https?:/i.test(row.url||''))gxt228Button(card,'查看来源',()=>openUrl(row.detailUrl||row.url));
         if(onPick&&!chosen&&['ready','review','unexamined'].includes(row.state)&&(row.value||row.detailUrl)){
