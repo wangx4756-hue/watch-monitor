@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.9.223
+// @version      1.9.224
+// 1.9.224 关注名称直接去所选站点，未读数字打开未读；右侧及长按菜单保留完整本地库。
 // 1.9.223 导航选字层级修复、长按关注/收藏管理、逐站独立入口与编辑保留。
 // 1.9.222 跨站读取自动接续、保留导航位置、单次防循环、待确认记录展开核对。
 // 1.9.221 选择文字快捷关注及搜索、图片查看、批量确认、统一搜索站点设置、按钮与扫描状态显示。
@@ -6238,11 +6239,11 @@ function paintListTitles(candidates,region){
     return best;
   }
   function watchRow(state,e,withCategory=false){
-    const st=entryStats(state,e),fresh=st.fresh>0,k=keyOf(e),tab=fresh?'new':'all';
+    const st=entryStats(state,e),fresh=st.fresh>0,k=keyOf(e);
     return `<article class="gxt-unread-list-row gxt-name-row ${state.scanInfo[k]?.status==='failed'?'failed':''}" data-read-state="${fresh?'new':'normal'}">
       ${fresh?`<button type="button" class="gxt-badge gxt-unread-count" data-action="open-detail" data-key="${esc(k)}" data-tab="new">未读 ${st.fresh}</button>`:''}
-      <div class="gxt-item-title" role="button" tabindex="0" data-action="open-detail" data-key="${esc(k)}" data-tab="${tab}">${esc(e.name)}</div>
-      <div class="gxt-item-meta"><span class="gxt-pill">${st.total} 部</span>${state.scanInfo[k]?.status==='failed'?'<span class="gxt-pill">失败</span>':''}${withCategory?`<span class="gxt-pill">${esc(categoryOf(e.catId)?.label||'')}</span>`:''}<button type="button" class="gxt-go-site" data-action="go-search" data-key="${esc(k)}">去站上</button></div>
+      <div class="gxt-item-title" role="button" tabindex="0" data-action="go-search" data-key="${esc(k)}" aria-label="${esc(e.name)} · 去站上，长按管理">${esc(e.name)}</div>
+      <div class="gxt-item-meta"><span class="gxt-pill">${st.total} 部</span>${state.scanInfo[k]?.status==='failed'?'<span class="gxt-pill">失败</span>':''}${withCategory?`<span class="gxt-pill">${esc(categoryOf(e.catId)?.label||'')}</span>`:''}<button type="button" class="gxt-btn" data-action="open-detail" data-key="${esc(k)}" data-tab="all">本地库</button></div>
     </article>`;
   }
   function refreshSearch(state=loadState()){
@@ -7324,7 +7325,7 @@ function paintListTitles(candidates,region){
       if(!c){view={type:'home'};return render();}
       const list=sortedWatches(state,view.catId);
       topEl.innerHTML=`<div class="gxt-bar" style="margin-top:0"><button class="gxt-back" data-action="back-home">← 首页</button><div class="gxt-bar-title">${esc(c.label)} · ${list.length} ${c.unit}</div></div>`;
-      bodyEl.innerHTML=`${scanSourceOutside(state,c.region)}${searchField(catQuery,'在本分类中搜索')}<div class="gxt-sub" style="margin-bottom:8px">点名字看本地库，读取受限时自动换站并继续。</div><div id="gxt-search-results"></div>`;
+      bodyEl.innerHTML=`${scanSourceOutside(state,c.region)}${searchField(catQuery,'在本分类中搜索')}<div class="gxt-sub" style="margin-bottom:8px">点名称去站上，点未读数字看新增，右侧查看本地库，长按名称管理。</div><div id="gxt-search-results"></div>`;
     }else if(view.type==='detail'){
       const e=entryByKey(state,view.key);
       if(!e){view={type:'home'};return render();}
@@ -8881,6 +8882,16 @@ function paintListTitles(candidates,region){
     for(const it of Object.values(parsed.items))if(!isRecord(it)||typeof it.title!=='string'||typeof it.url!=='string')throw new Error('入库条目格式不对');
     return normalizeState(parsed);
   }
+  function openWatchDetail(key,tab){
+    if(view.type==='cat'||view.type==='home')recordWatchClick(key);
+    if(view.type==='home')catQuery='';
+    if(!['all','new','saved','sites'].includes(tab)){
+      const state=loadState(),entry=entryByKey(state,key);
+      tab=entry&&entryStats(state,entry).fresh?'new':'all';
+    }
+    detailManage=false;
+    view={type:'detail',key,listPage:0,feedPage:0,siteTab:tab};onlyNew=tab==='new';showExt=false;forceScrollTop=true;render();
+  }
   function onRootClick(event){
     const title=event.target.closest?.('.gxt-unread-list-row:not(.gxt-name-row) .gxt-item-title');
     if(title&&!event.target.closest('button,a')){
@@ -9036,17 +9047,7 @@ function paintListTitles(candidates,region){
         return;
       }
       if(action==='toggle-source-bar'){sourceBarOpen=!sourceBarOpen;render();return;}
-      if(action==='open-detail'){
-        if(view.type==='cat'||view.type==='home')recordWatchClick(el.dataset.key);
-        if(view.type==='home')catQuery='';
-        let tab=el.dataset.tab;
-        if(tab!=='all'&&tab!=='new'&&tab!=='saved'&&tab!=='sites'){
-          const entry=entryByKey(loadState(),el.dataset.key);
-          tab=entry&&entryStats(loadState(),entry).fresh?'new':'all';
-        }
-        detailManage=false;
-        view={type:'detail',key:el.dataset.key,listPage:0,feedPage:0,siteTab:tab};onlyNew=tab==='new';showExt=false;forceScrollTop=true;render();return;
-      }
+      if(action==='open-detail'){openWatchDetail(el.dataset.key,el.dataset.tab);return;}
       if(action==='read-handoff'){const url=el.dataset.url;if(!gxt222Navigate(url,'manual',null,false))openUrl(url);return;}
       if(action==='read-retry'){gxt222Retry(el);return;}
       if(action==='open-url'){try{rememberNativeReturn(el.dataset.url);}catch(err){console.warn('[gxt] return position',err);}openUrl(el.dataset.url);return;}
@@ -11110,7 +11111,8 @@ function paintListTitles(candidates,region){
   function gxt223WatchMenu(key){
     const entry=entryByKey(loadState(),key);if(!entry)return;
     gxt223Menu(entry.name,[
-      ['编辑名称 / 分类',()=>editWatch(key),'series'],
+      ['查看本地库',()=>openWatchDetail(key,'all'),'series'],
+      ['编辑名称 / 分类',()=>editWatch(key)],
       ['修改通用关键词',async()=>{
         if(scanning||handoffBusy||foreignLease())return toast('请先停止扫描再修改');
         const value=await askFrosted({title:'通用关键词（留空恢复自动）',value:watchKeyword(entry),ok:'保存'});
