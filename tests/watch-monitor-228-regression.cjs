@@ -5,13 +5,13 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is239=/@version\s+1\.9\.239\b/.test(src);
-const is238=/@version\s+1\.9\.23[89]\b/.test(src);
-const is237=/@version\s+1\.9\.23[789]\b/.test(src);
-const is236=/@version\s+1\.9\.23[6789]\b/.test(src);
-const is235=/@version\s+1\.9\.23[56789]\b/.test(src);
-const is233=/@version\s+1\.9\.23[3456789]\b/.test(src);
-const is230=/@version\s+1\.9\.23[0123456789]\b/.test(src);
+const is239=/@version\s+1\.9\.(?:239|240)\b/.test(src);
+const is238=/@version\s+1\.9\.(?:23[89]|240)\b/.test(src);
+const is237=/@version\s+1\.9\.(?:23[789]|240)\b/.test(src);
+const is236=/@version\s+1\.9\.(?:23[6789]|240)\b/.test(src);
+const is235=/@version\s+1\.9\.(?:23[56789]|240)\b/.test(src);
+const is233=/@version\s+1\.9\.(?:23[3456789]|240)\b/.test(src);
+const is230=/@version\s+1\.9\.(?:23[0123456789]|240)\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -67,7 +67,7 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.23[23456789]\b/.test(src)){
+if(/@version\s+1\.9\.(?:23[23456789]|240)\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -325,6 +325,49 @@ if(is239){
  await test('manual candidate and legacy review share colored resolution badge and size metadata',()=>{
   const meta=take('  function gxt239CandidateMeta(','  function gxt230ReviewDialog('),review=take('  function gxt230ReviewDialog(','  function gxt230SourceSettings(');
   assert(meta.includes('19px')&&meta.includes('分辨率未知')&&meta.includes('大小未知')&&meta.includes('res>=2160')&&meta.includes('res>=1080'));assert(review.includes('gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds)'));assert(review.includes('gxt239CandidateMeta(card,gxt237RowResolution(row)'));
+ });
+}
+if(/@version\s+1\.9\.240\b/.test(src)){
+ const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123',url:'https://avsox.shop/cn/movies/240'};
+ const make=(source,quality,size,hash)=>({source,title:'TEST-123 Example '+quality,size,url:'magnet:?xt=urn:btih:'+hash.repeat(40)});
+ const run=(get,manual=false)=>call('gxt228Lookup',{...av,gxt236Force:manual},'magnet',()=>true,()=>{},get,async r=>r.url);
+ await test('240 garden route, old source inspection link and AVSOX resource routes',()=>{
+  vm.runInContext(take('  function btsowPageUrl(','  function javdbSearchUrl('),ctx);
+  assert.equal(call('gxt228SiteUrl','btsow','TEST 123'),'https://btsow.garden/search/TEST%20123');
+  assert.equal(call('btsowPageUrl','TEST 123',2),'https://btsow.garden/search/TEST%20123?page=2');
+  assert.equal(call('gxt240SourceLink',{source:'btsow',url:'https://so2.btsow.top/search?key=TEST-123&page=1&ap=1'},av),'https://btsow.garden/search/TEST-123');
+  assert(src.includes('direct(\'BTSOW\',\'https://btsow.garden/search/{keyword}\')'));assert(!src.includes('https://so2.btsow.top/'));
+  assert(src.includes('ext.migrationVersion=11'));
+ });
+ await test('240 large unknown beats small 720 without falsely stopping or labeling 1080',async()=>{
+  const seen=[];const a=make('btsow','720p','0.7 GB','a'),b=make('sukebei','','2.4 GB','b');
+  const r=await run(async source=>{seen.push(source);return source==='btsow'?[a]:source==='sukebei'?[b]:[]});
+  assert.equal(r.source,'sukebei');assert.equal(r.res,0);assert.equal(r.sizeBytes,2400000000);assert(!r.goalReached);assert(r.rationale.includes('实际画质未确认'));assert(seen.includes('knaben'));
+ });
+ await test('240 confirmed 1080 overrides a much larger unmarked file and stops',async()=>{
+  const seen=[];const r=await run(async source=>{seen.push(source);return source==='btsow'?[make(source,'','5 GB','a'),make(source,'720p','0.6 GB','b')]:source==='sukebei'?[make(source,'1080p','0.8 GB','c')]:[]});
+  assert.equal(r.source,'sukebei');assert.equal(r.res,1080);assert(r.goalReached);assert(!seen.includes('bt4g'));
+ });
+ await test('240 unknown filesize threshold and whole-set choice are deterministic',()=>{
+  const low={res:720,sizeBytes:1000000000,source:'btsow'},large={res:0,sizeBytes:2000000000,source:'sukebei'},tiny={res:0,sizeBytes:1100000000,source:'sukebei'},hd={res:1080,sizeBytes:1,source:'bt4g'};
+  assert.equal(call('gxt240Pick',[large,low]).source,'sukebei');
+  assert.equal(call('gxt240Pick',[tiny,low]).source,'btsow');
+  assert.equal(call('gxt240Pick',[large,{...low,sizeBytes:0}]).source,'btsow');
+  for(const list of [[large,low,hd],[hd,large,low],[low,hd,large]])assert.equal(call('gxt240Pick',list).res,1080);
+ });
+ await test('240 old BTSOW cache is rechecked once, manual lock and prior valid result retained',()=>{
+  const key=call('gxt228Key',av,'magnet'),prior={status:'ready',source:'btsow',res:1080,value:'magnet:?xt=urn:btih:'+'a'.repeat(40),url:'https://so2.btsow.top/search?key=TEST-123'};
+  gm.set('gxt236-resource:'+key,prior);assert.equal(call('gxt228Read',key),null);
+  const saved=call('gxt228Save',key,{status:'fail'});assert.equal(saved.value,prior.value);assert(saved.gxt240BtsowMigrated);assert.equal(call('gxt228Read',key).value,prior.value);
+  gm.set('gxt236-resource:'+key,{...prior,manualLocked:true});assert(call('gxt228Read',key).manualLocked);
+  assert(call('gxt228Save',key,{...prior,source:'sukebei',res:2160}).manualLocked);
+ });
+ await test('240 correct domain API and redirect failure do not invent search hits',async()=>{
+  time+=120001;ctx.sameScanPage=(a,b)=>a===b;let requested='',api='';
+  ctx.fetchHtml=async url=>{requested=url;return {url:'https://example.invalid/',doc:{}}};
+  ctx.avsoxPost=async url=>{api=url;return {ok:true,status:200,data:{data:[{name:'OTHER-999',hash:'f'.repeat(40)}]}}};
+  const hits=await call('gxt228Search','btsow','VERIFY-123');
+  assert.equal(requested,'https://btsow.garden/search/VERIFY-123');assert.equal(api,'https://btsow.garden/bts/data/api/search');assert.equal(hits.length,0);assert(hits.unrelatedOnly);
  });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
