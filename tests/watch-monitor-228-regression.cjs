@@ -5,11 +5,12 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is237=/@version\s+1\.9\.237\b/.test(src);
-const is236=/@version\s+1\.9\.23[67]\b/.test(src);
-const is235=/@version\s+1\.9\.23[567]\b/.test(src);
-const is233=/@version\s+1\.9\.23[34567]\b/.test(src);
-const is230=/@version\s+1\.9\.23[01234567]\b/.test(src);
+const is238=/@version\s+1\.9\.238\b/.test(src);
+const is237=/@version\s+1\.9\.23[78]\b/.test(src);
+const is236=/@version\s+1\.9\.23[678]\b/.test(src);
+const is235=/@version\s+1\.9\.23[5678]\b/.test(src);
+const is233=/@version\s+1\.9\.23[345678]\b/.test(src);
+const is230=/@version\s+1\.9\.23[012345678]\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -37,7 +38,7 @@ await test('network errors never appear as definitive no match',async()=>{const 
 await test('original-site verification remains actionable; explicit retry first checks original',async()=>{const input={...item,primaryError:{code:'VERIFY',url:item.url}};const r=await lookup(input,'preview',async()=>[],async()=> '');assert.equal(r.status,'verify');assert.equal(r.verifySource,'sukebei');const calls=[];const ready=await lookup({...input,recheckPrimary:true},'preview',async()=>{throw Error('should stop')},async r=>{calls.push(r.source);return 'https://example.invalid/own.jpg'});assert.equal(ready.source,'sukebei');assert.deepEqual(calls,['sukebei']);});
 await test('closed row cancels remaining requests and cannot write result',async()=>{let active=true,n=0;const r=await lookup(item,'preview',async()=>{n++;active=false;return[row('javdb')]},async()=>{n++;return'bad'},()=>active);assert.equal(r.status,'cancelled');assert.equal(n,1)});
 await test('supplement cache is independent, bounded by TTL, and cancelled results not persisted',()=>{const key=call('gxt228Key',item,'preview'),before=writes;call('gxt228Save',key,{status:'cancelled'});assert.equal(writes,before);call('gxt228Save',key,{status:'ready',source:'javdb',value:'https://example.invalid/image.jpg'});assert.equal(call('gxt228Read',key).source,'javdb');assert.deepEqual([...gm.keys()],['gxt-supplement-v1']);time+=8*86400000;assert.equal(call('gxt228Read',key),null);assert.notEqual(key,call('gxt228Key',item,'magnet'))});
-await test('visible/open gate, serial queue, verification return and source report wired',()=>{assert(src.includes('gxt228Opened(container,kind)&&'+(is229?'gxt229VisibleRow(container)':'gxt228Visible(note)')));assert(src.includes('task.run=gxt228Turn.then'));assert(src.includes("gxt228Button(note,'去验证'"));assert(src.includes(is230?'gxt228Report(note,result,kind,retry,review)':'gxt228Report(note,result,kind,retry)'));assert(src.includes('if(item.primaryError)'));assert(src.includes('data-gxt228-missing="1"'));});
+await test('visible/open gate, serial queue, verification return and source report wired',()=>{assert(src.includes('gxt228Opened(container,kind)&&'+(is229?'gxt229VisibleRow(container)':'gxt228Visible(note)')));assert(src.includes('task.run=gxt228Turn.then'));assert(src.includes("gxt228Button(note,'去验证'"));assert(src.includes(is238?'gxt228Report(note,result,kind,retry,review,openCandidates)':is230?'gxt228Report(note,result,kind,retry,review)':'gxt228Report(note,result,kind,retry)'));assert(src.includes('if(item.primaryError)'));assert(src.includes('data-gxt228-missing="1"'));});
 await test('strict magnet hash checks reject malformed and competing info hashes',()=>{const a='magnet:?xt=urn:btih:'+'a'.repeat(40),b='magnet:?xt=urn:btih:abc';assert.equal(call('gxt228StrictMagnet',a),a);assert.equal(call('gxt228StrictMagnet',b),'');assert.equal(call('gxt228StrictMagnet',a+'&xt=urn:btih:'+'b'.repeat(40)),'')});
 if(!is233)await test('invalid candidate magnet never accepted; next exact source succeeds',async()=>{const seen=[];const r=await lookup(item,'magnet',async s=>{seen.push(s);return[row(s)]},async r=>r.source==='javdb'?'magnet:?xt=urn:btih:abc':'magnet:?xt=urn:btih:'+'a'.repeat(40));assert.equal(r.status,'ready');assert.equal(r.source,'avsox');assert.deepEqual(seen,is230?['javdb','avsox','bt4g','btsow','knaben']:is229?['javdb','avsox','bt4g','btsow']:['javdb','avsox']);assert.equal(r.attempts[0].status,'uncertain')});
 if(is229){
@@ -65,7 +66,7 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.23[234567]\b/.test(src)){
+if(/@version\s+1\.9\.23[2345678]\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -215,6 +216,53 @@ if(is237){
   call('gxt228Save',key,low);time+=86399999;assert.equal(call('gxt228Read',key).res,720);time++;assert.equal(call('gxt228Read',key),null);
   assert.equal(call('gxt236Stored',key).res,720);assert.equal(call('gxt228Save',key,{status:'fail'}).res,720);assert.equal(call('gxt228Read',key).res,720);
   call('gxt228Save',key,{...low,res:1080});time+=3*86400000;assert.equal(call('gxt228Read',key).res,1080);
+ });
+}
+if(is238){
+ const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123',url:'https://avsox.shop/cn/movies/238'};
+ const key=call('gxt228Key',av,'magnet');
+ const mk=(source,title,hash,size,seeds)=>({source,title,siteTitle:title+' display',url:'magnet:?xt=urn:btih:'+hash.repeat(40)+'&dn='+encodeURIComponent(title),size,seeds});
+ await test('candidate diagnostics preserve every matched candidate, same-code rejected and selected, without extra fetch',async()=>{
+  let fetches=0,queries=0;
+  const r=await call('gxt228Lookup',{...av,gxt236Force:true},'magnet',()=>true,()=>{},async source=>{
+    queries++;
+    if(source==='btsow')return [mk(source,'TEST-123 1080p','a','2.5 GB','23'),mk(source,'TEST-123 720p','b','1 GB','0'),mk(source,'TEST-123 trailer','c','9 GB','4'),mk(source,'TEST-999 2160p','d','8 GB','5')];
+    if(source==='sukebei')return [mk(source,'TEST-123 1080p','e','1 GB','15')];return [];
+  },async row=>{fetches++;return row.url});
+  assert.equal(r.source,'btsow');assert.equal(r.candidateResults.length,4);assert.equal(fetches,3);assert.equal(queries,8);
+  const current=r.candidateResults[0];assert.equal(current.res,1080);assert.equal(current.sizeBytes,2500000000);assert.equal(current.seeds,23);assert.equal(current.siteTitle,'TEST-123 1080p display');assert.equal(current.resourceTitle,'TEST-123 1080p');
+  const pending=r.candidateResults.find(x=>x.state==='review');assert(pending);assert(pending.reason.includes('版本'));
+  assert(!r.candidateResults.some(x=>x.targetTitle.includes('TEST-999')));
+  const low=r.candidateResults.find(x=>x.res===720);assert.equal(low.seeds,0);assert(call('gxt238CandidateReason',low,r).includes('分辨率低'));
+  const before=fetches;assert.equal(call('gxt238CandidateRows',r).length,4);assert.equal(fetches,before);
+  call('gxt228Save',key,r);
+ });
+ await test('manual selection persists, automatic and manual rechecks do not overwrite until explicit unlock',()=>{
+  const r=call('gxt236Stored',key),low=r.candidateResults.find(x=>x.res===720),higher=r.candidateResults.find(x=>x.res===1080);
+  const locked=call('gxt238Lock',key,r,low);assert(locked.manualLocked);assert.equal(locked.value,low.value);
+  time+=365*86400000;assert.equal(call('gxt228Read',key).value,low.value);
+  const saved=call('gxt228Save',key,{...r,...higher,status:'ready',candidateResults:[higher],candidateCount:1,goalReached:false});
+  assert(saved.manualLocked);assert.equal(saved.value,low.value);assert.equal(saved.candidateResults.length,2);
+  assert(call('gxt238Unlock',key));assert(!call('gxt236Stored',key).manualLocked);
+  const upgraded=call('gxt228Save',key,{...r,...higher,status:'ready'});assert.equal(upgraded.res,1080);
+ });
+ await test('legacy cache shows only current item rather than fabricated alternatives; rejected invalid candidate cannot lock',()=>{
+  const old={status:'ready',source:'btsow',value:'magnet:?xt=urn:btih:'+'a'.repeat(40),res:1080,targetTitle:'TEST-123'};
+  assert.equal(call('gxt238CandidateRows',old).length,1);
+  assert.equal(call('gxt238Lock',key,old,{state:'ready',source:'btsow',value:'magnet:?xt=urn:btih:invalid'}),null);
+ });
+ await test('automatic goal shows which sources were skipped; manual full comparison records all queried sources',async()=>{
+  const get=async source=>[mk(source,'TEST-123 1080p','a','2 GB','')];
+  const first=await call('gxt228Lookup',av,'magnet',()=>true,()=>{},get,async row=>row.url);
+  assert.deepEqual(plain(first.unqueriedSources),['sukebei','bt4g','knaben']);assert.equal(first.candidateResults.length,1);
+  const full=await call('gxt228Lookup',{...av,gxt236Force:true},'magnet',()=>true,()=>{},get,async row=>row.url);
+  assert.equal(full.unqueriedSources.length,0);assert.equal(full.candidateResults.length,4);
+ });
+ await test('candidate UI uses existing buttons, provides explicit lock/unlock, original titles and no automatic request',()=>{
+  const dialog=take('  function gxt238CandidateDialog(','  function gxt230SourceSettings(');
+  for(const label of ['候选版本','搜索记录标题','资源名称','做种','大小未知','采用并锁定','恢复自动选择并重新核对','完整重新核对','查看更多'])assert(dialog.includes(label));
+  assert(!/fetchHtml\(|fetchWithTimeout\(|gxt228Lookup\(|GM_xmlhttpRequest\(/.test(dialog));
+  assert(src.includes("gxt228Button(note,'候选版本（'"));
  });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
