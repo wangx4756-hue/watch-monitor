@@ -91,5 +91,22 @@ test('exact prior file remains covered under changed labels',()=>{const s=base()
  await assert.rejects(call('fetchScanPages',entry,unchanged,sourceName,pageUrl(1),doc=>doc.rows),/mock network failure/);
  assert.equal(JSON.stringify(unchanged),before);
  console.log('PASS page failure does not write to historical checkpoint');count++;
+ // Two unresolved attempts plus the same first-page IDs: routine scan is
+ // deliberately partial and preserves old history; manual supplement still walks.
+ const repeat=makeState();Object.assign(repeat.jpScanSnapshots[sk],{gap:true,gapAttempts:2,gapIds:['1337x:a','1337x:b'],partialHeadIds:['1337x:1']});
+ hits=[];context.fetchHtml=async url=>{const p=Number(url.match(/(\d+)\/$/)[1]);hits.push(p);return {url,doc:pageDoc(p===2?[row('a'),row('b')]:[row(1)],p+1)}};
+ f=await call('fetchScanPages',entry,repeat,sourceName,pageUrl(1),doc=>doc.rows);
+ assert.deepEqual(hits,[1]);assert(f.coverage.gap);assert.match(f.coverage.reason,/历史覆盖缺口保留/);
+ call('mergeResults',repeat,entry,f.results,false,sourceName,f.coverage);
+ assert.equal(repeat.jpScanSnapshots[sk].at,previous);assert.deepEqual(arr(repeat.jpScanSnapshots[sk].gapIds),['1337x:a','1337x:b']);assert(repeat.items['1337x:a']);
+ console.log('PASS unchanged routine head avoids redundant deep requests without advancing complete checkpoint');count++;
+ repeat.jobs.en={mode:'coverage'};hits=[];
+ f=await call('fetchScanPages',entry,repeat,sourceName,pageUrl(1),doc=>doc.rows);
+ assert.deepEqual(hits,[1,2]);assert(!f.coverage.gap);
+ console.log('PASS explicit coverage keeps working after routine deferral');count++;
+ delete repeat.jobs.en;hits=[];context.fetchHtml=async url=>{const p=Number(url.match(/(\d+)\/$/)[1]);hits.push(p);return {url,doc:pageDoc(p===2?[row('a'),row('b')]:[row(2)],p+1)}};
+ f=await call('fetchScanPages',entry,repeat,sourceName,pageUrl(1),doc=>doc.rows);
+ assert.deepEqual(hits,[1,2]);assert(!f.coverage.gap);
+ console.log('PASS changed routine head still scans through old anchors');count++;
  console.log('PASS '+count+' offline regression scenarios');
 })().catch(e=>{console.error(e);process.exitCode=1});
