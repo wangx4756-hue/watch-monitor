@@ -5,13 +5,13 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is239=/@version\s+1\.9\.(?:239|24[01])\b/.test(src);
-const is238=/@version\s+1\.9\.(?:23[89]|24[01])\b/.test(src);
-const is237=/@version\s+1\.9\.(?:23[789]|24[01])\b/.test(src);
-const is236=/@version\s+1\.9\.(?:23[6789]|24[01])\b/.test(src);
-const is235=/@version\s+1\.9\.(?:23[56789]|24[01])\b/.test(src);
-const is233=/@version\s+1\.9\.(?:23[3456789]|24[01])\b/.test(src);
-const is230=/@version\s+1\.9\.(?:23[0123456789]|24[01])\b/.test(src);
+const is239=/@version\s+1\.9\.(?:239|24[012])\b/.test(src);
+const is238=/@version\s+1\.9\.(?:23[89]|24[012])\b/.test(src);
+const is237=/@version\s+1\.9\.(?:23[789]|24[012])\b/.test(src);
+const is236=/@version\s+1\.9\.(?:23[6789]|24[012])\b/.test(src);
+const is235=/@version\s+1\.9\.(?:23[56789]|24[012])\b/.test(src);
+const is233=/@version\s+1\.9\.(?:23[3456789]|24[012])\b/.test(src);
+const is230=/@version\s+1\.9\.(?:23[0123456789]|24[012])\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -67,7 +67,7 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.(?:23[23456789]|24[01])\b/.test(src)){
+if(/@version\s+1\.9\.(?:23[23456789]|24[012])\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -261,7 +261,7 @@ if(is238){
  });
  await test('candidate UI uses existing buttons, provides explicit lock/unlock, original titles and no automatic request',()=>{
   const dialog=take('  function gxt238CandidateDialog(','  function gxt230SourceSettings(');
-  for(const label of ['候选版本','搜索记录标题','资源名称','做种','大小未知','采用并锁定','恢复自动选择并重新核对','完整重新核对','查看更多'])assert((is239?dialog+take('  function gxt239CandidateMeta(','  function gxt230ReviewDialog('):dialog).includes(label));
+  for(const label of ['候选版本','搜索记录标题','资源名称','做种','大小未知','采用并锁定','恢复自动选择并重新核对','完整重新核对','查看更多'])assert((is239?dialog+take(src.includes('function gxt242CompareTitles(')?'  function gxt242CompareTitles(':'  function gxt239CandidateMeta(','  function gxt230ReviewDialog('):dialog).includes(label));
   assert(!/fetchHtml\(|fetchWithTimeout\(|gxt228Lookup\(|GM_xmlhttpRequest\(/.test(dialog));
   assert(src.includes("gxt228Button(note,'候选版本（'"));
  });
@@ -327,7 +327,7 @@ if(is239){
   assert(meta.includes('19px')&&meta.includes('分辨率未知')&&meta.includes('大小未知')&&meta.includes('res>=2160')&&meta.includes('res>=1080'));assert(review.includes('gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds)'));assert(review.includes('gxt239CandidateMeta(card,gxt237RowResolution(row)'));
  });
 }
-if(/@version\s+1\.9\.24[01]\b/.test(src)){
+if(/@version\s+1\.9\.24[012]\b/.test(src)){
  const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123',url:'https://avsox.shop/cn/movies/240'};
  const make=(source,quality,size,hash)=>({source,title:'TEST-123 Example '+quality,size,url:'magnet:?xt=urn:btih:'+hash.repeat(40)});
  const run=(get,manual=false)=>call('gxt228Lookup',{...av,gxt236Force:manual},'magnet',()=>true,()=>{},get,async r=>r.url);
@@ -352,7 +352,7 @@ if(/@version\s+1\.9\.24[01]\b/.test(src)){
   const low={res:720,sizeBytes:1000000000,source:'btsow'},large={res:0,sizeBytes:2000000000,source:'sukebei'},tiny={res:0,sizeBytes:1100000000,source:'sukebei'},hd={res:1080,sizeBytes:1,source:'bt4g'};
   assert.equal(call('gxt240Pick',[large,low]).source,'sukebei');
   assert.equal(call('gxt240Pick',[tiny,low]).source,'btsow');
-  assert.equal(call('gxt240Pick',[large,{...low,sizeBytes:0}]).source,/@version\s+1\.9\.241\b/.test(src)?'sukebei':'btsow');
+  assert.equal(call('gxt240Pick',[large,{...low,sizeBytes:0}]).source,/@version\s+1\.9\.24[12]\b/.test(src)?'sukebei':'btsow');
   for(const list of [[large,low,hd],[hd,large,low],[low,hd,large]])assert.equal(call('gxt240Pick',list).res,1080);
  });
  await test('240 old BTSOW cache is rechecked once, manual lock and prior valid result retained',()=>{
@@ -370,7 +370,7 @@ if(/@version\s+1\.9\.24[01]\b/.test(src)){
   assert.equal(requested,'https://btsow.garden/search/VERIFY-123');assert.equal(api,'https://btsow.garden/bts/data/api/search');assert.equal(hits.length,0);assert(hits.unrelatedOnly);
  });
 }
-if(/@version\s+1\.9\.241\b/.test(src)){
+if(/@version\s+1\.9\.24[12]\b/.test(src)){
  const av={source:'avsox',region:'jp',title:'DEMO-456 Example',code:'DEMO-456',url:'https://avsox.shop/cn/movies/241'},key=call('gxt228Key',av,'magnet');
  const wrong='magnet:?xt=urn:btih:'+'a'.repeat(40),right='magnet:?xt=urn:btih:'+'b'.repeat(40);
  const row=(source,value,res,sizeBytes)=>({state:'ready',status:'ready',source,value,res,sizeBytes,targetTitle:'DEMO-456 Example',siteTitle:'DEMO-456 Example'});
@@ -393,6 +393,35 @@ if(/@version\s+1\.9\.241\b/.test(src)){
  await test('241 2GB unknown wins below 1080 even when known size unknown or less than 50 percent difference',()=>{
   const large={source:'sukebei',res:0,sizeBytes:2000000000};for(const sizeBytes of [0,1800000000,2300000000])assert.equal(call('gxt240Pick',[large,{source:'btsow',res:720,sizeBytes}]).source,'sukebei');
   assert.equal(call('gxt240Pick',[large,{source:'btsow',res:1080,sizeBytes:800000000}]).res,1080);
+ });
+}
+if(/@version\s+1\.9\.242\b/.test(src)){
+ await test('242 BT4G RSS extracts explicit bytes, enclosure and description, rejects conflicting sizes',()=>{
+  const node=(name,text='',attrs={})=>({localName:name,textContent:text,getAttribute:k=>attrs[k]||null});
+  const item=(children,desc='')=>({children,querySelector:()=>({textContent:desc})});
+  assert.equal(call('gxt242RssSize',item([node('size','2500000000')])),2500000000);
+  assert.equal(call('gxt242RssSize',item([node('enclosure','',{length:'2147483648'})])),2147483648);
+  assert.equal(call('gxt242RssSize',item([],'File size: 2.5 GB')),2500000000);
+  assert.equal(call('gxt242RssSize',item([node('size','2500000000'),node('bytes','500000000')])),0);
+ });
+ await test('242 Knaben API reads size/hash and distinguishes malformed response from zero hits',()=>{
+  const raw={title:'ABC-123 Example title',hash:'a'.repeat(40),bytes:2500000000,seeders:3};
+  const rows=call('gxt242KnabenRows',{hits:[raw],total:1},'https://api.knaben.org/v2/search');
+  assert.equal(rows.length,1);assert.equal(rows[0].sizeBytes,2500000000);assert.equal(rows[0].seeds,3);
+  assert.equal(call('gxt242KnabenRows',{hits:[],total:0},'https://api.knaben.org/v2/search').length,0);
+  assert.throws(()=>call('gxt242KnabenRows',{html:'challenge'},'https://api.knaben.org/v2/search'));
+ });
+ await test('242 list badges distinguish known, empty, partial and explicitly cleared',()=>{
+  assert.equal(call('gxt242Status',null,true),'有磁力');
+  assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'none'}]}),'暂无磁力');
+  assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'fail'}]}),'待核实');
+  assert.equal(call('gxt242Status',{status:'cleared'},true),'待查');
+  assert.equal(call('gxt242Status',null),'待查');
+ });
+ await test('242 preprocessing is manual, serialized, pauses for active foreground and does not mark read or download',()=>{
+  const tick=take('  async function gxt242Tick(){','  function gxt242Attach(');
+  assert(tick.includes('gxt228Turn.then'));assert(tick.includes('gxt242Foreground'));assert(tick.includes('document.hidden'));assert(tick.includes('gxt228Save'));assert(!/markRead|openMagnet\(|location.href\s*=/.test(tick));
+  const attach=take('  function gxt242Attach(entries','  function gxt242AttachAvsox');assert(attach.includes("addEventListener('click'"));assert(attach.includes('running:false'));
  });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
