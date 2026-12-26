@@ -5,7 +5,7 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is230=/@version\s+1\.9\.23[01]\b/.test(src);
+const is230=/@version\s+1\.9\.23[012]\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -60,6 +60,45 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.equal(hctx.root.style.display,'none');
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
+}
+if(/@version\s+1\.9\.232\b/.test(src)){
+await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
+ const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
+ assert.equal(call('gxt228Identity',a).query,'zx191024');
+ assert(call('gxt228Match',a,row('sukebei','[1080p] ZX191024 Example title'),'magnet'));
+ assert(call('gxt228Match',a,row('sukebei','[720p] ZX-191024 Example title'),'preview'));
+ assert(!call('gxt228Match',a,row('sukebei','ZX1910249 Example title'),'magnet'));
+});
+await test('missed literal retries a bounded alternate query, then stops on verified result',async()=>{
+ const a={...item,source:'avsox',code:'ZX191024',title:'Example metadata title'};
+ const seen=[],r=await lookup(a,'preview',async(s,q)=>{seen.push([s,q]);return q==='ZX-191024'?[row(s,'ZX-191024 Example title')]:[]},async()=> 'https://example.invalid/cover.jpg');
+ assert.equal(r.status,'ready');assert.deepEqual(seen,[['javdb','ZX191024'],['javdb','ZX-191024']]);
+ assert.deepEqual(plain(r.attempts[0].queries),[{query:'ZX191024',count:0},{query:'ZX-191024',count:1}]);
+});
+await test('partial search result cannot be reported as a conclusive absence',async()=>{
+ const r=await lookup(item,'preview',async()=>Object.assign([],{unparsedRows:1}),async()=> '');
+ assert.equal(r.status,'fail');assert(r.attempts.every(x=>x.stage==='部分搜索结果未解析'));
+});
+await test('known local resource retained without external search',async()=>{
+ const input={...item,primaryError:{code:'PRIMARY_PENDING',url:item.url},recheckPrimary:true};
+ const r=await lookup(input,'magnet',async()=>{throw Error('unexpected backup search')},async()=> 'magnet:?xt=urn:btih:'+'a'.repeat(40));
+ assert.equal(r.source,'sukebei');assert.equal(r.status,'ready');assert.equal(r.attempts.length,1);
+});
+await test('actual source adapter reads magnet from the exact parsed search row',async()=>{
+ const uri='magnet:?xt=urn:btih:'+'b'.repeat(40);
+ const results=[{source:'sukebei',id:'42',url:'https://sukebei.nyaa.si/view/42',title:'ZX191024 Example'}];
+ const target={href:'/view/42',magnet:uri},wrong={href:'/view/43',magnet:'magnet:?xt=urn:btih:'+'c'.repeat(40)};
+ ctx.fetchHtml=async url=>({url,doc:{querySelectorAll:()=>[wrong,target]}});
+ ctx.sameScanPage=()=>true;ctx.parseSukebei=()=>results;ctx.gxt231SukebeiTitle=r=>r;ctx.gxt231TitleHref=r=>r.href;ctx.rowMagnet=r=>r.magnet;
+ const rows=await call('gxt228Search','sukebei','ZX191024');
+ assert.equal(rows.length,1);assert.equal(rows[0].magnet,uri);
+ assert.equal(await call('gxt228Resource',rows[0],'magnet',()=>true),uri);
+});
+await test('AVSOX native row carries explicit catalog code into fallback',()=>{
+ vm.runInContext(take('  function gxt228NodeItem(node){','  function gxt228MagnetMissing('),ctx);
+ const result=call('gxt228NodeItem',{dataset:{title:'Example',url:'https://avsox.shop/cn/movies/test',source:'avsox'},closest:()=>({dataset:{code:'ZX191024'}})});
+ assert.equal(result.code,'ZX191024');assert.equal(call('gxt228Identity',result).query,'ZX191024');
+});
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
 })().catch(e=>{console.error(e);process.exitCode=1});
