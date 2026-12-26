@@ -12,7 +12,7 @@ class Node{
   querySelector(q){return this.children.find(x=>x.type==='title')||null}
 }
 const html=new Node('html'),root=new Node('root',html),bar=new Node('bar',html);root.style.display='flex';const watch=new Node('watch',root),name=new Node('title',watch);name.dataset.key='jp_series:Example';const button=new Node('button',watch);const saved=new Node('saved',root);saved.dataset.manageCollection='c1';saved.dataset.manageKey='k';const title=new Node('title',saved),meta=new Node('meta',saved);
-const modern=/@version\s+1\.9\.(?:23[3456789]|240)\b/.test(code);
+const modern=/@version\s+1\.9\.(?:23[3456789]|24[01])\b/.test(code);
 const listeners={},timers=new Map;let id=0,menus=[];
 const context=vm.createContext({URL,root,view:{type:'home'},document:{documentElement:html},window:{addEventListener:(t,f)=>(listeners[t]??=[]).push(f),getSelection:()=>({removeAllRanges(){}})},setTimeout:f=>(timers.set(++id,f),id),clearTimeout:i=>timers.delete(i),Date,cleanWatchKeyword:x=>String(x||'').trim(),watchKeyword:e=>e.keyword||e.name,sourceKeyword:(e,s)=>e.sourceKeywords?.[s]||e.keyword||e.name,entrySourceId:(s,e)=>s.choice,entrySiteLabel:()=> 'site'});
 vm.runInContext([take('  function validNavigationEntry(value){','  function openReference(link,title){'),take('  function bareListHome(url){','  function sourceChoice(scope){'),take('  function sourceFromUrl(url){','  function cloud115Link(magnet){'),take('  function fixedWatchFeed(state,entry){','  function personFeed(entry){'),take('  function gxt223TopLayer(node){','  function gxt221Modal(title,onClose){')].join('\n'),context);
@@ -43,9 +43,9 @@ if(modern){
  Object.assign(context,{GM_getValue:(key,fallback)=>store[key]??fallback,GM_setValue:(key,value)=>store[key]=value,watchNewest:()=>0,loadState:()=>data});
  vm.runInContext(take('  function sortedWatches(state,catId){','  function visibleWatches(state,catId){'),context);
  test('manual order persists, filtered reorder preserves hidden items and other categories',()=>{assert.deepEqual(Array.from(run('sortedWatches',data,'c'),x=>x.key),['a','b','c']);assert(run('gxt233OrderSave','c',['c','a']));assert.deepEqual(Array.from(run('sortedWatches',data,'c'),x=>x.key),['c','b','a']);assert.deepEqual(Array.from(run('sortedWatches',data,'other'),x=>x.key),['d']);assert(!run('gxt233OrderSave','c',['a','a']));assert.equal(data.watchlist.length,4);});
- test('navigation-specific back button does not call history.back or close browser',()=>{const section=take('  function gxt233NativeBack(){','  function injectFab() {');assert(!/history\.back|window\.close/.test(section));if(/@version\s+1\.9\.(?:23[56789]|240)\b/.test(code)){assert(section.includes('gxt235PanelBack()'));assert(section.includes('gxt235NativePrevious()'));}else{assert(section.includes('gxt230BackParent(view)'));assert(section.includes('openNavPanel()'));}});
+ test('navigation-specific back button does not call history.back or close browser',()=>{const section=take('  function gxt233NativeBack(){','  function injectFab() {');assert(!/history\.back|window\.close/.test(section));if(/@version\s+1\.9\.(?:23[56789]|24[01])\b/.test(code)){assert(section.includes('gxt235PanelBack()'));assert(section.includes('gxt235NativePrevious()'));}else{assert(section.includes('gxt230BackParent(view)'));assert(section.includes('openNavPanel()'));}});
 }
-if(/@version\s+1\.9\.(?:23[56789]|240)\b/.test(code)){
+if(/@version\s+1\.9\.(?:23[56789]|24[01])\b/.test(code)){
  test('route ticket requires the exact target and returns to original snapshot',()=>{
   const store={},loc={href:'https://example.invalid/list',hash:'',assign(h){this.href=h;this.hash=new URL(h).hash}},hist={state:{},replaceState(st,_,url){this.state=st;loc.href=url;loc.hash=new URL(url).hash}};
   const routeCtx=vm.createContext({URL,Date,location:loc,history:hist,document:{referrer:''},root:{style:{display:'flex'}},view:{type:'cat'},scanning:false,handoffBusy:false,foreignLease:()=>false,pendingReads:new Set(),gxt227FlushScrollPass(){},flushPendingReads(){},gxt226SavePanel(){},gxt222Snapshot:()=>({view:{type:'cat',catId:'c'},scroll:123}),leaseToken:()=> 'fixture-token',sourceFromUrl:()=> 'example',GM_getValue:(k,d)=>store[k]??d,GM_setValue:(k,v)=>store[k]=v});
@@ -53,7 +53,7 @@ if(/@version\s+1\.9\.(?:23[56789]|240)\b/.test(code)){
   assert(vm.runInContext("gxt235StartBrowse('https://other.invalid/results')",routeCtx));
   assert.equal(loc.hash,'#gxt235-return-fixture-token');vm.runInContext('gxt235ReadRoute()',routeCtx);
   assert.equal(hist.state.gxt235Return,'fixture-token');
-  if(/@version\s+1\.9\.(?:23[6789]|240)\b/.test(code)){let resumed;routeCtx.sourceFromUrl=()=> 'avsox';routeCtx.gxt222ResumeSnapshot=x=>resumed=x;const before=loc.href;assert(vm.runInContext('gxt236RestoreNavigation()',routeCtx));assert.equal(resumed.scroll,123);assert.equal(loc.href,before);routeCtx.sourceFromUrl=()=> 'example';}
+  if(/@version\s+1\.9\.(?:23[6789]|24[01])\b/.test(code)){let resumed;routeCtx.sourceFromUrl=()=> 'avsox';routeCtx.gxt222ResumeSnapshot=x=>resumed=x;const before=loc.href;assert(vm.runInContext('gxt236RestoreNavigation()',routeCtx));assert.equal(resumed.scroll,123);assert.equal(loc.href,before);routeCtx.sourceFromUrl=()=> 'example';}
   const back=vm.runInContext('gxt235NativePrevious()',routeCtx);assert.equal(back,'https://example.invalid/list#gxt235-return-resume-fixture-token');
   loc.assign(back);const restored=vm.runInContext('gxt235ReadRoute()',routeCtx);assert.equal(restored.scroll,123);assert.equal(restored.view.catId,'c');
   loc.assign('https://unrelated.invalid/list#gxt235-return-resume-fixture-token');assert.equal(vm.runInContext('gxt235ReadRoute()',routeCtx),null);
