@@ -5,12 +5,13 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is238=/@version\s+1\.9\.238\b/.test(src);
-const is237=/@version\s+1\.9\.23[78]\b/.test(src);
-const is236=/@version\s+1\.9\.23[678]\b/.test(src);
-const is235=/@version\s+1\.9\.23[5678]\b/.test(src);
-const is233=/@version\s+1\.9\.23[345678]\b/.test(src);
-const is230=/@version\s+1\.9\.23[012345678]\b/.test(src);
+const is239=/@version\s+1\.9\.239\b/.test(src);
+const is238=/@version\s+1\.9\.23[89]\b/.test(src);
+const is237=/@version\s+1\.9\.23[789]\b/.test(src);
+const is236=/@version\s+1\.9\.23[6789]\b/.test(src);
+const is235=/@version\s+1\.9\.23[56789]\b/.test(src);
+const is233=/@version\s+1\.9\.23[3456789]\b/.test(src);
+const is230=/@version\s+1\.9\.23[0123456789]\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -66,7 +67,7 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.23[2345678]\b/.test(src)){
+if(/@version\s+1\.9\.23[23456789]\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -260,9 +261,70 @@ if(is238){
  });
  await test('candidate UI uses existing buttons, provides explicit lock/unlock, original titles and no automatic request',()=>{
   const dialog=take('  function gxt238CandidateDialog(','  function gxt230SourceSettings(');
-  for(const label of ['候选版本','搜索记录标题','资源名称','做种','大小未知','采用并锁定','恢复自动选择并重新核对','完整重新核对','查看更多'])assert(dialog.includes(label));
+  for(const label of ['候选版本','搜索记录标题','资源名称','做种','大小未知','采用并锁定','恢复自动选择并重新核对','完整重新核对','查看更多'])assert((is239?dialog+take('  function gxt239CandidateMeta(','  function gxt230ReviewDialog('):dialog).includes(label));
   assert(!/fetchHtml\(|fetchWithTimeout\(|gxt228Lookup\(|GM_xmlhttpRequest\(/.test(dialog));
   assert(src.includes("gxt228Button(note,'候选版本（'"));
+ });
+}
+if(is239){
+ const original={source:'avsox',region:'jp',title:'122824_100 同じ作品の長い日本語タイトル 2024-12-28',url:'https://avsox.shop/cn/movies/239'};
+ const make=(title,source='sukebei',extra={})=>({source,title,...extra});
+ await test('PACO screenshot pattern now matches exact normalized subject across sites',()=>{
+  const cand=make('+++ 122824_100-PACO パコパコママ 同じ作品の長い日本語タイトル');
+  const a=call('gxt228Identity',original),b=call('gxt228Identity',{...cand,region:'jp'});
+  assert.equal(a.id,b.id);assert.equal(b.brand,'pacopacomama');assert.equal(a.meaning,b.meaning);assert(call('gxt228Match',original,cand,'magnet'));
+  assert.equal(call('gxt239MatchEvidence',original,cand,'magnet').reason,'完整编号及标准化主体标题一致');
+ });
+ await test('known alias spelling, repeated publisher, different separators and technical tags normalize',()=>{
+  for(const title of ['[H.265 1080p] 122824-100-PACO パコパコママ 同じ作品の長い日本語タイトル','PACO-122824.100 同じ作品の長い日本語タイトル','122824 100 PACOPACOMAMA パコパコママ 同じ作品の長い日本語タイトル 2024/12/28','122824_100-CARIB カリビアンコム 同じ作品の長い日本語タイトル']){
+    assert(call('gxt228Match',original,make(title),'magnet'),title);
+  }
+  assert(!call('gxt228Match',original,make('122824_100 同じ作品の長い日本語タイトル PACO other'), 'magnet'));
+ });
+ await test('known conflicting publisher, duplicate catalog numbers and different complete serial never pass',()=>{
+  const paco={...original,title:'PACO-122824_100 パコパコママ 同じ作品の長い日本語タイトル'};
+  for(const title of ['122824_100-CARIB カリビアンコム 同じ作品の長い日本語タイトル','122824_101-PACO 同じ作品の長い日本語タイトル','122824_100-PACO 122824_101 同じ作品の長い日本語タイトル','122824_100-PACO カリビアンコム 同じ作品の長い日本語タイトル','122824_100-PACO 同じ作品の長い日本語タイトル trailer']){
+    assert(!call('gxt228Match',paco,make(title),'magnet'),title);
+  }
+  assert(!call('gxt228Match',original,make('122824_100-PACO 全然異なる別の長いタイトル'),'magnet'));
+  assert(!call('gxt228Match',original,make('122824_100-UNKNOWN 同じ作品の長い日本語タイトル'),'magnet'));
+  assert.notEqual(call('gxt229PairTitle','122824_100 Paco やや異なる作品') ,call('gxt229PairTitle','122824_100 Paco Really Different'));
+ });
+ await test('date/person evidence requires corroborating title and cannot override identifier conflict',()=>{
+  const a={...original,performers:['架空人物名'],releaseDate:'2024-12-28',title:'122824_100 長い架空の物語の日本語タイトル本文部分'};
+  const b=make('122824_100 長い架空の物語の日本語タイトル本文部分別表記','sukebei',{performers:['架空人物名'],releaseDate:'2024-12-28'});
+  assert(call('gxt239CrossEvidence',a,b).samePerson);assert(call('gxt239CrossEvidence',a,b).sameDate);
+  // Match is strong only when minor variation is within the threshold.
+  const c={...b,title:'122824_100 長い架空の物語の日本語タイトル本文部分表記'};
+  assert(call('gxt228Match',a,c,'magnet'));
+  assert(!call('gxt228Match',a,{...c,title:c.title.replace('122824_100','122824_101')},'magnet'));
+  assert(!call('gxt228Match',a,{...c,performers:['別の架空人物']},'magnet'));
+  assert(!call('gxt228Match',a,{...c,releaseDate:'2024-12-29'},'magnet'));
+  assert(!call('gxt228Match',a,{...c,title:'122824_100 全く違う別作品の長いタイトル'},'magnet'));
+  assert.equal(call('gxt239ReleaseDate',{source:'sukebei',date:'2024-12-28',title:'No release date'}),'');
+ });
+ await test('title-only matches never infer a person from arbitrary text or reuse torrent upload date',()=>{
+  const a={source:'avsox',region:'jp',title:'長い架空の物語の日本語タイトル本文部分 2024-12-28',performers:['架空人物名']};
+  const b={source:'sukebei',title:'長い架空の物語の日本語タイトル本文部分表記 2024-12-28',performers:['架空人物名']};
+  assert(call('gxt228Match',a,b,'magnet'));
+  assert(!call('gxt228Match',a,{...b,performers:[]},'magnet'));
+  assert(!call('gxt228Match',a,{...b,title:'別作品の全然異なる長い日本語タイトル 2024-12-28'},'magnet'));
+ });
+ await test('automatic comparison now accepts PACO candidate and ranks 1080 above 720',async()=>{
+  const rows=[make('122824_100-PACO パコパコママ 同じ作品の長い日本語タイトル 720p','btsow',{url:'magnet:?xt=urn:btih:'+'a'.repeat(40),size:'2.4 GB'}),make('122824_100-PACO パコパコママ 同じ作品の長い日本語タイトル 1080p','btsow',{url:'magnet:?xt=urn:btih:'+'b'.repeat(40),size:'1.5 GB'})];
+  const r=await call('gxt228Lookup',original,'magnet',()=>true,()=>{},async source=>source==='btsow'?rows:[],async row=>row.url);
+  assert.equal(r.status,'ready');assert.equal(r.res,1080);assert.equal(r.candidateResults.length,2);assert(r.match.includes('主体标题'));assert(r.goalReached);
+ });
+ await test('equivalent edition labels are normalized but opposite or preview labels stay rejected',()=>{
+  const a={...original,title:'[無修正] '+original.title};
+  assert(call('gxt228Match',a,make('[无码] 122824_100-PACO 同じ作品の長い日本語タイトル'),'magnet'));
+  assert(call('gxt228Match',original,make('[无码] 122824_100-PACO 同じ作品の長い日本語タイトル'),'magnet'));
+  assert(!call('gxt228Match',a,make('[有码] 122824_100-PACO 同じ作品の長い日本語タイトル'),'magnet'));
+  assert(!call('gxt228Match',original,make('122824_100-PACO 同じ作品の長い日本語タイトル 予告編'),'magnet'));
+ });
+ await test('manual candidate and legacy review share colored resolution badge and size metadata',()=>{
+  const meta=take('  function gxt239CandidateMeta(','  function gxt230ReviewDialog('),review=take('  function gxt230ReviewDialog(','  function gxt230SourceSettings(');
+  assert(meta.includes('19px')&&meta.includes('分辨率未知')&&meta.includes('大小未知')&&meta.includes('res>=2160')&&meta.includes('res>=1080'));assert(review.includes('gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds)'));assert(review.includes('gxt239CandidateMeta(card,gxt237RowResolution(row)'));
  });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
