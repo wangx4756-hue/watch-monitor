@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.9.225
+// @version      1.9.226
+// 1.9.226 已读提交凭证与跨站同步、刷新原位恢复、导航 viewport 隔离、选字近标题避让。
 // 1.9.225 选字操作条与系统菜单分离，展开标题去下划线，1337 站内系列和人物搜索独立取词及多人切换。
 // 1.9.224 关注名称直接去所选站点，未读数字打开未读；右侧及长按菜单保留完整本地库。
 // 1.9.223 导航选字层级修复、长按关注/收藏管理、逐站独立入口与编辑保留。
@@ -202,6 +203,8 @@
 
   const STORE_KEY = 'gxt_watch_state_v2';
   const STATE_RECEIPT_KEY=STORE_KEY+'_write_receipt_v1';
+  const GXT226_READ_LEDGER_KEY=STORE_KEY+'_read_receipt_v1';
+  let gxt226LedgerHint=null,gxt226RenderedSignature='',gxt226ReadIssue='';
   let latestStateHint=null,pendingStateWrite=null,stateStorageWarning='',stateWriteIssue='';
   const COLLECTION_KEY=STORE_KEY+'_personal_collection_v1';
   const NATIVE_RETURN_KEY=STORE_KEY+'_native_return_v1';
@@ -439,8 +442,52 @@
     if(typeof v==='string'){try{v=JSON.parse(v);}catch{return null;}}
     return localCommit(v);
   }
+  function gxt226RememberLedger(raw){
+    if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{return;}}
+    if(!isRecord(raw)||!localCommit(raw)||!isRecord(raw.entries))return;
+    if(compareCommits(localCommit(raw),localCommit(gxt226LedgerHint))>=0)gxt226LedgerHint=raw;
+  }
+  function gxt226Ledger(){
+    try{gxt226RememberLedger(GM_getValue(GXT226_READ_LEDGER_KEY,null));}catch{}
+    return gxt226LedgerHint;
+  }
+  function gxt226ApplyReadLedger(state,ledger){
+    const base=localCommit(state),rev=base?.rev||0;
+    if(!ledger||compareCommits(localCommit(ledger),base)<=0)return state;
+    // Only overlay confirmed status for the exact same record on an old read-only snapshot.
+    // The newer receipt blocks saving that snapshot until the actual full database arrives.
+    for(const [id,mark] of Object.entries(ledger.entries||{})){
+      const it=state.items[id];
+      if(!it||it.monitorReview||!Array.isArray(mark)||!Number.isSafeInteger(mark[3])||![0,1].includes(mark[1])||![0,1].includes(mark[2])||Number(it.addedAt||0)!==mark[0])continue;
+      const newer=mark[3]>rev||(mark[3]===rev&&Number.isFinite(mark[4])&&typeof mark[5]==='string'&&compareCommits({rev:mark[3],at:mark[4],id:mark[5]},base)>0);
+      if(!newer)continue;
+      it.seen=mark[1]===1;it.isNew=mark[2]===1&&!it.seen;
+    }
+    return state;
+  }
+  function gxt226RecordReadLedger(state,ids,reset=false){
+    const commit=localCommit(state);if(!commit)return;
+    const prior=gxt226Ledger();
+    if(!reset&&compareCommits(localCommit(prior),commit)>0)return;
+    const entries=Object.assign(Object.create(null),reset?{}:prior?.entries||{});
+    for(const id of new Set(ids||[])){
+      const it=state.items[id];if(!it||it.monitorReview)continue;
+      entries[id]=[Number(it.addedAt||0),it.seen?1:0,it.isNew&&!it.seen?1:0,commit.rev,commit.at,commit.id];
+    }
+    const keys=Object.keys(entries);
+    if(keys.length>12000)for(const id of keys.sort((a,b)=>entries[b][3]-entries[a][3]).slice(12000))delete entries[id];
+    const payload={localCommit:commit,entries};
+    try{
+      GM_setValue(GXT226_READ_LEDGER_KEY,payload);gxt226RememberLedger(payload);
+      const check=GM_getValue(GXT226_READ_LEDGER_KEY,null);
+      if(compareCommits(localCommit(check),commit)<0)throw Error('已读确认记录尚未同步');
+    }
+    catch(err){gxt226ReadIssue='已读主库已保存，跨站确认记录写入失败，请勿清理油猴数据。';console.warn('[gxt] read receipt',err);}
+  }
   function readStateSnapshot(){
-    const raw=GM_getValue(STORE_KEY,null),stored=decodeStoredState(raw),receipt=stateReceipt();
+    const raw=GM_getValue(STORE_KEY,null),stored=decodeStoredState(raw),ledger=gxt226Ledger();
+    const primaryReceipt=stateReceipt(),readReceipt=localCommit(ledger);
+    const receipt=compareCommits(primaryReceipt,readReceipt)>=0?primaryReceipt:readReceipt;
     const useHint=latestStateHint&&compareStoredStates(latestStateHint,stored)>0;
     const selected=useHint?latestStateHint:stored;
     let blocked=false,warning='';
@@ -459,7 +506,7 @@
   function loadState() {
     if(stateTurn)return stateTurn;
     const selected=readStateSnapshot().state;
-    const state=normalizeState(selected?JSON.parse(JSON.stringify(selected)):null);
+    const state=gxt226ApplyReadLedger(normalizeState(selected?JSON.parse(JSON.stringify(selected)):null),gxt226LedgerHint);
     // Read-only load: reconcile only newly discovered records during scanning.
     stateTurn=state;
     queueMicrotask(()=>{stateTurn=null;});
@@ -521,6 +568,7 @@
     try{
       if(compareCommits(stateReceipt(),commit)<=0)GM_setValue(STATE_RECEIPT_KEY,{localCommit:commit});
     }catch(err){console.warn('[gxt] state receipt',err);}
+    if(forceRestore)gxt226RecordReadLedger(s,[],true);
   }
   // Frequency affects only the navigation order, never scanning order or baseline IDs.
   function clickCount(state,key){return Number(state.clickStats?.[key]?.count)||0;}
@@ -3546,6 +3594,8 @@
   const GXT222_READ_KEY=STORE_KEY+'_read_resume_v1';
   const GXT222_READ_TTL=15*60*1000;
   const GXT222_VIEWS=new Set(['home','cat','detail','unread','unread-record','collection','collection-key','collection-cat','recent','record','monitor-review','scans']);
+  const GXT226_PAGE_VIEWS=new Set([...GXT222_VIEWS,'more','backup','scan-picker','ext-settings','ext-edit']);
+  let gxt226PageTimer=0,gxt226LastPageAt=0;
   let gxt222Leaving=false,gxt222Restored=false,gxt222WaitTimer=0,gxt222LastHistoryAt=0;
   function gxt222Target(raw){
     const valid=validNavigationEntry(raw);if(!valid)return '';
@@ -3556,7 +3606,7 @@
     u.hash='';return u.href;
   }
   function gxt222ViewCopy(v,depth=0){
-    if(!v||!GXT222_VIEWS.has(v.type)||depth>4)return null;
+    if(!v||!GXT226_PAGE_VIEWS.has(v.type)||depth>4)return null;
     const out={type:v.type};
     for(const k of ['key','catId','id','kind','siteTab','listEntry'])if(typeof v[k]==='string')out[k]=v[k].slice(0,500);
     for(const k of ['listPage','feedPage','unreadPage','groupSize'])if(Number.isFinite(Number(v[k])))out[k]=Math.max(0,Math.floor(Number(v[k])));
@@ -3586,7 +3636,28 @@
     const positions=[...scrollPositions.entries()].slice(-40).filter(x=>typeof x[0]==='string'&&Number.isFinite(Number(x[1])));
     positions.push([key,scroll]);
     let anchor=null;try{const box=bodyEl.getBoundingClientRect(),row=document.elementFromPoint?.(box.left+Math.min(50,box.width/2),box.top+12)?.closest?.('[data-open-key]');if(row&&bodyEl.contains(row))anchor={id:row.getAttribute('data-open-key'),delta:row.getBoundingClientRect().top-box.top};}catch{}
-    return {view:v,key,scroll,anchor,positions,openIds:[...titleOpenIds].slice(0,1000),watchQuery,catQuery,catPage,collectionQuery,collectionPage,collectionStatus,collectionSort,showExt,detailManage,sourceBarOpen};
+    return {view:v,key,scroll,anchor,positions,openIds:[...titleOpenIds].slice(0,1000),watchQuery,catQuery,catPage,collectionQuery,collectionPage,collectionStatus,collectionSort,showExt,detailManage,sourceBarOpen,extScope:view.type==='ext-edit'?extScope:undefined};
+  }
+  function gxt226ClearPanel(){
+    clearTimeout(gxt226PageTimer);gxt226PageTimer=0;
+    const old=history.state;if(!old?.gxt226Panel)return;
+    try{const next={...old};delete next.gxt226Panel;history.replaceState(next,'',location.href);}catch{}
+  }
+  function gxt226SavePanel(force=false){
+    if(gxt222Leaving||root?.style.display!=='flex')return;
+    if(!GXT226_PAGE_VIEWS.has(view.type)){gxt226ClearPanel();return;}
+    if(!force&&gxt222ViewKey(history.state?.gxt226Panel?.snapshot?.view)===gxt222ViewKey(view)&&Date.now()-gxt226LastPageAt<500){gxt226SchedulePanel();return;}
+    const snapshot=gxt222Snapshot();if(!snapshot)return;
+    try{const next={...history.state,gxt226Panel:{origin:location.origin,path:location.pathname+location.search,snapshot}};history.replaceState(next,'',location.href);gxt226LastPageAt=Date.now();}catch{}
+  }
+  function gxt226SchedulePanel(){
+    clearTimeout(gxt226PageTimer);gxt226PageTimer=setTimeout(()=>{gxt226PageTimer=0;gxt226SavePanel(true);},280);
+  }
+  function gxt226RestorePanel(){
+    const saved=history.state?.gxt226Panel;
+    if(!saved||saved.origin!==location.origin||saved.path!==location.pathname+location.search||!GXT226_PAGE_VIEWS.has(saved.snapshot?.view?.type)||pageNeedsHands())return false;
+    if(root?.style.display==='flex')return false;
+    gxt222ResumeSnapshot(saved.snapshot);return true;
   }
   function gxt222ClearHistory(){
     const old=history.state;if(!old?.gxt222Read)return;
@@ -3607,7 +3678,8 @@
     watchQuery=typeof s.watchQuery==='string'?s.watchQuery:'';catQuery=typeof s.catQuery==='string'?s.catQuery:'';catPage=Math.max(0,Number(s.catPage)||0);
     collectionQuery=typeof s.collectionQuery==='string'?s.collectionQuery:'';collectionPage=Math.max(0,Number(s.collectionPage)||0);
     collectionStatus=typeof s.collectionStatus==='string'?s.collectionStatus:'all';collectionSort=typeof s.collectionSort==='string'?s.collectionSort:'recent';
-    showExt=!!s.showExt;detailManage=!!s.detailManage;sourceBarOpen=!!s.sourceBarOpen;
+    showExt=!!s.showExt;detailManage=!!s.detailManage;sourceBarOpen=!!s.sourceBarOpen;if(s.extScope==='entry'||s.extScope==='global')extScope=s.extScope;
+    onlyNew=view.type==='detail'&&view.siteTab==='new';
     titleOpenIds.clear();for(const id of s.openIds||[])if(typeof id==='string')titleOpenIds.add(id);
     scrollPositions.clear();for(const pair of s.positions||[])if(Array.isArray(pair)&&typeof pair[0]==='string')scrollPositions.set(pair[0],Math.max(0,Number(pair[1])||0));
     const key=view.type==='unread'?unreadScrollKey(view.unreadPage):gxt222ViewKey(view);
@@ -3785,6 +3857,7 @@
       return;
     }
     if(restoreListReturn())return;
+    if(gxt226RestorePanel())return;
     // Browser reload keeps this history entry, but destroys the injected panel.
     // Restore only an explicitly visible home, never open a panel on a fresh page.
     if(history.state?.gxtHomeOpen===true&&root?.style.display!=='flex'){
@@ -3839,7 +3912,7 @@
     for(const x of list){
       if(typeof x?.id!=='string'||!x.id)continue;
       const at=Number(x.at)||0,opSeq=Number(x.seq)||at||0;
-      if((at&&at<Date.now()-86400000)||opSeq<=(tomb.get(x.id)||0)){
+      if(opSeq<=(tomb.get(x.id)||0)){
         tomb.set(x.id,Math.max(tomb.get(x.id)||0,opSeq));
         seq=Math.max(seq,opSeq);
         continue;
@@ -3862,6 +3935,9 @@
     const tombList=[...(tomb||new Map())].map(([id,n])=>({id,seq:n})).sort((a,b)=>b.seq-a.seq).slice(0,500);
     const payload={seq,ops:[...ops].map(([id,op])=>({id,desired:!!op.desired,seq:op.seq,at:op.at})),tomb:tombList};
     GM_setValue(READ_PENDING_KEY,payload);
+    const check=readPendingDisk();
+    for(const [id,op] of ops){const actual=check.ops.get(id);if((!actual||actual.seq<op.seq||actual.seq===op.seq&&actual.desired!==op.desired)&&(check.tomb.get(id)||0)<op.seq)throw Error('已读队列尚未确认');}
+    for(const item of tombList)if((check.tomb.get(item.id)||0)<item.seq&&(check.ops.get(item.id)?.seq||0)<=item.seq)throw Error('已读确认队列尚未同步');
     try{sessionStorage.removeItem(OLD_READ_PENDING_KEY);}catch{}
     return payload;
   }
@@ -3888,7 +3964,7 @@
     if(!disk.ops.size&&!disk.tomb.size){
       try{
         for(const x of JSON.parse(sessionStorage.getItem(OLD_READ_PENDING_KEY)||'[]')){
-          if(typeof x?.id!=='string'||Number(x.at)<Date.now()-86400000)continue;
+          if(typeof x?.id!=='string'||!x.id)continue;
           const op={desired:true,seq:Number(x.at)||Date.now(),at:Number(x.at)||Date.now()};
           const cur=disk.ops.get(x.id);
           if(!cur||op.seq>cur.seq)disk.ops.set(x.id,op);
@@ -3929,11 +4005,18 @@
     const op={desired:!!desired,seq,at:Date.now()};
     pendingReads.set(id,op);
     readSeq=seq;
-    persistPendingReads();
+    try{persistPendingReads();gxt226ReadIssue='';}catch(err){gxt226ReadIssue='已读进度正在等待保存，请先不要关闭页面。';scheduleReadRetry();toast(gxt226ReadIssue);}
     return pendingReads.get(id)||op;
   }
   try{reloadPending();}catch{}
-  function applyReadChange(state,id,desired,auto=false,prepared=null){
+  function gxt226StampRead(it,at,seq){
+    if(!it)return;
+    it.readStampAt=Number(at)||Date.now();it.readStampSeq=Number(seq)||0;
+  }
+  function gxt226ReadSuperseded(it,op){
+    return !!it&&(Number(it.readStampAt)>Number(op.at)||Number(it.readStampAt)===Number(op.at)&&Number(it.readStampSeq)>=Number(op.seq));
+  }
+  function applyReadChange(state,id,desired,auto=false,prepared=null,op=null,changedIds=null){
     const it=state.items[id];if(!it)return false;
     if(it.monitorReview){if(auto)return false;throw new Error('此记录仍待确认，请先在监控待确认中处理');}
     if(desired){
@@ -3943,6 +4026,7 @@
       const token=group.length>1?leaseToken():'';
       for(const memberId of group){
         const member=state.items[memberId];member.nativeReadUndo=!!member.isNew;member.seen=true;member.isNew=false;
+        if(op)gxt226StampRead(member,op.at,op.seq);changedIds?.add(memberId);
         delete member.nativeReadGroup;delete member.nativeReadBatch;if(token)member.nativeReadBatch=token;
       }
       if(token)state.items[group[0]].nativeReadGroup={token,ids:[...group]};
@@ -3954,9 +4038,10 @@
       for(const memberId of batch.ids){
         const member=state.items[memberId];if(!member||member.monitorReview||!member.seen||member.nativeReadBatch!==token)continue;
         member.seen=false;member.isNew=member.nativeReadUndo===true;
+        if(op)gxt226StampRead(member,op.at,op.seq);changedIds?.add(memberId);
         delete member.nativeReadUndo;delete member.nativeReadBatch;delete member.nativeReadGroup;
       }
-    }else{it.seen=false;it.isNew=it.nativeReadUndo===true;delete it.nativeReadUndo;delete it.nativeReadBatch;delete it.nativeReadGroup;}
+    }else{it.seen=false;it.isNew=it.nativeReadUndo===true;delete it.nativeReadUndo;delete it.nativeReadBatch;delete it.nativeReadGroup;if(op)gxt226StampRead(it,op.at,op.seq);changedIds?.add(id);}
     return true;
   }
   function readBusy(){return scanning||!!activeLeaseId||handoffBusy||!!foreignLease()||readStateSnapshot().blocked;}
@@ -3986,15 +4071,15 @@
       state=loadState();
       const prepared=buildUnreadGroupIndex(state);
       let changed=false;
-      const applied=[],writing=[];
+      const applied=[],writing=[],changedIds=new Set();
       for(const op of ops){
         const current=pendingReads.get(op.id);
         if(!current||current.seq!==op.seq||!!current.desired!==op.desired)continue;
         const it=state.items[op.id];
         if(!it){applied.push(op);continue;}
-        if(it.seen===op.desired){applied.push(op);continue;}
+        if(gxt226ReadSuperseded(it,op)||it.seen===op.desired){applied.push(op);continue;}
         try{
-          if(applyReadChange(state,op.id,op.desired,false,prepared)){
+          if(applyReadChange(state,op.id,op.desired,false,prepared,op,changedIds)){
             changed=true;
             if(state.items[op.id]&&state.items[op.id].seen===op.desired){applied.push(op);writing.push(op);}
           }
@@ -4010,7 +4095,7 @@
             return;
           }
         }
-        saveState(state);
+        saveState(state);gxt226RecordReadLedger(state,changedIds);
       }
       const fresh=changed?loadState():state;
       reloadPending();
@@ -4018,17 +4103,18 @@
         const current=pendingReads.get(op.id);
         if(!current||current.seq!==op.seq||!!current.desired!==op.desired)return false;
         const it=fresh.items[op.id];
-        return !it||it.seen===op.desired;
+        return !it||it.seen===op.desired||gxt226ReadSuperseded(it,op);
       });
       if(!confirmed.length){if(!closing)scheduleReadRetry();return;}
       dropConfirmedReads(confirmed);
-      if(!pendingReads.size)readRetryAttempts=0;
+      if(!pendingReads.size){readRetryAttempts=0;if(!gxt226ReadIssue.startsWith('已读主库已保存'))gxt226ReadIssue='';}
       if(!closing&&changed)toast(confirmed.some(op=>op.desired)?'已标为已读':'已撤销已读');
       if(pendingReads.size&&!closing)scheduleReadRetry();
       if(root&&root.style.display==='flex'){try{render();}catch(err){console.warn('[gxt] read render',err);}}
     }catch(err){
       stateTurn=null;
       console.warn('[gxt] read retry',err);
+      gxt226ReadIssue='已读保存尚未完成，正在等待同步；不要重复清空或重建底库。';
       if(!closing)scheduleReadRetry();
     }
   }
@@ -5290,12 +5376,29 @@ function paintListTitles(candidates,region){
     const fab=document.getElementById('gxt-fab');if(fab)fab.style.display='';
   }
   function refreshNativePanel(){}
-  function nativeSync(){
+  function gxt226StateSignature(state){
+    return JSON.stringify([localCommit(state),Number(state?.updatedAt)||0,localCommit(gxt226LedgerHint),stateStorageWarning,stateWriteIssue,gxt226ReadIssue,pendingReads.size]);
+  }
+  let gxt226SyncForce=false;
+  function nativeSync(force=false){
+    if(force===true)gxt226SyncForce=true;
     if(document.hidden)return;
     try{reloadPending();}catch{}
     if(pendingReads.size){readRetryAttempts=0;if(readBusy())scheduleReadRetry();else scheduleReadFlush();}
     if(nativeSyncTimer!==null)clearTimeout(nativeSyncTimer);
-    nativeSyncTimer=setTimeout(()=>{nativeSyncTimer=null;try{refreshNativeToolbar();if(root?.style.display==='flex')return;refreshNativeRows();}catch(err){console.warn('[gxt] sync',err);}},120);
+    nativeSyncTimer=setTimeout(()=>{
+      nativeSyncTimer=null;
+      try{
+        stateTurn=null;refreshNativeToolbar();
+        if(root?.style.display==='flex'){
+          const state=loadState(),next=gxt226StateSignature(state);
+          const editing=root.contains(document.activeElement)&&document.activeElement?.matches?.('input,textarea,select,[contenteditable]');
+          if((gxt226SyncForce||next!==gxt226RenderedSignature)&&!editing&&!collectionBusy){gxt226SyncForce=false;render();}
+          return;
+        }
+        gxt226SyncForce=false;refreshNativeRows();
+      }catch(err){console.warn('[gxt] sync',err);}
+    },120);
   }
   function listButtonsMissing(){
     if(isAvsoxSite()&&!/\/movies\/[a-z0-9]+\/?$/i.test(location.pathname)){
@@ -5344,7 +5447,12 @@ function paintListTitles(candidates,region){
         pending=true;setTimeout(()=>{pending=false;try{refreshNativeRows();}catch{}},80);
       }).observe(document.documentElement,{childList:true,subtree:true});
     }
-    if(typeof GM_addValueChangeListener==='function')for(const key of [STORE_KEY,COLLECTION_KEY,READ_PENDING_KEY])GM_addValueChangeListener(key,(_name,_before,after,remote)=>{if(key===STORE_KEY&&remote)rememberStoredState(after,true);if(remote)nativeSync();});
+    if(typeof GM_addValueChangeListener==='function')for(const key of [STORE_KEY,COLLECTION_KEY,READ_PENDING_KEY,STATE_RECEIPT_KEY,GXT226_READ_LEDGER_KEY])GM_addValueChangeListener(key,(_name,_before,after,remote)=>{
+      if(!remote)return;
+      if(key===STORE_KEY)rememberStoredState(after,true);
+      if(key===GXT226_READ_LEDGER_KEY)gxt226RememberLedger(after);
+      stateTurn=null;nativeSync(key===COLLECTION_KEY);
+    });
     window.addEventListener('focus',nativeSync);window.addEventListener('pageshow',nativeSync);window.addEventListener('popstate',nativeSync);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)nativeSync();});
   }
@@ -5543,6 +5651,8 @@ function paintListTitles(candidates,region){
     root.addEventListener('click',onRootClick);
     root.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('.gxt-unread-list-row .gxt-item-title[role="button"]')){event.preventDefault();event.target.click();}});
     root.addEventListener('input',onSearchInput);
+    root.addEventListener('input',gxt226SchedulePanel);bodyEl.addEventListener('scroll',gxt226SchedulePanel,{passive:true});
+    root.addEventListener('focusout',()=>{if(gxt226SyncForce||gxt226RenderedSignature!==gxt226StateSignature(loadState()))nativeSync();});
     bindUnreadScroll();
   }
   // Use history-entry state rather than a global preference, so unrelated
@@ -5559,7 +5669,7 @@ function paintListTitles(candidates,region){
   }
   function openPanel(){captureUpgradeBackup();ensureUI();root.style.display='flex';render();}
   function closePanel(){
-    gxt222ClearHistory();
+    gxt222ClearHistory();gxt226ClearPanel();gxt226PanelViewport(false);
     if(root)root.style.display='none';
     rememberHomePanel(false);
     if(view.type==='unread'){delete view.unreadVisit;view.unreadPage=0;resetUnreadScroll();renderedViewKey='';}
@@ -5653,18 +5763,22 @@ function paintListTitles(candidates,region){
   }
   function queueScrolledReads(visit,ids){
     try{reloadPending();}catch{}
-    let added=0,overflow=false,seq=Math.max(readSeq,readPendingDisk().seq);
+    let added=0,overflow=false,seq=Math.max(readSeq,readPendingDisk().seq);const candidateIds=[];
     for(const id of ids){
       if(!id||visit.passed.has(id))continue;
       const queued=pendingReads.get(id);
-      if(queued&&queued.desired===true){visit.passed.add(id);continue;}
+      if(queued&&queued.desired===true){candidateIds.push(id);added++;continue;}
       if(pendingReads.size>=500&&!pendingReads.has(id)){overflow=true;continue;}
       seq+=1;
       pendingReads.set(id,{desired:true,seq,at:Date.now()});
-      visit.passed.add(id);added++;
+      candidateIds.push(id);added++;
     }
     readSeq=seq;
-    if(added){try{persistPendingReads();}catch{}readRetryAttempts=0;}
+    if(added){
+      try{persistPendingReads();for(const id of candidateIds)visit.passed.add(id);gxt226ReadIssue='';}
+      catch(err){gxt226ReadIssue='滑动已读正在等待保存，请先不要关闭页面。';if(!visit.readWarned){visit.readWarned=true;toast(gxt226ReadIssue);}scheduleReadRetry();}
+      readRetryAttempts=0;
+    }
     if(overflow&&!visit.warned){visit.warned=true;toast('待同步记录较多，先保存已读进度，剩余条目可继续滑动或手动标记');}
     if(added)scheduleReadFlush();
     return added;
@@ -7299,6 +7413,7 @@ function paintListTitles(candidates,region){
   }
   function render(){
     ensureUI();
+    if(root.style.display==='flex')gxt226PanelViewport(true);
     applyTitleMode();
     heldPictures=liftShownPictures(bodyEl);
     if(renderedViewKey&&bodyEl)scrollPositions.set(renderedViewKey,bodyEl.scrollTop||0);
@@ -7318,7 +7433,8 @@ function paintListTitles(candidates,region){
       }).join('');
       const scan=scanOverview(state);
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${searchField(watchQuery,'搜索关注名称或系列')}<div id="gxt-search-results" hidden></div><div id="gxt-home-dashboard">
-        ${stateStorageWarning||stateWriteIssue?`<div class="gxt-note">${esc(stateStorageWarning||stateWriteIssue)}</div>`:''}
+        ${stateStorageWarning||stateWriteIssue||gxt226ReadIssue?`<div class="gxt-note">${esc(stateStorageWarning||stateWriteIssue||gxt226ReadIssue)}</div>`:''}
+        ${pendingReads.size?`<div class="gxt-note">已读操作 ${pendingReads.size} 条等待保存</div>`:''}
         <div class="gxt-overview"><div class="gxt-overview-grid"><div class="gxt-overview-cell">已入库<span class="gxt-overview-number">${g.total.toLocaleString('zh-CN')}</span></div><button class="gxt-overview-cell" data-action="go-unread">未读更新<span class="gxt-overview-number ${g.unread?'has-new':''}">${g.unread}</span></button></div><div class="gxt-overview-foot">最近成功扫描：${esc(fmtTime(state.updatedAt))}<br>欧美 ${g.en} · 日本 ${g.jp}</div></div>
         <div class="gxt-stats-grid">${cards}</div>
         ${!state.watchlist.length?'<div class="gxt-note">还没有关注项。到右下角「更多」里添加，或从备份恢复。</div>':''}
@@ -7440,7 +7556,7 @@ function paintListTitles(candidates,region){
       const archive=loadCollection();
       const liveGroups=groupedUnreadRecords(state),groups=unreadPage.rows,pager=unreadPagerHtml(unreadPage);
       topEl.innerHTML=`<div class="gxt-headline"><div><div class="gxt-title">本次浏览 · ${unreadPage.total} 条</div><div class="gxt-sub">剩余未读 ${liveGroups.length} 条 · 滚动经过自动已读</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>`;
-      bodyEl.innerHTML=`${jpCutSwitchHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已看</button></div>${pager}${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}${pager}`;
+      bodyEl.innerHTML=`${jpCutSwitchHtml(state)}${stateStorageWarning||stateWriteIssue||gxt226ReadIssue?`<div class="gxt-note">${esc(stateStorageWarning||stateWriteIssue||gxt226ReadIssue)}</div>`:''}${pendingReads.size?`<div class="gxt-note">已读操作 ${pendingReads.size} 条等待保存</div>`:''}<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已读</button></div>${pager}${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}${pager}`;
     }else if(view.type==='scan-picker'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">选择扫描区域</div><div class="gxt-sub">当前网页：' + esc(location.hostname) + ' · 选择扫描区域</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${scanPickerHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn" data-action="go-scans">扫描记录</button></div>`;
@@ -7459,7 +7575,7 @@ function paintListTitles(candidates,region){
       const ids=pendingReviewIds(state);
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">监控待确认</div><div class="gxt-sub">'+ids.length+' 条未确认</div></div><button class="gxt-back" data-action="go-scans">← 返回</button></div>';
       const archive=loadCollection();
-      bodyEl.innerHTML='<div class="gxt-note">点标题展开预览图、详情和搜索。查看不会改变待确认状态。</div>'+(ids.length?'<div class="gxt-btn-row"><button class="gxt-btn green" data-action="monitor-confirm-all">一键确认全部 '+ids.length+' 条</button></div>':'')+ids.slice(0,100).map(id=>monitorReviewRowHtml(state.items[id],state,archive)).join('')+(ids.length>100?'<div class="gxt-sub">当前显示前 100 条，处理后会显示后续。</div>':ids.length?'':'<div class="gxt-empty">没有待确认条目</div>');
+      bodyEl.innerHTML='<div class="gxt-note">点标题展开预览图、详情和搜索。查看不会改变待确认状态。</div>'+(ids.length?'<div class="gxt-btn-row"><button class="gxt-btn green" data-action="monitor-confirm-all">全部确认为新增 '+ids.length+' 条</button></div>':'')+ids.slice(0,100).map(id=>monitorReviewRowHtml(state.items[id],state,archive)).join('')+(ids.length>100?'<div class="gxt-sub">当前显示前 100 条，处理后会显示后续。</div>':ids.length?'':'<div class="gxt-empty">没有待确认条目</div>');
     }else if(view.type==='ext-settings'){
       topEl.innerHTML=`<div class="gxt-headline"><div><div class="gxt-title">搜索站点设置</div><div class="gxt-sub">搜索按钮按地区统一设置；分类专用链接单独管理。</div></div><button class="gxt-back" data-action="${view.parent?.type==='more'?'go-more':'back-home'}">${view.parent?.type==='more'?'← 更多':'← 首页'}</button></div>`;
       bodyEl.innerHTML=`<div class="gxt-btn-row"><button class="gxt-btn green" data-action="reference-settings" data-scope="en">欧美搜索站点</button><button class="gxt-btn green" data-action="reference-settings" data-scope="jp">日本搜索站点</button></div><div class="gxt-sub" style="margin-bottom:10px">这里修改分类通用链接；每个关注仍可在详情页单独设置。</div>${CATS.map(c=>`<button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="ext-cat" data-cat="${esc(c.id)}"><span class="gxt-row-main"><span class="gxt-name">${esc(c.label)}</span><span class="gxt-count">${externalList(state,{catId:c.id,region:c.region,name:''},'global').length} 个网站</span></span><span class="gxt-arrow">›</span></button>`).join('')}`;
@@ -7517,7 +7633,7 @@ function paintListTitles(candidates,region){
     renderNav(state,g);renderedViewKey=nextViewKey;if(bodyEl){if(forceScrollTop){scrollPositions.set(nextViewKey,0);bodyEl.scrollTop=0;forceScrollTop=false;}else bodyEl.scrollTop=scrollPositions.get(nextViewKey)||0;}paintNavTitles();
     if(view.type==='unread'&&view.unreadVisit)view.unreadVisit.lastTop=bodyEl.scrollTop;
     rememberHomePanel(root.style.display==='flex'&&view.type==='home');
-    gxt222UpdateHistory();
+    gxt222UpdateHistory();gxt226SavePanel();gxt226RenderedSignature=gxt226StateSignature(state);
     scheduleMagnetProbes();
   }
   function renderNav(state,g){
@@ -8598,16 +8714,26 @@ function paintListTitles(candidates,region){
     }catch(e){if(e.code==='VERIFY')manualVerification(e);else alert('抓取失败：'+e.message);}
     finally{gettingMagnet.delete(fullId);}
   }
+  function gxt226BulkSeen(state,ids){
+    const changed=new Set(),at=Date.now(),seq=Math.max(readSeq,readPendingDisk().seq);
+    for(const id of new Set(ids)){
+      const it=state.items[id];if(!it||it.monitorReview)continue;
+      // Baseline-only flags don't affect unread counts, but queued explicit undo does.
+      if(it.isNew||it.seen!==true&&it.nativeReadUndo||pendingReads.has(id))changed.add(id);
+      it.seen=true;it.isNew=false;gxt226StampRead(it,at,seq);
+      delete it.nativeReadUndo;delete it.nativeReadBatch;delete it.nativeReadGroup;
+    }
+    saveState(state);gxt226RecordReadLedger(state,changed);
+    // Pending old undo/read events are now superseded; flush verifies before dropping.
+    try{flushPendingReads();}catch{}
+  }
   function markSeenByKey(key){
-    const state=loadState();
-    for(const id of state.keywordItems[key]||[]){const it=state.items[id];if(it&&!it.monitorReview){it.seen=true;it.isNew=false;delete it.nativeReadUndo;delete it.nativeReadBatch;delete it.nativeReadGroup;}}
-    saveState(state);render();
+    const state=loadState();gxt226BulkSeen(state,state.keywordItems[key]||[]);render();
   }
   function markAllSeen(){
-    const state=loadState();
-    if(globalStats(state).unread&&!confirm('将所有未读标为已看？'))return;
-    for(const id of Object.keys(state.items)){if(!state.items[id].monitorReview){state.items[id].seen=true;state.items[id].isNew=false;delete state.items[id].nativeReadUndo;delete state.items[id].nativeReadBatch;delete state.items[id].nativeReadGroup;}}
-    saveState(state);render();toast('已全部标为已看');
+    const prior=loadState(),ids=Object.keys(prior.items).filter(id=>!prior.items[id].monitorReview);
+    if(globalStats(prior).unread&&!confirm('将当前所有未读标为已读？待确认记录不受影响。'))return;
+    stateTurn=null;const state=loadState();gxt226BulkSeen(state,ids);render();toast('已全部标为已读（保存已确认）');
   }
   async function addWatch(){
     try{
@@ -11171,11 +11297,20 @@ function paintListTitles(candidates,region){
     try{return sel.containsNode(element.closest(GXT221_TITLE),true);}catch{return false;}
   }
   function gxt221EnableZoom(){
-    if(!document.querySelector('meta[name="viewport" i]')&&document.head){const meta=document.createElement('meta');meta.name='viewport';meta.content='width=device-width, initial-scale=1';document.head.append(meta);}
-    // Keep other viewport directives intact; remove only zoom restrictions.
-    for(const meta of document.querySelectorAll('meta[name="viewport" i]')){
-      const parts=(meta.content||'').split(',').map(x=>x.trim()).filter(x=>x&&!/^(?:user-scalable|maximum-scale|minimum-scale)\s*=/i.test(x));
-      parts.push('user-scalable=yes','maximum-scale=5');meta.content=parts.join(', ');
+    // Native page zoom stays under the site's/browser's own viewport policy.
+    // Our full-screen image viewer implements pinch zoom independently.
+  }
+  let gxt226ViewportSaved=null;
+  function gxt226PanelViewport(open){
+    if(open){
+      if(gxt226ViewportSaved)return;
+      const metas=[...document.querySelectorAll('meta[name="viewport" i]')];
+      gxt226ViewportSaved=metas.map(meta=>({meta,content:meta.content}));
+      if(!metas.length&&document.head){const meta=document.createElement('meta');meta.name='viewport';document.head.append(meta);metas.push(meta);gxt226ViewportSaved.push({meta,added:true});}
+      for(const meta of metas)meta.content='width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+    }else if(gxt226ViewportSaved){
+      for(const item of gxt226ViewportSaved){if(item.added)item.meta.remove();else item.meta.content=item.content;}
+      gxt226ViewportSaved=null;
     }
   }
   function gxt223TopLayer(node){
@@ -11364,10 +11499,12 @@ function paintListTitles(candidates,region){
   function gxt225SelectionPosition(rect,vp,width,height,toolbarWidth,toolbarHeight){
     const left=vp?.offsetLeft||0,top=vp?.offsetTop||0,w=vp?.width||width,h=vp?.height||height;
     const margin=12,low=Math.max(top+margin,top+h-toolbarHeight-margin);
-    // The native Android action bar is not part of the DOM. Dock far away
-    // from selection; use the opposite edge if selection itself is low.
-    const y=rect.bottom>low-96?top+margin:low;
-    return {left:Math.max(left+8,left+(w-toolbarWidth)/2),top:y};
+    // System menu geometry is not exposed to page scripts. Leave about one
+    // button-height between the title and our toolbar; flip only at edges.
+    const gap=56,below=rect.bottom+gap,above=(Number.isFinite(rect.top)?rect.top:rect.bottom)-gap-toolbarHeight;
+    const y=below<=low?Math.max(top+margin,below):above>=top+margin?Math.min(low,above):Math.max(top+margin,Math.min(low,below));
+    const wanted=Number.isFinite(rect.left)?rect.left:left+(w-toolbarWidth)/2;
+    return {left:Math.max(left+8,Math.min(left+w-toolbarWidth-8,wanted)),top:y};
   }
   function initSelectionWatchShortcut(){
     if(document.getElementById('gxt-221-selection'))return;
@@ -11386,7 +11523,11 @@ function paintListTitles(candidates,region){
       #gxt-221-modal .danger{background:#fee2e2;color:#b91c1c}
       #gxt-221-modal .gxt-223-label{display:block;font:600 14px/1.4 system-ui;color:#52606d;margin:12px 0 6px}
       ${GXT221_IMAGES}{cursor:zoom-in}
-      #gxt-root,#gxt-root .gxt-body,#gxt-avsox-plain{touch-action:pan-y pinch-zoom!important}
+      #gxt-root,#gxt-root .gxt-body{touch-action:pan-y!important}
+      #gxt-avsox-plain{touch-action:pan-y pinch-zoom!important}
+      html #gxt-root{box-sizing:border-box!important;width:100%!important;max-width:100vw!important;min-width:0!important;overflow-x:hidden!important}
+      html #gxt-root :is(.gxt-top,.gxt-body,.gxt-bottom,.gxt-nav){min-width:0!important;max-width:100%!important;overflow-x:hidden!important}
+      html #gxt-root img{max-width:100%!important}
       #gxt-221-selection{position:fixed;z-index:2147483647;display:none;gap:8px;padding:6px;border-radius:12px;background:#fff;box-shadow:0 3px 15px #0004;max-width:calc(100vw - 16px)}
       #gxt-221-selection button,#gxt-221-modal button,#gxt-221-viewer button{appearance:none;min-height:40px;padding:7px 14px;border:0;border-radius:10px;color:#23433b;background:#e6f0fa;font:650 15px/1.3 system-ui,sans-serif;cursor:pointer}
       #gxt-221-selection button:first-child,#gxt-221-modal .series{background:#6ee7b7;color:#14532d}
@@ -11425,7 +11566,9 @@ function paintListTitles(candidates,region){
       const action=element.closest('.gxt-unread-list-row')?.querySelector('[data-rescue-scope]');
       const inNav=!!element.closest('#gxt-root');source=item?.source||action?.dataset.rescueSource||(inNav?'':sourceFromUrl(location.href));scope=item?.region||action?.dataset.rescueScope||searchScope(source,element);
       gxt223TopLayer(toolbar);toolbar.style.display='flex';
-      const p=gxt225SelectionPosition(rect,window.visualViewport,innerWidth,innerHeight,toolbar.offsetWidth,toolbar.offsetHeight);
+      const titleRect=element.closest(GXT221_TITLE)?.getBoundingClientRect?.();
+      const box=titleRect&&titleRect.height<160?{top:Math.min(rect.top,titleRect.top),bottom:Math.max(rect.bottom,titleRect.bottom),left:titleRect.left}:rect;
+      const p=gxt225SelectionPosition(box,window.visualViewport,innerWidth,innerHeight,toolbar.offsetWidth,toolbar.offsetHeight);
       toolbar.style.left=p.left+'px';toolbar.style.top=p.top+'px';
     };
     const schedule=()=>{clearTimeout(timer);timer=setTimeout(show,180);};
@@ -11949,7 +12092,7 @@ html.gxt-ui-219 form:has(:is(input[type="search"],input[name="q"]:not([type="hid
   window.addEventListener('popstate',()=>{if(!gxt222RestoreRead(true)&&!restoreListReturn())restoreSingleUnread();});
   setTimeout(injectFab,500);setTimeout(ensureTitleMode,500);setTimeout(()=>{try{watchJavdbMagnet();}catch{}},500);
   window.addEventListener('pagehide',()=>{
-    if(!gxt222Leaving)gxt222UpdateHistory(true);
+    if(!gxt222Leaving){gxt222UpdateHistory(true);gxt226SavePanel(true);}
     if(unreadScrollTimer!==null){clearTimeout(unreadScrollTimer);unreadScrollTimer=null;}
     try{flushPendingReads({closing:true});}catch(err){console.warn('[gxt] read close',err);}
     handoffOp='';handoffBusy=false;
@@ -11957,7 +12100,7 @@ html.gxt-ui-219 form:has(:is(input[type="search"],input[name="q"]:not([type="hid
     if(activeLeaseId)releaseLease();
     releaseHandoffReservation();
   });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){previewSession?.imageAbort?.abort();return;}if(scanning)leaseHeartbeat();else refreshLeaseView();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){gxt226SavePanel(true);previewSession?.imageAbort?.abort();return;}if(scanning)leaseHeartbeat();else refreshLeaseView();});
   setTimeout(()=>{
     initNativeListBatches();
     initNativeToolbar();
