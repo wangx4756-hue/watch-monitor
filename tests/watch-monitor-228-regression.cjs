@@ -5,10 +5,11 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is236=/@version\s+1\.9\.236\b/.test(src);
-const is235=/@version\s+1\.9\.23[56]\b/.test(src);
-const is233=/@version\s+1\.9\.23[3456]\b/.test(src);
-const is230=/@version\s+1\.9\.23[0123456]\b/.test(src);
+const is237=/@version\s+1\.9\.237\b/.test(src);
+const is236=/@version\s+1\.9\.23[67]\b/.test(src);
+const is235=/@version\s+1\.9\.23[567]\b/.test(src);
+const is233=/@version\s+1\.9\.23[34567]\b/.test(src);
+const is230=/@version\s+1\.9\.23[01234567]\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -64,7 +65,7 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.23[23456]\b/.test(src)){
+if(/@version\s+1\.9\.23[234567]\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -106,7 +107,7 @@ await test('AVSOX native row carries explicit catalog code into fallback',()=>{
 if(is233){
  const av={source:'avsox',region:'jp',title:'ABC-123 Example',code:'ABC-123',url:'https://avsox.shop/cn/movies/example'};
  const mk=(source,res,hash='a')=>({source,title:'ABC-123 Example '+res+'p',url:'magnet:?xt=urn:btih:'+hash.repeat(40)+'&dn='+encodeURIComponent('ABC-123 Example '+res+'p')});
- const query=async (lookupRows)=>call('gxt228Lookup',av,'magnet',()=>true,()=>{},lookupRows,async row=>row.url);
+ const query=async (lookupRows)=>call('gxt228Lookup',is237?{...av,gxt236Force:true}:av,'magnet',()=>true,()=>{},lookupRows,async row=>row.url);
  await test('AVSOX prioritizes BTSOW then Sukebei then BT4G then Knaben; native-only sources do not supplement',()=>{assert.deepEqual(plain(call('gxt228Order',av,'magnet')),['btsow','sukebei','bt4g','knaben']);assert.deepEqual(plain(call('gxt228Order',item,'magnet')),[]);});
  await test('higher resolution wins even if default source already returned a valid result',async()=>{const seen=[];const q=await query(async s=>{seen.push(s);return [mk(s,s==='sukebei'?2160:1080)]});assert.deepEqual([...new Set(seen)],['btsow','sukebei','bt4g','knaben']);assert.equal(q.source,'sukebei');assert.equal(q.res,2160);});
  await test('equal resolution uses BTSOW and reports as default source',async()=>{const q=await query(async s=>[mk(s,1080)]);assert.equal(q.source,'btsow');assert(q.nativeDefault);});
@@ -157,7 +158,7 @@ if(is236){
  });
  await test('size fallback is exact-unit only; never outranks verified resolution',async()=>{
   assert.equal(call('gxt236Size','2 GiB'),2147483648);assert.equal(call('gxt236Size','file 3 GB'),0);
-  const found=await call('gxt228Lookup',av,'magnet',()=>true,()=>{},async source=>source==='btsow'||source==='sukebei'?[{source,title:'TEST-123 Example 1080p',size:source==='btsow'?'2 GB':'4 GB',url:magnet}]:[],async r=>r.url);
+  const found=await call('gxt228Lookup',is237?{...av,gxt236Force:true}:av,'magnet',()=>true,()=>{},async source=>source==='btsow'||source==='sukebei'?[{source,title:'TEST-123 Example 1080p',size:source==='btsow'?'2 GB':'4 GB',url:magnet}]:[],async r=>r.url);
   assert.equal(found.source,'sukebei');assert.equal(found.sizeBytes,4000000000);
   assert(call('gxt236Compare',{res:1080,sizeBytes:1},{res:720,sizeBytes:999})>0);
   const unknown=await call('gxt228Lookup',av,'magnet',()=>true,()=>{},async source=>source==='btsow'?[{source,title:'TEST-123 Example',size:'1 GB',url:magnet},{source,title:'TEST-123 Example alternative',size:'3 GB',url:'magnet:?xt=urn:btih:'+'e'.repeat(40)}]:[],async r=>r.url);
@@ -168,6 +169,52 @@ if(is236){
   for(const q of ['COOL-1','COOL-2'])await assert.rejects(call('gxt228Search','btsow',q),e=>e.code==='NETWORK');
   const before=requests;await assert.rejects(call('gxt228Search','btsow','COOL-3'),e=>e.code==='COOLDOWN');assert.equal(requests,before);
   time+=120001;await assert.rejects(call('gxt228Search','btsow','COOL-4'),e=>e.code==='NETWORK');assert(requests>before);
+ });
+}
+if(is237){
+ const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123',url:'https://avsox.shop/cn/movies/237'};
+ const mk=(source,title,hash,size)=>({source,title,url:'magnet:?xt=urn:btih:'+hash.repeat(40),size});
+ const run=(rows,manual=false)=>call('gxt228Lookup',{...av,gxt236Force:manual},'magnet',()=>true,()=>{},rows,async r=>r.url);
+ await test('automatic goal compares all current-source direct candidates before stopping later sites',async()=>{
+  const seen=[];const r=await run(async source=>{seen.push(source);return [mk(source,'TEST-123 1080p','a','0.6 GB'),mk(source,'TEST-123 1080p','b','2.5 GB'),mk(source,'TEST-124 2160p','c','9 GB')]});
+  assert.equal(r.source,'btsow');assert.equal(r.sizeBytes,2500000000);assert(r.goalReached);assert.deepEqual([...new Set(seen)],['btsow']);assert.equal(r.attempts[0].count,2);assert(!r.rationale.includes('最高'));
+ });
+ await test('below target continues to backup; manual recheck compares all enabled sources',async()=>{
+  const seen=[];const r=await run(async source=>{seen.push(source);return [mk(source,'TEST-123 '+(source==='btsow'?'720p':'1080p'),'a','2 GB')]});
+  assert.equal(r.source,'sukebei');assert(r.goalReached);assert.deepEqual([...new Set(seen)],['btsow','sukebei']);
+  const full=await run(async source=>[mk(source,'TEST-123 '+(source==='knaben'?'2160p':'1080p'),'a','2 GB')],true);
+  assert.equal(full.source,'knaben');assert(!full.goalReached);assert.equal(full.res,2160);
+ });
+ await test('unknown resolutions use largest reliable file across sources; q priority overrides size',async()=>{
+  const r=await run(async source=>source==='btsow'?[mk(source,'TEST-123 unknown','a','2.5 GB')]:source==='sukebei'?[mk(source,'TEST-123 unknown','b','0.6 GB')]:[]);
+  assert.equal(r.source,'btsow');assert.equal(r.res,0);assert(r.rationale.includes('实际画质未确认'));
+  assert(call('gxt236Compare',{res:1080,sizeBytes:600000000},{res:0,sizeBytes:2500000000})>0);
+ });
+ await test('explicit public zero does not invoke unrelated secondary API; exact query boundaries',async()=>{
+  time+=120001;let calls=0;ctx.sameScanPage=()=>true;ctx.avsoxPost=async()=>{calls++;return {ok:true,status:200,data:{data:[{name:'TEST-999',hash:'f'.repeat(40)}]}}};
+  ctx.fetchHtml=async url=>({url,doc:{querySelectorAll:()=>[],querySelector:()=>null,body:{textContent:'No results found'}}});
+  const rows=await call('gxt228Search','btsow','ZERO-123');assert.equal(rows.length,0);assert.equal(calls,0);
+  assert(call('gxt237QueryHit','ki261206','H0930-ki261206 1080p'));assert(!call('gxt237QueryHit','ki261206','H0930-ki2612067'));assert(!call('gxt237QueryHit','ki261206','H0930-ki230527'));
+ });
+ await test('unrelated API rows do not count as valid matches or definitive empty search',async()=>{
+  ctx.fetchHtml=async url=>({url,doc:{querySelectorAll:()=>[],querySelector:()=>null,body:{textContent:'Unexpected layout'}}});
+  ctx.avsoxPost=async()=>({ok:true,status:200,data:{data:[{name:'TEST-999',hash:'f'.repeat(40),size:'12345'}]}});
+  const rows=await call('gxt228Search','btsow','OTHER-123');assert.equal(rows.length,0);assert(rows.partial&&rows.unrelatedOnly);
+  ctx.avsoxPost=async()=>({ok:true,status:200,data:{data:[{name:'OTHER-124 1080p',hash:'f'.repeat(40),size:'2500000000'}]}});
+  const good=await call('gxt228Search','btsow','OTHER-124');assert.equal(good.length,1);assert.equal(good[0].sizeBytes,2500000000);assert.equal(good[0].searchProvider,'BTSOW API');
+ });
+ await test('duplicate alias metadata merged, conflicts do not fabricate resolution',()=>{
+  const a=mk('btsow','TEST-123 1080p','a',''),b=mk('btsow','TEST-123 1080p','a','2.5 GB');
+  const merged=call('gxt237MergeRows',[a,b]);assert.equal(merged.length,1);assert.equal(merged[0].sizeBytes,2500000000);
+  const conflict=call('gxt237MergeRows',[b,mk('btsow','TEST-123 2160p','a','2.5 GB')])[0];assert.equal(call('gxt237RowResolution',conflict),0);
+  assert.equal(call('gxt237LabeledSize','File Size: 2.5 GB'),2500000000);assert.equal(call('gxt237LabeledSize','unknown 3 GB'),0);
+  assert.equal(call('gxt237MagnetSize','magnet:?xt=urn:btih:'+'a'.repeat(40)+'&xl=2500000000'),2500000000);
+ });
+ await test('low-resolution cached result due after 24h but previous good result preserved on failure',()=>{
+  const key=call('gxt228Key',av,'magnet'),low={status:'ready',source:'btsow',res:720,value:'magnet:?xt=urn:btih:'+'a'.repeat(40),sizeBytes:999};
+  call('gxt228Save',key,low);time+=86399999;assert.equal(call('gxt228Read',key).res,720);time++;assert.equal(call('gxt228Read',key),null);
+  assert.equal(call('gxt236Stored',key).res,720);assert.equal(call('gxt228Save',key,{status:'fail'}).res,720);assert.equal(call('gxt228Read',key).res,720);
+  call('gxt228Save',key,{...low,res:1080});time+=3*86400000;assert.equal(call('gxt228Read',key).res,1080);
  });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
