@@ -5,17 +5,17 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is239=/@version\s+1\.9\.(?:239|24[0123])\b/.test(src);
-const is238=/@version\s+1\.9\.(?:23[89]|24[0123])\b/.test(src);
-const is237=/@version\s+1\.9\.(?:23[789]|24[0123])\b/.test(src);
-const is236=/@version\s+1\.9\.(?:23[6789]|24[0123])\b/.test(src);
-const is235=/@version\s+1\.9\.(?:23[56789]|24[0123])\b/.test(src);
-const is233=/@version\s+1\.9\.(?:23[3456789]|24[0123])\b/.test(src);
-const is230=/@version\s+1\.9\.(?:23[0123456789]|24[0123])\b/.test(src);
+const is239=/@version\s+1\.9\.(?:239|24[01234])\b/.test(src);
+const is238=/@version\s+1\.9\.(?:23[89]|24[01234])\b/.test(src);
+const is237=/@version\s+1\.9\.(?:23[789]|24[01234])\b/.test(src);
+const is236=/@version\s+1\.9\.(?:23[6789]|24[01234])\b/.test(src);
+const is235=/@version\s+1\.9\.(?:23[56789]|24[01234])\b/.test(src);
+const is233=/@version\s+1\.9\.(?:23[3456789]|24[01234])\b/.test(src);
+const is230=/@version\s+1\.9\.(?:23[0123456789]|24[01234])\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
-vm.runInContext(take('  function validMagnetUri(value){','  function downloadAvailability(')+take('  // 1.9.228: a supplemental lookup','  function gxt228Visible(node){'),ctx);
+vm.runInContext(take('  function validMagnetUri(value){','  function downloadAvailability(')+(src.includes('function gxt244EnTitle')?take('  function gxt244EnTitle','  function qualityTitleKey'):'')+take('  // 1.9.228: a supplemental lookup','  function gxt228Visible(node){'),ctx);
 const call=(n,...a)=>{ctx.args=a;return vm.runInContext(n+'(...args)',ctx)};
 const item={source:'sukebei',region:'jp',url:'https://sukebei.nyaa.si/view/123',title:'ABC-123 Example title'};
 const row=(source,title='ABC-123 Example title',id='1')=>({source,title,url:source==='javdb'?'https://javdb.com/v/'+id:source==='avsox'?'https://avsox.shop/cn/movies/'+id:'https://sukebei.nyaa.si/view/'+id});
@@ -29,7 +29,7 @@ await test('number alone without publisher is not sufficient',()=>{const a={...i
 await test('explicit part, preview sample and resolution mismatch rejected',()=>{assert(!call('gxt228Match',{...item,title:'ABC-123 Part 1'},row('javdb','ABC-123 Part 2'),'preview'));assert(!call('gxt228Match',item,row('javdb','ABC-123 trailer'),'magnet'));assert.equal(call('gxt228Match',{...item,title:'ABC-123 1080p'},row('javdb','ABC-123 720p'),'magnet'),is229);assert.equal(call('gxt228Match',{...item,title:'ABC-123 1080p'},row('javdb','ABC-123'),'magnet'),is229);assert(call('gxt228Match',{...item,title:'ABC-123 1080p'},row('javdb','ABC-123 720p'),'preview'))});
 await test('multiple matched results remain ambiguous unless exact title isolates one',()=>{const amb=call('gxt228Choose',item,[row('javdb','ABC-123 variant A','1'),row('javdb','ABC-123 variant B','2')],'preview');assert(amb.ambiguous&&!amb.row);const unique=call('gxt228Choose',item,[row('javdb',item.title,'1'),row('javdb','ABC-123 variant B','2')],'preview');assert.equal(unique.row.url,'https://javdb.com/v/1')});
 await test('western matching uses complete dated title rather than broad series or number',()=>{const x={region:'en',source:'1337x',title:'Example Series 26 11 10 Jane Doe Story 1080p'};assert(call('gxt228Match',x,{title:x.title.toLowerCase(),source:'bt4g'},'magnet'));assert(!call('gxt228Match',x,{title:'Example Series 26 11 10 Jane Doe Other 1080p',source:'bt4g'},'magnet'));assert.equal(call('gxt228Identity',{...x,title:'ABC-123 generic title'}),null)});
-await test('three Japanese sources are independent and original source is not searched again',()=>{assert.deepEqual(plain(call('gxt228Order',item,'preview')),['javdb','avsox']);assert.deepEqual(plain(call('gxt228Order',{...item,source:'javdb'},'preview')),['avsox','sukebei']);assert(!call('gxt228Order',item,'magnet').includes('sukebei'));assert.deepEqual(plain(call('gxt228Order',{region:'en',source:'1337x'},'magnet')),(is233?[]:is230?['bt4g','btsow','knaben']:['bt4g','btsow']))});
+await test('three Japanese sources are independent and original source is not searched again',()=>{assert.deepEqual(plain(call('gxt228Order',item,'preview')),['javdb','avsox']);assert.deepEqual(plain(call('gxt228Order',{...item,source:'javdb'},'preview')),['avsox','sukebei']);assert(!call('gxt228Order',item,'magnet').includes('sukebei'));assert.deepEqual(plain(call('gxt228Order',{region:'en',source:'1337x'},'magnet')),(src.includes('function gxt244EnTitle')?['bt4g','btsow','knaben','bitsearch','btdig']:is233?[]:is230?['bt4g','btsow','knaben']:['bt4g','btsow']))});
 await test('stop at first proven image and record actual source and matched record',async()=>{const seen=[];const r=await lookup(item,'preview',async s=>{seen.push(s);return [row(s)]},async r=>'https://example.invalid/image.jpg');assert.deepEqual(seen,['javdb']);assert.equal(r.status,'ready');assert.equal(r.source,'javdb');assert.equal(r.match,'编号一致');assert.equal(r.url,'https://javdb.com/v/1')});
 await test('failed image load falls through to next source',async()=>{let n=0;const r=await lookup(item,'preview',async s=>[row(s)],async r=>'https://example.invalid/'+r.source+'.jpg',()=>true,async()=>++n===2);assert.equal(r.source,'avsox');assert.deepEqual(plain(r.attempts.map(a=>a.status)),['fail','ready'])});
 await test('no reliable identity makes zero requests',async()=>{let n=0;const r=await lookup({...item,title:'A bare name'},'magnet',async()=>{n++;return[]},async()=>{n++;return''});assert.equal(n,0);assert.equal(r.status,'uncertain')});
@@ -67,7 +67,7 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.(?:23[23456789]|24[0123])\b/.test(src)){
+if(/@version\s+1\.9\.(?:23[23456789]|24[01234])\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -110,7 +110,7 @@ if(is233){
  const av={source:'avsox',region:'jp',title:'ABC-123 Example',code:'ABC-123',url:'https://avsox.shop/cn/movies/example'};
  const mk=(source,res,hash='a')=>({source,title:'ABC-123 Example '+res+'p',url:'magnet:?xt=urn:btih:'+hash.repeat(40)+'&dn='+encodeURIComponent('ABC-123 Example '+res+'p')});
  const query=async (lookupRows)=>call('gxt228Lookup',is237?{...av,gxt236Force:true}:av,'magnet',()=>true,()=>{},lookupRows,async row=>row.url);
- await test('AVSOX prioritizes BTSOW then Sukebei then BT4G then Knaben; native-only sources do not supplement',()=>{assert.deepEqual(plain(call('gxt228Order',av,'magnet')),['btsow','sukebei','bt4g','knaben']);assert.deepEqual(plain(call('gxt228Order',item,'magnet')),[]);});
+ await test('AVSOX prioritizes BTSOW then Sukebei then BT4G then Knaben; native-only sources do not supplement',()=>{assert.deepEqual(plain(call('gxt228Order',av,'magnet')),(src.includes('function gxt244EnTitle')?['btsow','sukebei','bt4g','knaben','bitsearch','btdig']:['btsow','sukebei','bt4g','knaben']));assert.deepEqual(plain(call('gxt228Order',item,'magnet')),[]);});
  await test('higher resolution wins even if default source already returned a valid result',async()=>{const seen=[];const q=await query(async s=>{seen.push(s);return [mk(s,s==='sukebei'?2160:1080)]});assert.deepEqual([...new Set(seen)],['btsow','sukebei','bt4g','knaben']);assert.equal(q.source,'sukebei');assert.equal(q.res,2160);});
  await test('equal resolution uses BTSOW and reports as default source',async()=>{const q=await query(async s=>[mk(s,1080)]);assert.equal(q.source,'btsow');assert(q.nativeDefault);});
  await test('manual verification or partial source is not a complete comparison',async()=>{const q=await query(async s=>{if(s==='btsow')throw Object.assign(Error('verify'),{code:'VERIFY',url:'https://example.invalid/challenge'});return Object.assign([mk(s,1080)],{partial:true})});assert(q.incomplete);assert.equal(q.verifySource,'btsow');assert.equal(q.source,'sukebei');});
@@ -230,7 +230,7 @@ if(is238){
     if(source==='btsow')return [mk(source,'TEST-123 1080p','a','2.5 GB','23'),mk(source,'TEST-123 720p','b','1 GB','0'),mk(source,'TEST-123 trailer','c','9 GB','4'),mk(source,'TEST-999 2160p','d','8 GB','5')];
     if(source==='sukebei')return [mk(source,'TEST-123 1080p','e','1 GB','15')];return [];
   },async row=>{fetches++;return row.url});
-  assert.equal(r.source,'btsow');assert.equal(r.candidateResults.length,4);assert.equal(fetches,3);assert.equal(queries,/@version\s+1\.9\.243\b/.test(src)?6:8);
+  assert.equal(r.source,'btsow');assert.equal(r.candidateResults.length,4);assert.equal(fetches,3);assert.equal(queries,/@version\s+1\.9\.24[34]\b/.test(src)?6:8);
   const current=r.candidateResults[0];assert.equal(current.res,1080);assert.equal(current.sizeBytes,2500000000);assert.equal(current.seeds,23);assert.equal(current.siteTitle,'TEST-123 1080p display');assert.equal(current.resourceTitle,'TEST-123 1080p');
   const pending=r.candidateResults.find(x=>x.state==='review');assert(pending);assert(pending.reason.includes('版本'));
   assert(!r.candidateResults.some(x=>x.targetTitle.includes('TEST-999')));
@@ -255,9 +255,9 @@ if(is238){
  await test('automatic goal shows which sources were skipped; manual full comparison records all queried sources',async()=>{
   const get=async source=>[mk(source,'TEST-123 1080p','a','2 GB','')];
   const first=await call('gxt228Lookup',av,'magnet',()=>true,()=>{},get,async row=>row.url);
-  assert.deepEqual(plain(first.unqueriedSources),['sukebei','bt4g','knaben']);assert.equal(first.candidateResults.length,1);
+  assert.deepEqual(plain(first.unqueriedSources),(src.includes('function gxt244EnTitle')?['sukebei','bt4g','knaben','bitsearch','btdig']:['sukebei','bt4g','knaben']));assert.equal(first.candidateResults.length,1);
   const full=await call('gxt228Lookup',{...av,gxt236Force:true},'magnet',()=>true,()=>{},get,async row=>row.url);
-  assert.equal(full.unqueriedSources.length,0);assert.equal(full.candidateResults.length,4);
+  assert.equal(full.unqueriedSources.length,src.includes('function gxt244EnTitle')?2:0);assert.equal(full.candidateResults.length,4);
  });
  await test('candidate UI uses existing buttons, provides explicit lock/unlock, original titles and no automatic request',()=>{
   const dialog=take('  function gxt238CandidateDialog(','  function gxt230SourceSettings(');
@@ -327,7 +327,7 @@ if(is239){
   assert(meta.includes('19px')&&meta.includes('分辨率未知')&&meta.includes('大小未知')&&meta.includes('res>=2160')&&meta.includes('res>=1080'));assert(review.includes('gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds)'));assert(review.includes('gxt239CandidateMeta(card,gxt237RowResolution(row)'));
  });
 }
-if(/@version\s+1\.9\.24[0123]\b/.test(src)){
+if(/@version\s+1\.9\.24[01234]\b/.test(src)){
  const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123',url:'https://avsox.shop/cn/movies/240'};
  const make=(source,quality,size,hash)=>({source,title:'TEST-123 Example '+quality,size,url:'magnet:?xt=urn:btih:'+hash.repeat(40)});
  const run=(get,manual=false)=>call('gxt228Lookup',{...av,gxt236Force:manual},'magnet',()=>true,()=>{},get,async r=>r.url);
@@ -352,7 +352,7 @@ if(/@version\s+1\.9\.24[0123]\b/.test(src)){
   const low={res:720,sizeBytes:1000000000,source:'btsow'},large={res:0,sizeBytes:2000000000,source:'sukebei'},tiny={res:0,sizeBytes:1100000000,source:'sukebei'},hd={res:1080,sizeBytes:1,source:'bt4g'};
   assert.equal(call('gxt240Pick',[large,low]).source,'sukebei');
   assert.equal(call('gxt240Pick',[tiny,low]).source,'btsow');
-  assert.equal(call('gxt240Pick',[large,{...low,sizeBytes:0}]).source,/@version\s+1\.9\.24[123]\b/.test(src)?'sukebei':'btsow');
+  assert.equal(call('gxt240Pick',[large,{...low,sizeBytes:0}]).source,/@version\s+1\.9\.24[1234]\b/.test(src)?'sukebei':'btsow');
   for(const list of [[large,low,hd],[hd,large,low],[low,hd,large]])assert.equal(call('gxt240Pick',list).res,1080);
  });
  await test('240 old BTSOW cache is rechecked once, manual lock and prior valid result retained',()=>{
@@ -370,7 +370,7 @@ if(/@version\s+1\.9\.24[0123]\b/.test(src)){
   assert.equal(requested,'https://btsow.garden/search/VERIFY-123');assert.equal(api,'https://btsow.garden/bts/data/api/search');assert.equal(hits.length,0);assert(hits.unrelatedOnly);
  });
 }
-if(/@version\s+1\.9\.24[123]\b/.test(src)){
+if(/@version\s+1\.9\.24[1234]\b/.test(src)){
  const av={source:'avsox',region:'jp',title:'DEMO-456 Example',code:'DEMO-456',url:'https://avsox.shop/cn/movies/241'},key=call('gxt228Key',av,'magnet');
  const wrong='magnet:?xt=urn:btih:'+'a'.repeat(40),right='magnet:?xt=urn:btih:'+'b'.repeat(40);
  const row=(source,value,res,sizeBytes)=>({state:'ready',status:'ready',source,value,res,sizeBytes,targetTitle:'DEMO-456 Example',siteTitle:'DEMO-456 Example'});
@@ -395,7 +395,7 @@ if(/@version\s+1\.9\.24[123]\b/.test(src)){
   assert.equal(call('gxt240Pick',[large,{source:'btsow',res:1080,sizeBytes:800000000}]).res,1080);
  });
 }
-if(/@version\s+1\.9\.24[23]\b/.test(src)){
+if(/@version\s+1\.9\.24[234]\b/.test(src)){
  await test('242 BT4G RSS extracts explicit bytes, enclosure and description, rejects conflicting sizes',()=>{
   const node=(name,text='',attrs={})=>({localName:name,textContent:text,getAttribute:k=>attrs[k]||null});
   const item=(children,desc='')=>({children,querySelector:()=>({textContent:desc})});
@@ -412,9 +412,9 @@ if(/@version\s+1\.9\.24[23]\b/.test(src)){
   assert.throws(()=>call('gxt242KnabenRows',{html:'challenge'},'https://api.knaben.org/v2/search'));
  });
  await test('242 list badges distinguish known, empty, partial and explicitly cleared',()=>{
-  assert.equal(call('gxt242Status',null,true),/@version\s+1\.9\.243\b/.test(src)?'含磁力':'有磁力');
+  assert.equal(call('gxt242Status',null,true),/@version\s+1\.9\.24[34]\b/.test(src)?'含磁力':'有磁力');
   assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'none'}]}),'暂无磁力');
-  assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'fail'}]}),/@version\s+1\.9\.243\b/.test(src)?'查询失败':'待核实');
+  assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'fail'}]}),/@version\s+1\.9\.24[34]\b/.test(src)?'查询失败':'待核实');
   assert.equal(call('gxt242Status',{status:'cleared'},true),'待查');
   assert.equal(call('gxt242Status',null),'待查');
  });
@@ -424,7 +424,7 @@ if(/@version\s+1\.9\.24[23]\b/.test(src)){
   const attach=take('  function gxt242Attach(entries','  function gxt242AttachAvsox');assert(attach.includes("addEventListener('click'"));assert(attach.includes('running:false'));
  });
 }
-if(/@version\s+1\.9\.243\b/.test(src)){
+if(/@version\s+1\.9\.24[34]\b/.test(src)){
  const item243={source:'avsox',region:'jp',url:'https://avsox.shop/cn/movies/test243',title:'121526_001 架空作品の長い日本語タイトル前半。後半の長い物語 架空人物名 Vol.2 2026-12-15',performers:['架空人物名']};
  const candidate243={source:'sukebei',title:'架空作品の長い日本語タイトル前半。後半の長い物語 架空人物名 Vol.2 1080p',performers:['架空人物名'],url:'magnet:?xt=urn:btih:'+'f'.repeat(40)+'&dn='+encodeURIComponent('架空作品の長い日本語タイトル前半 1080p'),sizeBytes:2500000000};
  await test('243 query order: code, variant, full, core, person/date, person/date/code',()=>{
@@ -460,7 +460,7 @@ if(/@version\s+1\.9\.243\b/.test(src)){
   const api='https://api.knaben.org/v2/search',raw={title:'Test Example',info_hash:'a'.repeat(40),bytes:2000000000};
   assert.equal(call('gxt242KnabenRows',{data:{results:[raw]}},api)[0].sizeBytes,2000000000);
   assert.throws(()=>call('gxt242KnabenRows',{html:'challenge'},api));
-  assert(src.includes("u.hostname==='api.knaben.org'?'application/json'"));
+  assert(src.includes("u.hostname==='api.knaben.org'?'application/json'")||src.includes("['api.knaben.org','bitsearch.eu'].includes(u.hostname)?'application/json'"));
  });
  await test('243 visible list status separates verification and failure, direct result updates, foreground aborts background search',()=>{
   assert.equal(call('gxt242Status',{status:'verify'}),'需验证');assert.equal(call('gxt242Status',{status:'fail'}),'查询失败');assert.equal(call('gxt242Status',{status:'uncertain'}),'待核实');
@@ -469,6 +469,35 @@ if(/@version\s+1\.9\.243\b/.test(src)){
  });
  await test('243 navigation click writes independent lightweight stats, no full state commit',()=>{
   const record=take('  function recordWatchClick(key){','  function readAutoBackups(){');assert(record.includes('gxt243-click-stats'));assert(!record.includes('saveState('));
+ });
+}
+
+if(src.includes('function gxt244EnTitle')){
+ const a={source:'1337x',region:'en',url:'https://1337x.to/torrent/1/',title:'DemoSeries 26 11 10 Jane Doe Story XXX 720p MP4-WRB [XC]'};
+ const b={source:'bt4g',title:'DemoSeries.2026.11.10.Jane.Doe.Story.1080p.WEB-DL',url:'magnet:?xt=urn:btih:'+'a'.repeat(40),sizeBytes:2000000000};
+ const original='magnet:?xt=urn:btih:'+'b'.repeat(40);
+ await test('244 exact title normalizes format and technical tags but preserves works and parts',()=>{
+  assert(call('gxt228Match',a,b,'magnet'));assert(!call('gxt228Match',a,{...b,title:b.title.replace('Story','Other')},'magnet'));assert(!call('gxt228Match',a,{...b,title:b.title.replace('Story','Story.Part.2')},'magnet'));
+  assert.deepEqual(plain(call('gxt244EnTitle',a.title).id),plain(call('gxt244EnTitle',b.title).id));
+ });
+ await test('244 target locks only on valid sample and monotonically upgrades',()=>{
+  gm.delete('gxt244-quality-targets');const entry={name:'DemoSeries'},rows=Array.from({length:12},(_,i)=>({title:'DemoSeries 26 11 '+String(i+1).padStart(2,'0')+' Different Work '+i+' 1080p'}));
+  call('gxt244RememberTarget',entry,rows,9,true);assert.equal(call('gxt244Goal',a),2160);
+  call('gxt244RememberTarget',entry,rows,10,true);assert.equal(call('gxt244Goal',a),1080);
+  call('gxt244RememberTarget',entry,[{title:b.title.replace('1080p','2160p')}],1,false);assert.equal(call('gxt244Goal',a),2160);
+  call('gxt244RememberTarget',entry,rows,10,true);assert.equal(call('gxt244Goal',a),2160);gm.delete('gxt244-quality-targets');
+ });
+ await test('244 below-target original retains best, only fallback when no valid external result',async()=>{
+  let seen=[];let x=await call('gxt228Lookup',{...a,magnet:original},'magnet',()=>true,()=>{},async source=>{seen.push(source);return source==='bt4g'?[b]:[]},async row=>row.magnet||row.url);
+  assert.equal(x.res,1080);assert.equal(x.source,'bt4g');assert(!seen.includes('bitsearch'));
+  seen=[];x=await call('gxt228Lookup',{...a,magnet:original},'magnet',()=>true,()=>{},async source=>{seen.push(source);return []},async row=>row.magnet||row.url);
+  assert.equal(x.value,original);assert(seen.includes('bitsearch')&&seen.includes('btdig'));
+ });
+ await test('244 known original quality never downgraded to unknown large file',()=>{assert.equal(call('gxt244Pick',[{res:720,sizeBytes:100000000,source:'1337x'},{res:0,sizeBytes:9000000000,source:'bt4g'}],['bt4g'],a).source,'1337x');});
+ await test('244 AVSOX detail links accept same-site classified URLs only',()=>{
+  const c=vm.createContext({URL});vm.runInContext(take('  function gxt244ExtractAvsoxLinks','  async function gxt244AvsoxLinks'),c);
+  c.doc={querySelectorAll:()=>[['/cn/studios/a','Studio'],['/cn/series/b','Series'],['/cn/stars/c','Person'],['https://example.invalid/cn/studios/d','Bad'],['/cn/search/x','Search']].map(([href,textContent])=>({textContent,getAttribute:()=>href}))};
+  assert.deepEqual(plain(vm.runInContext("gxt244ExtractAvsoxLinks(doc,'https://avsox.shop/cn/movies/test').map(x=>x.kind)",c)),['片商','系列','人物']);
  });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
