@@ -5,13 +5,13 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let time=Date.parse('2026-12-26T00:00:00Z'),writes=0;
 class Clock extends Date{static now(){return time}}
 const gm=new Map();
-const is239=/@version\s+1\.9\.(?:239|24[01234])\b/.test(src);
-const is238=/@version\s+1\.9\.(?:23[89]|24[01234])\b/.test(src);
-const is237=/@version\s+1\.9\.(?:23[789]|24[01234])\b/.test(src);
-const is236=/@version\s+1\.9\.(?:23[6789]|24[01234])\b/.test(src);
-const is235=/@version\s+1\.9\.(?:23[56789]|24[01234])\b/.test(src);
-const is233=/@version\s+1\.9\.(?:23[3456789]|24[01234])\b/.test(src);
-const is230=/@version\s+1\.9\.(?:23[0123456789]|24[01234])\b/.test(src);
+const is239=/@version\s+1\.9\.(?:239|24[012345])\b/.test(src);
+const is238=/@version\s+1\.9\.(?:23[89]|24[012345])\b/.test(src);
+const is237=/@version\s+1\.9\.(?:23[789]|24[012345])\b/.test(src);
+const is236=/@version\s+1\.9\.(?:23[6789]|24[012345])\b/.test(src);
+const is235=/@version\s+1\.9\.(?:23[56789]|24[012345])\b/.test(src);
+const is233=/@version\s+1\.9\.(?:23[3456789]|24[012345])\b/.test(src);
+const is230=/@version\s+1\.9\.(?:23[0123456789]|24[012345])\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
@@ -67,7 +67,7 @@ hctx.history.state={};assert(vm.runInContext('gxt230HandleBack()',hctx));assert.
 });
 await test('feed cards mount shared controller, source referer and back guard wired',()=>{assert(src.includes('data-feed-title="'));assert(src.includes('gxt229MountMedia(slot,{url,source,region:'));assert(src.includes("loadDisplayedImage(img,src,'',null,[row?.url].filter(Boolean))"));assert(src.includes('if(gxt230HandleBack())return;'));assert(src.includes("GM_registerMenuCommand('配置补全备用来源'"));});
 }
-if(/@version\s+1\.9\.(?:23[23456789]|24[01234])\b/.test(src)){
+if(/@version\s+1\.9\.(?:23[23456789]|24[012345])\b/.test(src)){
 await test('compact explicit catalog code preserves literal, also matches prefixed compact and separated variants',()=>{
  const a={...item,source:'avsox',code:'zx191024',title:'Example metadata title'};
  assert.equal(call('gxt228Identity',a).query,'zx191024');
@@ -230,7 +230,7 @@ if(is238){
     if(source==='btsow')return [mk(source,'TEST-123 1080p','a','2.5 GB','23'),mk(source,'TEST-123 720p','b','1 GB','0'),mk(source,'TEST-123 trailer','c','9 GB','4'),mk(source,'TEST-999 2160p','d','8 GB','5')];
     if(source==='sukebei')return [mk(source,'TEST-123 1080p','e','1 GB','15')];return [];
   },async row=>{fetches++;return row.url});
-  assert.equal(r.source,'btsow');assert.equal(r.candidateResults.length,4);assert.equal(fetches,3);assert.equal(queries,/@version\s+1\.9\.24[34]\b/.test(src)?6:8);
+  assert.equal(r.source,'btsow');assert.equal(r.candidateResults.length,4);assert.equal(fetches,3);assert.equal(queries,/@version\s+1\.9\.24[345]\b/.test(src)?6:8);
   const current=r.candidateResults[0];assert.equal(current.res,1080);assert.equal(current.sizeBytes,2500000000);assert.equal(current.seeds,23);assert.equal(current.siteTitle,'TEST-123 1080p display');assert.equal(current.resourceTitle,'TEST-123 1080p');
   const pending=r.candidateResults.find(x=>x.state==='review');assert(pending);assert(pending.reason.includes('版本'));
   assert(!r.candidateResults.some(x=>x.targetTitle.includes('TEST-999')));
@@ -327,7 +327,7 @@ if(is239){
   assert(meta.includes('19px')&&meta.includes('分辨率未知')&&meta.includes('大小未知')&&meta.includes('res>=2160')&&meta.includes('res>=1080'));assert(review.includes('gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds)'));assert(review.includes('gxt239CandidateMeta(card,gxt237RowResolution(row)'));
  });
 }
-if(/@version\s+1\.9\.24[01234]\b/.test(src)){
+if(/@version\s+1\.9\.24[012345]\b/.test(src)){
  const av={source:'avsox',region:'jp',title:'TEST-123 Example',code:'TEST-123',url:'https://avsox.shop/cn/movies/240'};
  const make=(source,quality,size,hash)=>({source,title:'TEST-123 Example '+quality,size,url:'magnet:?xt=urn:btih:'+hash.repeat(40)});
  const run=(get,manual=false)=>call('gxt228Lookup',{...av,gxt236Force:manual},'magnet',()=>true,()=>{},get,async r=>r.url);
@@ -352,7 +352,7 @@ if(/@version\s+1\.9\.24[01234]\b/.test(src)){
   const low={res:720,sizeBytes:1000000000,source:'btsow'},large={res:0,sizeBytes:2000000000,source:'sukebei'},tiny={res:0,sizeBytes:1100000000,source:'sukebei'},hd={res:1080,sizeBytes:1,source:'bt4g'};
   assert.equal(call('gxt240Pick',[large,low]).source,'sukebei');
   assert.equal(call('gxt240Pick',[tiny,low]).source,'btsow');
-  assert.equal(call('gxt240Pick',[large,{...low,sizeBytes:0}]).source,/@version\s+1\.9\.24[1234]\b/.test(src)?'sukebei':'btsow');
+  assert.equal(call('gxt240Pick',[large,{...low,sizeBytes:0}]).source,/@version\s+1\.9\.24[12345]\b/.test(src)?'sukebei':'btsow');
   for(const list of [[large,low,hd],[hd,large,low],[low,hd,large]])assert.equal(call('gxt240Pick',list).res,1080);
  });
  await test('240 old BTSOW cache is rechecked once, manual lock and prior valid result retained',()=>{
@@ -370,7 +370,7 @@ if(/@version\s+1\.9\.24[01234]\b/.test(src)){
   assert.equal(requested,'https://btsow.garden/search/VERIFY-123');assert.equal(api,'https://btsow.garden/bts/data/api/search');assert.equal(hits.length,0);assert(hits.unrelatedOnly);
  });
 }
-if(/@version\s+1\.9\.24[1234]\b/.test(src)){
+if(/@version\s+1\.9\.24[12345]\b/.test(src)){
  const av={source:'avsox',region:'jp',title:'DEMO-456 Example',code:'DEMO-456',url:'https://avsox.shop/cn/movies/241'},key=call('gxt228Key',av,'magnet');
  const wrong='magnet:?xt=urn:btih:'+'a'.repeat(40),right='magnet:?xt=urn:btih:'+'b'.repeat(40);
  const row=(source,value,res,sizeBytes)=>({state:'ready',status:'ready',source,value,res,sizeBytes,targetTitle:'DEMO-456 Example',siteTitle:'DEMO-456 Example'});
@@ -395,7 +395,7 @@ if(/@version\s+1\.9\.24[1234]\b/.test(src)){
   assert.equal(call('gxt240Pick',[large,{source:'btsow',res:1080,sizeBytes:800000000}]).res,1080);
  });
 }
-if(/@version\s+1\.9\.24[234]\b/.test(src)){
+if(/@version\s+1\.9\.24[2345]\b/.test(src)){
  await test('242 BT4G RSS extracts explicit bytes, enclosure and description, rejects conflicting sizes',()=>{
   const node=(name,text='',attrs={})=>({localName:name,textContent:text,getAttribute:k=>attrs[k]||null});
   const item=(children,desc='')=>({children,querySelector:()=>({textContent:desc})});
@@ -412,9 +412,9 @@ if(/@version\s+1\.9\.24[234]\b/.test(src)){
   assert.throws(()=>call('gxt242KnabenRows',{html:'challenge'},'https://api.knaben.org/v2/search'));
  });
  await test('242 list badges distinguish known, empty, partial and explicitly cleared',()=>{
-  assert.equal(call('gxt242Status',null,true),/@version\s+1\.9\.24[34]\b/.test(src)?'含磁力':'有磁力');
+  assert.equal(call('gxt242Status',null,true),/@version\s+1\.9\.24[345]\b/.test(src)?'含磁力':'有磁力');
   assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'none'}]}),'暂无磁力');
-  assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'fail'}]}),/@version\s+1\.9\.24[34]\b/.test(src)?'查询失败':'待核实');
+  assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'fail'}]}),/@version\s+1\.9\.24[345]\b/.test(src)?'查询失败':'待核实');
   assert.equal(call('gxt242Status',{status:'cleared'},true),'待查');
   assert.equal(call('gxt242Status',null),'待查');
  });
@@ -424,7 +424,7 @@ if(/@version\s+1\.9\.24[234]\b/.test(src)){
   const attach=take('  function gxt242Attach(entries','  function gxt242AttachAvsox');assert(attach.includes("addEventListener('click'"));assert(attach.includes('running:false'));
  });
 }
-if(/@version\s+1\.9\.24[34]\b/.test(src)){
+if(/@version\s+1\.9\.24[345]\b/.test(src)){
  const item243={source:'avsox',region:'jp',url:'https://avsox.shop/cn/movies/test243',title:'121526_001 架空作品の長い日本語タイトル前半。後半の長い物語 架空人物名 Vol.2 2026-12-15',performers:['架空人物名']};
  const candidate243={source:'sukebei',title:'架空作品の長い日本語タイトル前半。後半の長い物語 架空人物名 Vol.2 1080p',performers:['架空人物名'],url:'magnet:?xt=urn:btih:'+'f'.repeat(40)+'&dn='+encodeURIComponent('架空作品の長い日本語タイトル前半 1080p'),sizeBytes:2500000000};
  await test('243 query order: code, variant, full, core, person/date, person/date/code',()=>{
@@ -498,6 +498,40 @@ if(src.includes('function gxt244EnTitle')){
   const c=vm.createContext({URL});vm.runInContext(take('  function gxt244ExtractAvsoxLinks','  async function gxt244AvsoxLinks'),c);
   c.doc={querySelectorAll:()=>[['/cn/studios/a','Studio'],['/cn/series/b','Series'],['/cn/stars/c','Person'],['https://example.invalid/cn/studios/d','Bad'],['/cn/search/x','Search']].map(([href,textContent])=>({textContent,getAttribute:()=>href}))};
   assert.deepEqual(plain(vm.runInContext("gxt244ExtractAvsoxLinks(doc,'https://avsox.shop/cn/movies/test').map(x=>x.kind)",c)),['片商','系列','人物']);
+ });
+}
+if(src.includes('function gxt245WorkId')){
+ const low={source:'1337x',region:'en',url:'https://1337x.to/torrent/101/demo/',id:'101',title:'DemoSeries 26 11 10 Jane Doe Story 480p',size:'500 MB'};
+ const high={...low,id:'102',url:'https://1337x.to/torrent/102/demo/',title:low.title.replace('480p','2160p'),size:'3 GB'};
+ await test('245 best native persists across pages and smaller rerelease cannot downgrade',()=>{
+  call('gxt245RecordNative',low);call('gxt245RecordNative',high);call('gxt245RecordNative',low);
+  assert.equal(call('gxt245Best',low).native.id,'102');assert.equal(call('gxt245Best',low).res,2160);assert.equal(low.title.endsWith('480p'),true);
+  const bigger={...high,id:'103',url:'https://1337x.to/torrent/103/demo/',size:'5 GB'};call('gxt245RecordNative',bigger);assert.equal(call('gxt245Best',low).native.id,'103');
+  assert.notEqual(call('gxt245WorkId',low),call('gxt245WorkId',{...low,title:low.title.replace('10 Jane','11 Jane')}));
+  assert.notEqual(call('gxt245WorkId',low),call('gxt245WorkId',{...low,title:low.title+' Part 2'}));
+ });
+ await test('245 shared supplemental cache is removed immediately when revoked',()=>{
+  const key=call('gxt228Key',low,'magnet'),magnet='magnet:?xt=urn:btih:'+'d'.repeat(40);
+  call('gxt228Save',key,{status:'ready',value:magnet,source:'bt4g',res:2160,sizeBytes:8000000000});
+  assert.equal(call('gxt245Best',high).value,magnet);
+  assert(call('gxt241Clear',key,call('gxt236Stored',key)));
+  assert.equal(call('gxt245Best',high).native.id,'103');assert(!call('gxt245Best',high).value);
+ });
+ await test('245 later occurrence hidden only for complete matching work identity',()=>{
+  const other={...high,title:high.title.replace('Jane Doe','Other Name')},page1=[call('gxt245WorkId',low)];
+  assert.deepEqual(plain(call('gxt245PagePlan',{1:page1},2,[high,other]).map(p=>p.hidden)),[true,false]);
+  assert.deepEqual(plain(call('gxt245PagePlan',{},1,[low,high,other]).map(p=>p.hidden)),[false,true,false]);
+ });
+ await test('245 page scope is isolated; changed page one invalidates only positions, not completion',()=>{
+  const c=vm.createContext({URL,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>gm.set(k,v),gxt245WorkId:r=>call('gxt245WorkId',r),gxt245RecordNative:r=>call('gxt245RecordNative',r)});
+  vm.runInContext(take('  function gxt245PageIdentity','  function gxt245NativeRows'),c);
+  const run=(n,...a)=>{c.args=a;return vm.runInContext(n+'(...args)',c)};
+  const u='https://1337x.to/search/demo/1/',u2='https://1337x.to/search/demo/2/',other='https://1337x.to/search/other/2/';
+  const scope=run('gxt245PageIdentity',u).scope;assert.notEqual(scope,run('gxt245PageIdentity',other).scope);
+  assert.equal(run('gxt245Next',{querySelectorAll:()=>[other,u2].map(href=>({getAttribute:()=>href}))},u),u2);
+  run('gxt245IndexScanPage',u,[low],true,u2);run('gxt245IndexScanPage',u2,[high],true,'');
+  const k=run('gxt245PageStore',scope);gm.set(k,{...gm.get(k),done:true});run('gxt245IndexScanPage',u,[high],false,u2);
+  assert.equal(gm.get(k).done,true);assert(!gm.get(k).pages[2]);assert.equal(gm.get(k).nextByPage[1],u2);
  });
 }
 console.log('PASS '+total+' supplementary source regression scenarios');
