@@ -3644,13 +3644,24 @@
       gxt228Button(card,'确认同一作品',()=>{close();confirmRow(row);});box.append(card);
     }
   }
+  function gxt249GroupCandidates(rows){
+    const grouped=[],byHash=new Map();
+    for(const row of rows){
+      const hash=gxt238Hash(row.value||row.magnet||row.url);
+      if(!hash){grouped.push(row);continue;}
+      const existing=byHash.get(hash);
+      if(existing){existing.gxt249Alternatives.push(row);continue;}
+      const first={...row,gxt249Alternatives:[row]};byHash.set(hash,first);grouped.push(first);
+    }
+    return grouped;
+  }
   function gxt238CandidateDialog(item,result,onPick,retry,onUnlock,onClear,onManual){
-    const {box,close}=gxt230Dialog('候选版本');
+    const {box,close}=gxt230Dialog(result.gxt249Combined?'综合搜索结果':'候选版本');
     const add=(parent,tag,text,css='')=>{const el=document.createElement(tag);el.textContent=text;el.style.cssText=css;parent.append(el);return el;};
-    const rows=gxt238CandidateRows(result).filter(row=>!item||gxt238CandidateKey(row)===gxt238CandidateKey(result)||!gxt243HardConflict(item,{...row,title:row.siteTitle||row.targetTitle})),selected=gxt236Valid(result)?gxt238CandidateKey(result):'';
+    const rawRows=gxt238CandidateRows(result).filter(row=>!item||gxt238CandidateKey(row)===gxt238CandidateKey(result)||!gxt243HardConflict(item,{...row,title:row.siteTitle||row.targetTitle})),rows=gxt249GroupCandidates(rawRows),selected=gxt236Valid(result)?gxt238CandidateKey(result):'';
     const preferred=gxt240Pick(rows.filter(r=>r.state==='ready'),['btsow','sukebei','bt4g','knaben']),recommended=preferred?gxt238CandidateKey(preferred):'';
     add(box,'p',item?.title||result.targetTitle||'','font-weight:650;overflow-wrap:anywhere');
-    add(box,'p','已保存 '+rows.length+' 个候选'+((result.candidateCount||0)>rows.length?'（本次共 '+result.candidateCount+' 个，已达到诊断保存上限）':'')+'。打开列表不重新搜索。','color:#64748b;font-size:13px');
+    add(box,'p',(result.gxt249Combined?'仅核对，不会改变当前采用版本。':'已保存核对结果。')+' '+rows.length+' 个独立版本'+(rawRows.length>rows.length?'（合并 '+(rawRows.length-rows.length)+' 条相同哈希）':'')+((result.candidateCount||0)>rawRows.length?' · 部分结果未列出':'')+'。','color:#64748b;font-size:13px');
     if(!Array.isArray(result.candidateResults))add(box,'p','这是旧版缓存，只保存了最终结果。点击重新核对可取得完整候选。','color:#92400e;font-size:13px');
     if(result.unqueriedSources?.length)add(box,'p','本次未查询：'+result.unqueriedSources.map(gxt228Label).join('、')+'。可完整重新核对。','color:#92400e;font-size:13px');
     if(result.attempts?.length){const summary=result.attempts.map(a=>gxt228Label(a.source)+'：'+({ready:'成功',none:'未找到',verify:'需验证',uncertain:'待核实',fail:'失败'}[a.status]||a.status)+(a.stage?'（'+a.stage+'）':'')).join(' · ');add(box,'p',summary,'color:#64748b;font-size:13px;overflow-wrap:anywhere');}
@@ -3658,13 +3669,15 @@
     if(gxt236Valid(result)&&onClear)gxt228Button(box,'撤销并清除',()=>{if(confirm('清除当前错误结果？保留其他候选，不会自动重搜。')&&onClear())close();});
     if(retry)gxt228Button(box,'完整重新核对',()=>{close();retry();});
     if(onManual)gxt228Button(box,'手动添加磁力',async()=>{const raw=prompt('粘贴已核实属于此条目的磁力链接：','');if(raw===null)return;const value=gxt228StrictMagnet(raw.trim());if(!value){toast('磁力格式无效');return;}if(!confirm('确认属于当前条目？保存后将人工锁定。'))return;if(await onManual(value))close();else toast('保存失败或该磁力已被明确撤销');});
+    for(const site of result.gxt249ManualSites||[]){const line=add(box,'div',site.name+'：此站没有可用的统一结果解析器，需单独查看。','font-size:13px;color:#52606d');gxt228Button(line,'打开 '+site.name,()=>openUrl(site.url));}
     const list=document.createElement('div');box.append(list);let offset=0,more=null;
     const appendBatch=()=>{
       more?.remove();more=null;
       for(const row of rows.slice(offset,offset+12)){
         const chosen=gxt238CandidateKey(row)===selected;
         const card=document.createElement('div');card.style.cssText='border:1px solid '+(chosen?'#68d7ae':'#dce3eb')+';border-radius:12px;padding:12px;margin:10px 0;background:'+(chosen?'#edfdf4':'#fff')+';overflow-wrap:anywhere';
-        add(card,'div',gxt228Label(row.source)+' · '+(chosen?(result.manualLocked?'当前锁定':'当前采用'):row.state==='ready'?(gxt238CandidateKey(row)===recommended?'自动比较优先':'有效候选'):row.state==='review'?'待核实':row.state==='rejected'?'已撤销':row.state==='unexamined'?'未读取详情':'读取失败'),'font-weight:700;color:#172033');
+        const sources=[...new Set((row.gxt249Alternatives||[row]).map(x=>gxt228Label(x.source)))].join(' / ');
+        add(card,'div',sources+' · '+(chosen?(result.manualLocked?'当前锁定':'当前采用'):row.state==='ready'?(gxt238CandidateKey(row)===recommended?'自动比较优先':'有效候选'):row.state==='review'?'待核实':row.state==='rejected'?'已撤销':row.state==='unexamined'?'未读取详情':'读取失败'),'font-weight:700;color:#172033');
         gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds);
         gxt242CompareTitles(card,item,row);
         const detail=document.createElement('details');detail.style.cssText='margin-top:6px;color:#52606d';add(detail,'summary','更多信息','cursor:pointer');card.append(detail);
@@ -3675,7 +3688,11 @@
         add(detail,'div','资源名称：'+(row.resourceTitle||'未提供'),'font:500 14px/1.5 system-ui;margin-top:3px;overflow-wrap:anywhere');
         add(detail,'div','核对：'+(row.match||row.reason||'待确认'),'font-size:13px;color:#475569;margin:4px 0');
         add(detail,'div','原因：'+gxt238CandidateReason(row,result),'font-size:13px;color:#475569;margin:5px 0');
-        if(row.detailUrl||/^https?:/i.test(row.url||''))gxt228Button(card,'查看来源',()=>openUrl(gxt240SourceLink(row,item)));
+        for(const alternative of row.gxt249Alternatives||[row]){
+          if(alternative!==row&&alternative.siteTitle&&alternative.siteTitle!==row.siteTitle){const line=add(detail,'div',gxt228Label(alternative.source)+' 的标题：','font-size:13px');gxt242Highlight(line,alternative.siteTitle,gxt242EvidencePatterns(item||{}, {...alternative,title:alternative.siteTitle}));}
+          const url=gxt240SourceLink(alternative,item);if(/^https?:/i.test(url||''))gxt228Button(card,'查看来源 · '+gxt228Label(alternative.source),()=>openUrl(url));
+        }
+        if(result.gxt249Combined&&gxt228StrictMagnet(row.value))gxt228Button(card,'复制链接',()=>copyText(row.value,'已复制候选链接'));
         if(onPick&&!chosen&&['ready','review','unexamined'].includes(row.state)&&(row.value||row.detailUrl)){
           const button=gxt228Button(card,row.state==='ready'?'采用并锁定':'确认同一作品并采用',async()=>{
             if(button.disabled)return;button.disabled=true;button.textContent='处理中…';
@@ -4163,6 +4180,7 @@
   function validLocalCover(value){return typeof value==='string'&&value.length<=COVER_LIMIT&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(value)?value:'';}
   function normalizeCollection(raw){
     const out=emptyCollection();if(!isRecord(raw))return out;
+    out.searchSites249=record(raw.searchSites249);
     let coverSize=0;
     for(const [id,x] of Object.entries(record(raw.items))){
       if(!isRecord(x)||!collectionText(x.title,500)||id.length>180)continue;
@@ -6251,7 +6269,7 @@
     for(const x of rows||[]){
       const name=collectionText(x?.name,35),url=validReferenceTemplate(x?.url||x?.template);
       if(!name||!url||names.has(name.toLowerCase())||urls.has(url)||out.length>=30)continue;
-      names.add(name.toLowerCase());urls.add(url);out.push({name,url});
+      names.add(name.toLowerCase());urls.add(url);out.push({name,url,...(x.combined===false?{combined:false}:{})});
     }
     return out;
   }
@@ -6260,12 +6278,17 @@
       {name:'BTSOW',url:'https://btsow.garden/search/{keyword}'},
       {name:'BT4G',url:'https://bt4gprx.com/search?q={keyword}&orderby=time'},
       {name:'Knaben',url:'https://knaben.org/search/{keyword}/0/1/date'},
+      {name:'Bitsearch',url:'https://bitsearch.eu/search?q={keyword}'},
+      {name:'BTDig',url:'https://btdig.com/search?q={keyword}'},
       ...(scope==='jp'?[{name:'Sukebei',url:'https://sukebei.nyaa.si/?f=0&c=0_0&q={keyword}&s=time&o=desc'},{name:'JavDB',url:'https://javdb.com/search?f=all&q={keyword}&sb=1'}]:[])
     ];
   }
   function configuredSearchSites(state,archive,scope,keys=[]){
     scope=scope==='jp'?'jp':'en';
-    if(Array.isArray(archive.searchSites?.[scope]))return archive.searchSites[scope];
+    if(Array.isArray(archive.searchSites?.[scope])){
+      const rows=archive.searchSites[scope];if(archive.searchSites249?.[scope])return rows;
+      return normalizeSearchSites([...rows,...defaultSearchSites(scope).filter(x=>['Bitsearch','BTDig'].includes(x.name))]);
+    }
     // Existing custom sites are retained on upgrade and shown alongside presets.
     return normalizeSearchSites([...sharedReferenceLinks(state,archive,{scope,keys}),...defaultSearchSites(scope)]);
   }
@@ -6292,11 +6315,11 @@
     view={type:'reference-settings',scope:region,keys,native,parent:view,draft:rows};openPanel();
   }
   function referenceDraftFromUI(){
-    return [...root.querySelectorAll('[data-gxt-ref-row]')].map(el=>({name:el.querySelector('[data-ref-name]')?.value||'',url:el.querySelector('[data-ref-url]')?.value||''}));
+    return [...root.querySelectorAll('[data-gxt-ref-row]')].map(el=>({name:el.querySelector('[data-ref-name]')?.value||'',url:el.querySelector('[data-ref-url]')?.value||'',combined:el.querySelector('[data-ref-combined]')?.checked!==false}));
   }
   function referenceSettingsHtml(state,archive,v){
     return `<div class="gxt-note">自动搜索与手动选词共用此处站点。按地区配置，顺序即按钮顺序。{keyword} 代表搜索词；原有分类专用链接仍在关注管理中。</div>
-    ${v.draft.map((x,i)=>`<div class="gxt-link-row" data-gxt-ref-row data-gxt248-reference="${i}"><label class="gxt-collect-field">站点名称<input data-ref-name value="${esc(x.name)}" maxlength="35"></label><label class="gxt-collect-field">搜索地址<input data-ref-url value="${esc(x.url)}" maxlength="2048" placeholder="https://example.org/search?q={keyword}"></label><div class="gxt-btn-row"><button class="gxt-btn" data-action="reference-row-up" data-index="${i}" ${i===0?'disabled':''}>上移</button><button class="gxt-btn" data-action="reference-row-down" data-index="${i}" ${i===v.draft.length-1?'disabled':''}>下移</button><button class="gxt-btn red" data-action="reference-row-delete" data-index="${i}">移除</button></div></div>`).join('')}
+    ${v.draft.map((x,i)=>`<div class="gxt-link-row" data-gxt-ref-row data-gxt248-reference="${i}"><label class="gxt-collect-field">站点名称<input data-ref-name value="${esc(x.name)}" maxlength="35"></label><label class="gxt-collect-field">搜索地址<input data-ref-url value="${esc(x.url)}" maxlength="2048" placeholder="https://example.org/search?q={keyword}"></label><label><input type="checkbox" data-ref-combined ${x.combined===false?'':'checked'}> 参与综合搜索</label><div class="gxt-btn-row"><button class="gxt-btn" data-action="reference-row-up" data-index="${i}" ${i===0?'disabled':''}>上移</button><button class="gxt-btn" data-action="reference-row-down" data-index="${i}" ${i===v.draft.length-1?'disabled':''}>下移</button><button class="gxt-btn red" data-action="reference-row-delete" data-index="${i}">移除</button></div></div>`).join('')}
     <div class="gxt-btn-row">${v.draft.length<30?'<button class="gxt-btn green" data-action="reference-row-add">＋ 添加站点</button>':''}<button class="gxt-btn blue" data-action="reference-save">保存设置</button></div>`;
   }
   function leaveReferenceSettings(){const v=view;view=v.parent||{type:'home'};if(v.native){closePanel();refreshNativeToolbar();refreshNativeRows();}else render();}
@@ -8602,6 +8625,7 @@ function paintListTitles(candidates,region){
     const pager=libraryPagerHtml(info,'cat-page');
     listEl.innerHTML=(q.trim()?`<div class="gxt-sub" style="margin-bottom:8px">找到 ${list.length} 项关注</div>`:'')+pager+(info.rows.map(e=>watchRow(state,e,home)).join('')||'<div class="gxt-empty">没有匹配的关注项</div>')+(info.rows.length?pager:'');
     if(!home)for(const name of listEl.querySelectorAll('.gxt-name-row .gxt-item-title[data-key]'))name.classList.add('gxt235-sort-title');
+    gxt249ManagementButtons();
   }
   function onSearchInput(event){
     if(event.target.id==='gxt-collection-search'){
@@ -9907,7 +9931,7 @@ function paintListTitles(candidates,region){
     if(view.type==='unread'&&view.unreadVisit)view.unreadVisit.lastTop=bodyEl.scrollTop;
     rememberHomePanel(root.style.display==='flex'&&view.type==='home');
     gxt222UpdateHistory();gxt226SavePanel();gxt226RenderedSignature=gxt226StateSignature(state);
-    scheduleMagnetProbes();
+    gxt249ManagementButtons();scheduleMagnetProbes();
   }
   function renderNav(state,g){
     const label='检查更新';
@@ -11387,8 +11411,8 @@ function paintListTitles(candidates,region){
       if(['reference-row-add','reference-row-delete','reference-row-up','reference-row-down'].includes(action)){view.draft=referenceDraftFromUI();const i=Number(el.dataset.index);if(action==='reference-row-delete')view.draft.splice(i,1);else if(action==='reference-row-add'&&view.draft.length<30)view.draft.push({name:'',url:''});else if(action==='reference-row-up'||action==='reference-row-down'){const j=i+(action==='reference-row-up'?-1:1);if(j>=0&&j<view.draft.length)[view.draft[i],view.draft[j]]=[view.draft[j],view.draft[i]];}render();return;}
       if(action==='reference-save'){
         const rows=referenceDraftFromUI().filter(x=>x.name.trim()||x.url.trim()),links=[];
-        for(const x of rows){const name=collectionText(x.name,35),url=validReferenceTemplate(x.url);if(!name||!url)return toast('请填写完整的站点名称和有效模板');if(!links.some(l=>l.name.toLowerCase()===name.toLowerCase()||l.url===url))links.push({name,url});}
-        const a=loadCollection();a.searchSites[view.scope]=normalizeSearchSites(links);saveCollection(a);leaveReferenceSettings();toast('检索设置已保存，列表和详情同步');return;
+        for(const x of rows){const name=collectionText(x.name,35),url=validReferenceTemplate(x.url);if(!name||!url)return toast('请填写完整的站点名称和有效模板');if(!links.some(l=>l.name.toLowerCase()===name.toLowerCase()||l.url===url))links.push({name,url,combined:x.combined});}
+        const a=loadCollection();a.searchSites[view.scope]=normalizeSearchSites(links);a.searchSites249={...a.searchSites249,[view.scope]:true};saveCollection(a);leaveReferenceSettings();toast('检索设置已保存，列表和详情同步');return;
       }
       if(action==='record-reference'||action==='record-reference-settings'){
         const state=loadState(),a=loadCollection(),x=view.kind==='saved'?a.items[view.id]:state.items[view.id];if(!x)return;
@@ -11448,6 +11472,7 @@ function paintListTitles(candidates,region){
         const kind=el.dataset.rescueKind||'default';
         const label=el.dataset.rescueLabel||'搜索';
         const source=el.dataset.rescueSource||'';
+        if(kind==='all'){const id=article?.dataset.unreadRow||article?.dataset.gxt241ReadId;const item=loadState().items[id]||{source,url:article?.dataset.gxt241ReadUrl||'',title:titleEl?.textContent||''};void gxt249StartCombined(item,item.title,el.dataset.rescueScope);return;}
         let urlOf=null;
         for(const row of rescueGroups({source,region:el.dataset.rescueScope||'',row:article})){
           const hit=row.find(entry=>entry[0]===label&&entry[1]===kind);
@@ -12754,12 +12779,81 @@ function paintListTitles(candidates,region){
       list.append(go);card.append(list);
     });
   }
+  function gxt249SearchAdapter(link){
+    try{
+      const h=new URL(link.url.replace('{keyword}','test')).hostname.toLowerCase();
+      if(/(^|\.)btsow\./.test(h))return 'btsow';
+      if(/(^|\.)bt4g(?:prx)?\./.test(h))return 'bt4g';
+      if(/(^|\.)knaben\.org$/.test(h))return 'knaben';
+      if(/(^|\.)bitsearch\.eu$/.test(h))return 'bitsearch';
+      if(/(^|\.)btdig\.com$/.test(h))return 'btdig';
+      if(/(^|\.)sukebei\.nyaa\.si$/.test(h))return 'sukebei';
+      if(/(^|\.)javdb\.com$/.test(h))return 'javdb';
+      if(/(^|\.)avsox\.(?:shop|click)$/.test(h))return 'avsox';
+    }catch{}
+    return '';
+  }
+  async function gxt249CombinedDialog(item,keyword,links){
+    if(scanning||foreignLease())return toast('请先停止扫描再综合搜索');
+    const query=String(keyword||'').trim();if(!query)return;
+    const active=links.filter(x=>x.combined!==false),attempts=[],rows=[],manual=[];
+    if(!active.length)return toast('没有启用综合搜索的站点');
+    const controller=new AbortController(),{box,close}=gxt230Dialog('综合搜索');
+    const progress=document.createElement('p');box.append(progress);
+    const cancel=gxt228Button(box,'停止搜索',()=>{controller.abort();close();});
+    const alive=()=>box.isConnected&&!controller.signal.aborted;
+    gxt242Foreground++;gxt243BackgroundController?.abort();
+    try{
+      const seen=new Set();
+      for(const link of active){
+        if(!alive())return;
+        const source=gxt249SearchAdapter(link);
+        progress.textContent='正在搜索 '+link.name+' · '+(attempts.length+manual.length+1)+'/'+active.length;
+        if(!source||!link.url.includes('{keyword}')){manual.push({name:link.name,url:referenceDestination(link,query)});continue;}
+        if(seen.has(source)){manual.push({name:link.name,url:referenceDestination(link,query)});continue;}seen.add(source);
+        try{
+          const hits=await gxt228Search(source,query,controller.signal);if(!alive())return;
+          const matched=hits.map(row=>gxt243Enrich(row,gxt228Region(item)==='jp'?gxt243PersonNames():[])).filter(r=>!gxt243HardConflict(item,r)&&(gxt228Match(item,r,'magnet')||gxt238SameIdentity(item,r)));
+          for(const r of matched.slice(0,40)){
+            const direct=gxt228StrictMagnet(r.magnet||r.url);
+            const verified=gxt228Match(item,r,'magnet');
+            const candidate=gxt238Candidate({...r,gxt243Query:query},null,direct&&verified?'ready':'review',verified?'标题核对一致':'需人工核对');
+            rows.push(candidate);
+          }
+          attempts.push({source,status:matched.length?'ready':'none',stage:matched.length+' 条匹配候选'+(hits.partial||hits.unparsedRows||matched.length>40?'（部分结果）':'')});
+        }catch(err){if(!alive())return;attempts.push({source,status:err?.code==='VERIFY'?'verify':'fail',stage:gxt235RequestStage(err)});}
+      }
+      if(!alive())return;
+      close();gxt238CandidateDialog(item,{gxt249Combined:true,status:'none',candidateResults:rows,candidateCount:rows.length,attempts,gxt249ManualSites:manual},null,()=>gxt249CombinedDialog(item,query,links));
+    }finally{gxt242Foreground=Math.max(0,gxt242Foreground-1);}
+  }
+  async function gxt249StartCombined(item,title,scope){
+    const text=typeof title==='string'?title:String(title?.textContent||'');const data={...item,title:text,region:scope||gxt228Region(item)};
+    const q=await askRescueKeyword(gxt228Identity(data)?.query||text,'综合搜索 · 核对结果');if(!q)return;
+    return gxt249CombinedDialog(data,q,configuredSearchSites(loadState(),loadCollection(),data.region,item.keys||[]));
+  }
+  function gxt249SearchMenu(scope,label){
+    const a=loadCollection(),rows=configuredSearchSites(loadState(),a,scope),i=rows.findIndex(x=>x.name===label);
+    if(i<0)return;
+    const save=()=>{a.searchSites[scope]=normalizeSearchSites(rows);a.searchSites249={...a.searchSites249,[scope]:true};saveCollection(a);toast('搜索站点设置已保存');if(root?.style.display==='flex')render();else refreshNativeRows();};
+    const move=delta=>{const j=i+delta;if(j>=0&&j<rows.length){[rows[i],rows[j]]=[rows[j],rows[i]];save();}};
+    gxt223Menu(label,[['编辑站点',()=>openReferenceSettings(scope,[],root?.style.display!=='flex')],[rows[i].combined===false?'加入综合搜索':'退出综合搜索',()=>{rows[i]={...rows[i],combined:rows[i].combined===false};save();}],['上移',()=>move(-1)],['下移',()=>move(1)],['删除',()=>{if(confirm('移除此搜索站点？')){rows.splice(i,1);save();}},'danger']]);
+  }
+  function gxt249BindSearchHold(button,scope,label){
+    let timer=0,start=null,held=false;
+    const clear=()=>{clearTimeout(timer);start=null;};
+    button.addEventListener('pointerdown',e=>{held=false;start=[e.clientX,e.clientY];timer=setTimeout(()=>{held=true;gxt249SearchMenu(scope,label);},520);});
+    button.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>12)clear();});
+    for(const ev of ['pointerup','pointercancel','pointerleave'])button.addEventListener(ev,clear);
+    button.addEventListener('contextmenu',e=>{e.preventDefault();if(!held){clear();held=true;gxt249SearchMenu(scope,label);}});
+    button.addEventListener('click',e=>{if(held){held=false;e.preventDefault();e.stopImmediatePropagation();}},true);
+  }
   function rescueGroups(item){
     const source=item?.source||sourceFromUrl(item?.url||'')||'';
     const scope=item?.region||searchScope(source,item?.row||item?.element);
     const links=configuredSearchSites(loadState(),loadCollection(),scope,item?.keys||[]);
     const external=links.map(l=>[l.name,'default',q=>referenceDestination(l,decodeURIComponent(q)),l.url]);
-    const rows=[];for(let i=0;i<external.length;i+=3)rows.push(external.slice(i,i+3));
+    const rows=[[['综合搜索','all',null]]];for(let i=0;i<external.length;i+=3)rows.push(external.slice(i,i+3));
     if(source==='1337x'||(!source&&isEnSite())){
       const origin=isEnSite()?location.origin:'https://1337x.to';
       rows.push([['系列','series',q=>origin+'/search/'+q+'/1/'],['人物','person',q=>origin+'/search/'+q+'/1/']]);
@@ -12807,11 +12901,13 @@ function paintListTitles(candidates,region){
         button.type='button';
         button.dataset.gxtKind=kind;
         button.textContent=label;
+        if(kind==='default')gxt249BindSearchHold(button,item.region||searchScope(item.source||'',host),label);
         const tone=kind==='series'?'background:#e7f6ec;color:#17803d':kind==='person'?'background:#f3e8ff;color:#7c3aed':'background:#e7f0ff;color:#2563eb';
         button.style.cssText='box-sizing:border-box;width:100%;min-height:42px;margin:0;padding:8px 10px;border:0;border-radius:16px;'+tone+';font:700 16px/1.2 system-ui,sans-serif;text-align:center;box-shadow:none';
         button.addEventListener('click',async event=>{
           event.preventDefault();event.stopPropagation();
           if(typeof event.stopImmediatePropagation==='function')event.stopImmediatePropagation();
+          if(kind==='all'){void gxt249StartCombined(item,titleEl()?.textContent||item.title,item.region||searchScope(item.source||'',host));return;}
           if(gxt225NativeScope(item,kind)){
             const title=titleEl()?.textContent||item.title||'';
             const words=gxt225NativeWords(title,loadState().watchlist);
@@ -14021,6 +14117,16 @@ function paintListTitles(candidates,region){
       ['编辑 / 归类',()=>{if(scanning||collectionBusy)return toast('请等待当前操作结束');view={type:'collection-edit',key,id,parent:view};render();},'series'],
       ['取消收藏',()=>deleteCollection(id,key),'danger']
     ]);
+  }
+  function gxt249RecordMenu(id){const it=loadState().items[id];if(!it)return;gxt223Menu(it.title,it.monitorReview?[['确认为新增',()=>resolveMonitorReview(id,true)],['确认为已读',()=>resolveMonitorReview(id,false)]]:[[it.seen?'标为未读':'标为已读',()=>reportReadResult(setRecordRead(id,!it.seen),!it.seen)],['收藏 / 取消收藏',()=>unreadSave(id)]]);}
+  function gxt249ManagementButtons(){
+    if(!root||root.style.display!=='flex')return;
+    for(const row of root.querySelectorAll('.gxt-name-row,[data-manage-collection],[data-unread-row],[data-review-row]')){
+      const title=row.querySelector('.gxt-item-title'),meta=row.querySelector('.gxt-item-meta');if(!title||!meta||meta.querySelector('[data-gxt249-manage]'))continue;
+      const key=title.dataset.key,id=row.dataset.manageCollection,record=row.dataset.unreadRow||row.dataset.reviewRow||row.dataset.gxt241ReadId;
+      if(!key&&!id&&!record)continue;const button=gxt228Button(meta,'⋯',()=>id?gxt223CollectionMenu(id,row.dataset.manageKey||''):record?gxt249RecordMenu(record):gxt223WatchMenu(key));button.dataset.gxt249Manage='1';button.setAttribute('aria-label','管理');button.style.cssText='min-width:36px;min-height:32px;padding:0 6px;font-size:19px';
+    }
+    for(const b of root.querySelectorAll('[data-action="rescue-go"][data-rescue-kind="default"]')){if(b.dataset.gxt249Hold)continue;b.dataset.gxt249Hold='1';gxt249BindSearchHold(b,b.dataset.rescueScope||searchScope(b.dataset.rescueSource||'',b),b.dataset.rescueLabel);}
   }
   function gxt223ManagementTarget(t){
     if(!root||root.style.display!=='flex'||!root.contains(t)||!t?.closest||t.closest('button,a,input,textarea,select,img,[contenteditable]'))return null;
