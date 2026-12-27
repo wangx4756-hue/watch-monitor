@@ -6202,7 +6202,11 @@
       if(!pendingReads.size){readRetryAttempts=0;if(!gxt226ReadIssue.startsWith('已读主库已保存'))gxt226ReadIssue='';}
       if(!closing&&changed)toast(confirmed.some(op=>op.desired)?'已标为已读':'已撤销已读');
       if(pendingReads.size&&!closing)scheduleReadRetry();
-      if(root&&root.style.display==='flex'){try{if(!patchRead||compareCommits(localCommit(state),localCommit(fresh))!==0||!gxt251PatchRead(fresh,changedIds))render();}catch(err){console.warn('[gxt] read render',err);}}else if(!closing&&changed){try{nativeRowsDone='';refreshNativeRows();}catch{}}
+      if(root&&root.style.display==='flex'){
+        let patched=false;
+        if(patchRead&&compareCommits(localCommit(state),localCommit(fresh))===0)try{patched=gxt251PatchRead(fresh,changedIds);}catch(err){console.warn('[gxt] local read render',err);}
+        if(!patched)try{render();}catch(err){console.warn('[gxt] read render',err);}
+      }else if(!closing&&changed){try{nativeRowsDone='';refreshNativeRows();}catch{}}
     }catch(err){
       stateTurn=null;
       console.warn('[gxt] read retry',err);
@@ -9767,7 +9771,7 @@ function paintListTitles(candidates,region){
     queueVisibleMagnets();
   }
   function gxt243RenderStats(state){
-    const signature=gxt226StateSignature(state),old=gxt243RenderStats.cached;
+    const signature=gxt226StateSignature(state)+'|'+(gxt245RecordSupplement.revision||0),old=gxt243RenderStats.cached;
     if(!pendingReads.size&&old?.signature===signature&&Date.now()-old.at<2000)return old.value;
     const value=globalStats(state);gxt243RenderStats.cached={signature,at:Date.now(),value};return value;
   }
@@ -15068,6 +15072,7 @@ html.gxt-ui-219 form:has(:is(input[type="search"],input[name="q"]:not([type="hid
   if(externalSelectionHosts.some(h=>location.hostname===h||location.hostname.endsWith('.'+h))){
     gxt233NativeBack();
     initSelectionWatchShortcut();
+    window.addEventListener('popstate',()=>{gxt230HandleBack();});
     return;
   }
   injectFab();
