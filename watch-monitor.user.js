@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      1.9.249
-// 1.9.249 响应、返回、稳定收藏控件、简洁来源状态、综合核对与长按管理。
+// @version      1.9.250
+// 1.9.250 日期字号统一、收藏与详情独立保留、减少重复页面计算。
 // 1.9.248 滚动索引、最终显示去重、自动预处理、独立收藏、标题统一与覆盖诊断。
 // 1.9.247 1337统一作品身份、旧索引无损迁移、逐页更新与去重状态。
 // 1.9.246 修复1337列表实际隐藏、未知画质保留、跨页代表条目与回归验证。
@@ -635,8 +635,9 @@
   }
   function syncPicButton(){
     const panel=root?.style.display==='flex';
-    if(panel)root.classList.toggle('gxt-nav-pics',listPreviewOn());
-    const label=(panel?listPreviewOn():anyPicOpen())?'显示列表':'显示图';
+    const showing=panel?listPreviewOn():anyPicOpen();
+    if(panel)root.classList.toggle('gxt-nav-pics',showing);
+    const label=showing?'显示列表':'显示图';
     const button=document.getElementById('gxt-title-mode');
     if(button)button.textContent=label;
     const pics=document.getElementById('gxt-avsox-pics');
@@ -917,7 +918,7 @@
     article.classList.remove('gxt-open');
     article.querySelector('[data-gxt244-links]')?.remove();
     article.querySelector('img')?.remove();
-    article.querySelector('[data-gxt-115-slot]')?.remove();
+    const slot=article.querySelector('[data-gxt-115-slot]');gxt250KeepActions(article,slot);slot?.remove();
     article.querySelector('[data-gxt-row-tools]')?.remove();
     article.querySelector('.gxt-avsox-loading')?.remove();
     article.querySelector('[data-gxt228-native-preview]')?.remove();
@@ -1006,7 +1007,9 @@
     const item={row:article,cell:article,title:titleEl,url:article.dataset.url||'',id:article.dataset.id||'',fullId:article.dataset.id?'avsox:'+article.dataset.id:'',source:'avsox'};
     if(!magnetAlreadyPresent)try{existingMagnetControl(item);}catch{}
     try{const slot=article.querySelector('[data-gxt-115-slot]');if(slot)placeRescueSearch(item,slot);}catch{}
-    if(!article.querySelector('[data-gxt-avsox-detail]')){
+    const actions=gxt250ActionBar(article);
+    if(!actions)return Promise.resolve();
+    if(!actions.querySelector('[data-gxt-avsox-detail]')){
       const detail=document.createElement('button');
       detail.type='button';
       detail.dataset.gxtAvsoxDetail='1';
@@ -1019,10 +1022,9 @@
         if(href)openUrl(href);
       });
       detail._gxt228Action=()=>{const href=article.dataset.url||'';if(href)openUrl(href);};
-      const main=article.querySelector('[data-gxt-115-main]')||article.querySelector('[data-gxt-115-slot]')||article;
-      main.appendChild(detail);
+      actions.appendChild(detail);
     }
-    if(!article.querySelector('[data-gxt-avsox-save]')){
+    if(!actions.querySelector('[data-gxt-avsox-save]')){
       const button=document.createElement('button');
       button.type='button';
       button.dataset.gxtAvsoxSave='1';
@@ -1038,8 +1040,7 @@
         gxt249SaveNative(button,article.dataset.url,titleEl?.textContent||'');
       });
       button._gxt228Action=()=>{if(button.dataset.gxtBusy==='1')return;button.dataset.gxtBusy='1';gxt249SaveNative(button,article.dataset.url,titleEl?.textContent||'');};
-      const slot=article.querySelector('[data-gxt-115-main]')||article;
-      slot.appendChild(button);
+      actions.appendChild(button);
     }
     return Promise.resolve();
   }
@@ -1515,7 +1516,7 @@
         [data-gxt-115-slot] .gxt-magnet-state.is-ready{color:#047857!important}
         [data-gxt-115-slot] .gxt-magnet-state.is-none{color:#6b7280!important;font-size:12px!important}
         .gxt-rescue-card{display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important;width:100%!important;height:auto!important;gap:8px!important;margin:8px 0 0!important}
-        .gxt-rescue-card [data-gxt-115-main]{display:flex!important;flex-flow:row nowrap!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;width:auto!important;max-width:100%!important;margin:0!important}
+        .gxt-rescue-card [data-gxt-115-main]{display:flex!important;flex-flow:row wrap!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;width:auto!important;max-width:100%!important;margin:0!important}
         .gxt-rescue-card [data-gxt-115-main] > .gxt-115-control,.gxt-rescue-card [data-gxt-115-main] > .gxt-magnet-button{flex:0 0 auto!important;width:auto!important;margin:0!important}
         [data-gxt-row-tools] [data-gxt-rescue-toggle],[data-gxt-rescue-toggle]{flex:0 0 auto!important;box-sizing:border-box!important;min-height:36px!important;margin:0!important;padding:6px 16px!important;border:0!important;border-radius:16px!important;background:#eceff1!important;color:#111827!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;font:700 15px/1.2 system-ui,sans-serif!important}
         [data-gxt-rescue]{flex-direction:column!important;gap:8px!important;width:100%!important;margin:0!important}
@@ -5960,7 +5961,7 @@
     if(matchesSaved.length>1)return null;const saved=matchesSaved[0]||null;
     if(!page.recognized&&!item&&!saved)return null;
     const keys=item?recordKeys(state,item.fullId):[];
-    const context={page,item,saved,keys,title:item?.title||saved?.title||document.querySelector('h1')?.textContent.trim()||document.title,scope:page.source==='1337x'?'en':'jp'};context.links=sharedReferenceLinks(state,archive,context);return context;
+    const context={page,item,saved,keys,title:item?.title||saved?.title||document.querySelector('h1')?.textContent.trim()||document.title,scope:page.source==='1337x'?'en':'jp'};let links;Object.defineProperty(context,'links',{enumerable:true,get(){return links??(links=sharedReferenceLinks(state,archive,context));}});return context;
   }
   // Read intents survive refresh, tab close and a move to another matched site.
   // sessionStorage is only a one-time import of the previous tab-local queue.
@@ -6472,6 +6473,9 @@
     if(document.getElementById('gxt-native-row-style'))return;
     const style=document.createElement('style');style.id='gxt-native-row-style';style.textContent=`
       [data-gxt-row-tools]{display:block!important;box-sizing:border-box!important;clear:both!important;position:relative!important;max-width:100%!important;width:auto!important;margin:6px 0!important;padding:0!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:#174e3d!important;font:13px/1.4 system-ui,sans-serif!important}
+      [data-gxt250-actions]{display:flex!important;flex-flow:row wrap!important;align-items:center!important;gap:8px!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;margin:8px 0!important;position:static!important;visibility:visible!important;opacity:1!important}
+      [data-gxt250-actions] > button{display:inline-flex!important;align-items:center!important;justify-content:center!important;position:static!important;visibility:visible!important;opacity:1!important;flex:0 0 auto!important;max-width:100%!important;margin:0!important;white-space:nowrap!important;touch-action:manipulation!important}
+      .gxt-avsox-row:not(.gxt-open) [data-gxt250-actions],.gxt-func-host.gxt-force-list [data-gxt250-actions],html:not(.gxt-pics-all):not(.gxt-avsox-pics) .gxt-func-host:not(.gxt-func-open):not(.gxt-force-pic) [data-gxt250-actions]{display:none!important}
       [data-gxt-row-tools] .gxt-btn-band{display:flex!important;flex-direction:column!important;gap:8px!important;margin:8px 0!important}
       [data-gxt-row-tools] .gxt-btn-line{display:flex!important;flex-wrap:wrap!important;gap:6px!important;align-items:center!important}
       [data-gxt-row-tools] [data-gxt-115-slot],[data-gxt-row-tools] [data-gxt-existing-magnet]{display:inline-flex!important;position:static!important;visibility:visible!important}
@@ -6521,7 +6525,17 @@
     }
     entry.url=url;entry.title=title;entry.known=known;
     if(!target.after&&entry.bar.parentElement===target.container&&target.container.lastElementChild!==entry.bar)target.container.appendChild(entry.bar);
-    const html=rowToolbarHtml(context,archive,entry.opened);if(entry.html!==html){entry.bar.innerHTML=html;entry.html=html;}
+    const html=rowToolbarHtml(context,archive,entry.opened);
+    if(entry.html!==html){
+      // Preserve the live download/status band (and its listeners) on state changes.
+      const line=entry.bar.querySelector('[data-gxt-line="1"]');
+      if(line&&entry.bar.querySelector('[data-gxt-line="3"]')){
+        const template=document.createElement('template');template.innerHTML=html;
+        const next=template.content.querySelector('[data-gxt-line="1"]');
+        if(next)line.innerHTML=next.innerHTML;else entry.bar.innerHTML=html;
+      }else entry.bar.innerHTML=html;
+      entry.html=html;
+    }
     moveRowToolsLast(card);
   }
   function moveRowToolsLast(card){const entry=nativeRows.get(card);if(entry?.bar?.isConnected&&entry.bar.parentElement===card&&card.lastElementChild!==entry.bar)card.appendChild(entry.bar);}
@@ -7020,8 +7034,29 @@ function paintListTitles(candidates,region){
       button.textContent=gxt249NativeSaved(url)?'★ 已收藏':'☆ 收藏';
     }
   }
+  // The actions belong to the row, never to the asynchronous download slot.
+  function gxt250ActionBar(host){
+    if(!host)return null;
+    const cell=host.matches?.('tr')?(host.querySelector('td.coll-1,td.name,td:nth-child(2)')||host.querySelector('td')):host;
+    if(!cell)return null;
+    ensureRowStyle();
+    let bar=cell.querySelector(':scope > [data-gxt250-actions]');
+    if(!bar){
+      bar=document.createElement('div');bar.setAttribute('data-gxt250-actions','1');
+      cell.appendChild(bar);
+    }
+    for(const button of host.querySelectorAll('[data-gxt-en-save],[data-gxt-detail],[data-gxt-avsox-save],[data-gxt-avsox-detail]')){
+      if(button.parentElement!==bar)bar.appendChild(button);
+    }
+    return bar;
+  }
+  function gxt250KeepActions(host,slot){
+    if(slot?.querySelector('[data-gxt-en-save],[data-gxt-detail],[data-gxt-avsox-save],[data-gxt-avsox-detail]'))gxt250ActionBar(host);
+  }
   function placeEnSave(c,host){
-    if(!host||host.querySelector('[data-gxt-en-save]'))return;
+    if(!host)return;
+    const actions=gxt250ActionBar(host);
+    if(!actions||actions.querySelector('[data-gxt-en-save]'))return;
     const button=document.createElement('button');
     button.type='button';
     button.dataset.gxtEnSave='1';
@@ -7037,8 +7072,7 @@ function paintListTitles(candidates,region){
       gxt249SaveNative(button,c.url,c.title);
     });
     button._gxt228Action=()=>{if(button.dataset.gxtBusy==='1')return;button.dataset.gxtBusy='1';gxt249SaveNative(button,c.url,c.title);};
-    const slot=host.querySelector('[data-gxt-115-main]')||host.querySelector('[data-gxt-115-slot]')||host;
-    slot.appendChild(button);
+    actions.appendChild(button);
   }
   function placeList115(host){
     if(!host?.closest?.('.movie-list')&&!host?.matches?.('.movie-list .item,.item'))return;
@@ -7075,7 +7109,9 @@ function paintListTitles(candidates,region){
   }
   function placeDetailButton(host,url){
     const href=itemDetailUrl(url);
-    if(!host||!href||host.querySelector('[data-gxt-detail]'))return;
+    if(!host||!href)return;
+    const actions=gxt250ActionBar(host);
+    if(!actions||actions.querySelector('[data-gxt-detail]'))return;
     const button=document.createElement('button');
     button.type='button';
     button.dataset.gxtDetail='1';
@@ -7087,13 +7123,7 @@ function paintListTitles(candidates,region){
       openUrl(href);
     });
     button._gxt228Action=()=>openUrl(href);
-    const slot=host.querySelector('[data-gxt-115-main]')||host.querySelector('[data-gxt-line]');
-    if(slot)slot.prepend(button);
-    else{
-      const title=host.querySelector('a.gxt-readable-title,a:is([href*="/view/"],[data-gxt-href*="/view/"]),a:is([href*="/torrent/"],[data-gxt-href*="/torrent/"]),a:is([href*="/v/"],[data-gxt-href*="/v/"])');
-      if(title)title.insertAdjacentElement('afterend',button);
-      else host.appendChild(button);
-    }
+    actions.prepend(button);
   }
   function placeSukebeiDetail(host,url){placeDetailButton(host,url);}
   function sukebeiPicNote(host,text){
@@ -9149,6 +9179,7 @@ function paintListTitles(candidates,region){
       link.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();openMagnet(link.dataset.magnet||href,null);});
       mark115On(link);
       node.replaceWith(link);
+      const liveSlot=link.closest('[data-gxt-115-slot]');if(liveSlot)liveSlot._gxtLink=looseMagnet(magnet)||href;
       const listRow=link.closest('.gxt-unread-list-row,tr,.movie-list .item,.gxt-avsox-row,.gxt-jp-card');gxt231MarkMagnetRow(listRow);
       if(listRow&&gxt242RowKeys.has(listRow)){gxt242Badge(listRow,'含磁力');gxt243SyncRows(gxt242RowKeys.get(listRow),{status:'ready',value:href});}
       magnetStatus(link,'','is-ready');
@@ -12977,6 +13008,7 @@ function paintListTitles(candidates,region){
     if(source==='avsox'||hold||key&&gxt241Rejected(key,uri))uri='';
     if(source==='1337x'){const prior=item.row.querySelector('a[data-gxt244-original]');if(prior&&gxt228StrictMagnet(prior.dataset.gxt244Original))uri=prior.dataset.gxt244Original;}
     const old=(item.row||item.cell).querySelector('[data-gxt-115-slot]');
+    gxt250KeepActions(item.row||item.cell,old);
     if(old&&hold&&old.querySelector('[data-gxt241-cleared]'))return old.querySelector('[data-gxt241-cleared]');
     if(old&&(hold||key&&gxt241Rejected(key,old.querySelector('a.gxt-115-control.is-on')?.dataset.magnet))&&old.querySelector('a.gxt-115-control.is-on'))old.remove();
     if(old?.isConnected&&!hold&&source==='avsox'&&old.querySelector('a.gxt-115-control.is-on'))return old.querySelector('a.gxt-115-control.is-on');
@@ -14699,7 +14731,8 @@ html.gxt-ui-219 #gxt-root .gxt-name-row .gxt-item-title[data-key^="en_actress::"
 html.gxt-ui-219 #gxt-root .gxt-name-row .gxt-item-title[data-key^="jp_actress::"]{color:#7e22ce!important}
 html.gxt-ui-219.gxt-ui-219 .gxt-title-series{color:#1d4ed8!important;background:none!important;font-weight:700!important}
 html.gxt-ui-219.gxt-ui-219 .gxt-title-person{color:#7e22ce!important;background:none!important;font-weight:700!important}
-html.gxt-ui-219.gxt-ui-219 :is(.gxt-title-date,.gxt-avsox-date,.gxt-sukebei-date){color:#64748b!important;background:none!important;font-weight:600!important;font-size:14px!important}
+html.gxt-ui-219.gxt-ui-219 :is(.gxt-title-date,.gxt-avsox-date,.gxt-sukebei-date){color:#64748b!important;background:none!important;font-weight:600!important;font-size:inherit!important}
+html.gxt-ui-219.gxt-ui-219 td.gxt-title-date{font-size:17px!important}
 html.gxt-ui-219.gxt-ui-219 .gxt-title-res{color:#c62828!important;background:none!important;font-size:inherit!important;font-weight:700!important}
 html.gxt-ui-219.gxt-ui-219 .gxt-k-meta{font:400 13px/1.45 var(--gxt-ui-font)!important;color:var(--gxt-ui-muted)!important;margin-top:5px!important}
 html.gxt-ui-219.gxt-ui-219 .gxt-k-item{padding:10px 8px!important;border-bottom:1px solid var(--gxt-ui-border)!important}
