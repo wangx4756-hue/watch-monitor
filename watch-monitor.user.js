@@ -6160,6 +6160,7 @@
     let state=null;
     try{
       state=loadState();
+      const patchRead=gxt251CanPatchRead(state);
       const prepared=buildUnreadGroupIndex(state);
       let changed=false;
       const applied=[],writing=[],changedIds=new Set();
@@ -6201,7 +6202,7 @@
       if(!pendingReads.size){readRetryAttempts=0;if(!gxt226ReadIssue.startsWith('已读主库已保存'))gxt226ReadIssue='';}
       if(!closing&&changed)toast(confirmed.some(op=>op.desired)?'已标为已读':'已撤销已读');
       if(pendingReads.size&&!closing)scheduleReadRetry();
-      if(root&&root.style.display==='flex'){try{render();}catch(err){console.warn('[gxt] read render',err);}}else if(!closing&&changed){try{nativeRowsDone='';refreshNativeRows();}catch{}}
+      if(root&&root.style.display==='flex'){try{if(!patchRead||compareCommits(localCommit(state),localCommit(fresh))!==0||!gxt251PatchRead(fresh,changedIds))render();}catch(err){console.warn('[gxt] read render',err);}}else if(!closing&&changed){try{nativeRowsDone='';refreshNativeRows();}catch{}}
     }catch(err){
       stateTurn=null;
       console.warn('[gxt] read retry',err);
@@ -7768,6 +7769,7 @@ function paintListTitles(candidates,region){
       .gxt-pill{background:#f3f4f6;border-radius:999px;padding:2px 7px;font-size:12px;color:#555}
       /* Same compact, wrapping action layout as the existing list toolbar. */
       .gxt-unread-list-row{border:2px solid #14944f;border-radius:12px;background:#fff;padding:12px 0;margin:10px 12px;overflow:hidden;box-shadow:none}
+      #gxt-root [data-gxt251-read-warning][hidden],#gxt-root [data-gxt251-read-pending][hidden]{display:none!important}
       .gxt-unread-list-row[data-read-state="new"],.gxt-unread-list-row[data-read-state="read"],.gxt-unread-list-row[data-read-state="pending"]{box-shadow:none}
       #gxt-root .gxt-unread-list-row:not(.gxt-name-row)[data-read-state="new"]{background:#fff5f6;border-color:#e11d48;box-shadow:inset 4px 0 0 #e11d48}
       .gxt-unread-flag{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:999px;background:#e11d48;color:#fff;font-size:12px;font-weight:800;vertical-align:1px}
@@ -8273,7 +8275,7 @@ function paintListTitles(candidates,region){
     const source=({'1337x':'1337x','javdb':'JAVDB','sukebei':'Sukebei','fc2db':'FC2DB'})[it.source]||'';
     const btn=(action,label,classes='',active=false,disabled=false)=>`<button type="button" class="${classes}" data-action="${action}" data-id="${esc(id)}" data-key="${esc(key)}" data-active="${active?1:0}" ${disabled?'disabled':''}>${esc(label)}</button>`;
     const readState=it.seen?'read':it.isNew?'new':'normal';
-    const readStatus=it.seen?'<span class="gxt-pill">✓ 已读</span>':it.isNew?'<span class="gxt-new">NEW</span>':'';
+    const readStatus=it.seen?'<span data-gxt251-read-status class="gxt-pill">✓ 已读</span>':it.isNew?'<span data-gxt251-read-status class="gxt-new">NEW</span>':'';
     const count=group.ids?.length||group.groupSize||1;
     const pill=value=>value?`<span class="gxt-pill">${esc(value)}</span>`:'';
     const title=String(it.title||'').trim();
@@ -9769,6 +9771,46 @@ function paintListTitles(candidates,region){
     if(!pendingReads.size&&old?.signature===signature&&Date.now()-old.at<2000)return old.value;
     const value=globalStats(state);gxt243RenderStats.cached={signature,at:Date.now(),value};return value;
   }
+  let gxt251UnreadRender=null;
+  function gxt251ReadBase(state){
+    const commit=localCommit(state);
+    return commit?JSON.stringify([commit,Number(state.updatedAt)||0,localCommit(gxt226LedgerHint)]):'';
+  }
+  function gxt251CanPatchRead(state){
+    return !!(view.type==='unread'&&gxt251UnreadRender?.view===view&&root?.style.display==='flex'&&!gxt226SyncForce&&gxt251UnreadRender.base&&gxt251UnreadRender.base===gxt251ReadBase(state));
+  }
+  function gxt251PaintReadRow(row,it){
+    const next=it.seen?'read':it.isNew?'new':'normal';
+    if(row.dataset.readState===next)return;
+    row.dataset.readState=next;
+    const title=row.querySelector('.gxt-item-title'),meta=row.querySelector('.gxt-item-meta');
+    const flag=title?.querySelector('.gxt-unread-flag'),status=meta?.querySelector('[data-gxt251-read-status]');
+    if(next==='new'){
+      if(title&&!flag){const b=document.createElement('span');b.className='gxt-unread-flag';b.textContent='未读';title.prepend(b);}
+    }else flag?.remove();
+    if(next==='normal')status?.remove();
+    else if(meta){
+      const b=status||document.createElement('span');b.setAttribute('data-gxt251-read-status','1');b.className=next==='read'?'gxt-pill':'gxt-new';b.textContent=next==='read'?'✓ 已读':'NEW';if(!status)meta.prepend(b);
+    }
+    const button=row.querySelector('[data-action="seen-item"]');
+    if(button){button.dataset.seen=it.seen?'1':'0';button.textContent=it.seen?'✓ 已读':'标为已读';}
+  }
+  function gxt251PatchRead(state,changed){
+    if(view.type!=='unread'||gxt251UnreadRender?.view!==view||!bodyEl||!topEl||root?.style.display!=='flex'||gxt226SyncForce)return false;
+    const count=topEl.querySelector('[data-gxt251-live-unread]'),warning=bodyEl.querySelector('[data-gxt251-read-warning]'),pending=bodyEl.querySelector('[data-gxt251-read-pending]');
+    if(!count||!warning||!pending)return false;
+    const rows=bodyEl.querySelectorAll('[data-unread-row]');
+    if(rows.length!==gxt251UnreadRender.rowCount)return false;
+    for(const row of rows){
+      const id=row.dataset.unreadRow;if(changed.has(id)&&state.items[id])gxt251PaintReadRow(row,state.items[id]);
+    }
+    const g=gxt243RenderStats(state);count.textContent='剩余未读 '+g.unread+' 条 · 滚动经过自动已读';
+    warning.textContent=stateStorageWarning||stateWriteIssue||gxt226ReadIssue||'';warning.hidden=!warning.textContent;
+    pending.textContent=pendingReads.size?'已读操作 '+pendingReads.size+' 条等待保存':'';pending.hidden=!pendingReads.size;
+    renderNav(state,g);gxt226RenderedSignature=gxt226StateSignature(state);
+    gxt251UnreadRender.base=gxt251ReadBase(state);
+    return true;
+  }
   let gxt251RenderEpoch=0,gxt251HydrateTimer=0,gxt251HydrateFrame=0;
   function gxt251QueueHydration(task){
     const epoch=++gxt251RenderEpoch;
@@ -9930,9 +9972,9 @@ function paintListTitles(candidates,region){
       bodyEl.innerHTML=(item.region==='jp'||singleEntry?jpCutSwitchHtml(state):'')+unreadListRowHtml({primary:item,groupSize:view.groupSize||1},state,loadCollection(),true);
     }else if(view.type==='unread'){
       const archive=loadCollection();
-      const liveGroups=groupedUnreadRecords(state),groups=unreadPage.rows,pager=unreadPagerHtml(unreadPage);
-      topEl.innerHTML=`<div class="gxt-headline"><div><div class="gxt-title">本次浏览 · ${unreadPage.total} 条</div><div class="gxt-sub">剩余未读 ${liveGroups.length} 条 · 滚动经过自动已读</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>`;
-      bodyEl.innerHTML=`${jpCutSwitchHtml(state)}${stateStorageWarning||stateWriteIssue||gxt226ReadIssue?`<div class="gxt-note">${esc(stateStorageWarning||stateWriteIssue||gxt226ReadIssue)}</div>`:''}${pendingReads.size?`<div class="gxt-note">已读操作 ${pendingReads.size} 条等待保存</div>`:''}<div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已读</button></div>${pager}${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}${pager}`;
+      const groups=unreadPage.rows,pager=unreadPagerHtml(unreadPage);
+      topEl.innerHTML=`<div class="gxt-headline"><div><div class="gxt-title">本次浏览 · ${unreadPage.total} 条</div><div class="gxt-sub" data-gxt251-live-unread>剩余未读 ${g.unread} 条 · 滚动经过自动已读</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>`;
+      bodyEl.innerHTML=`${jpCutSwitchHtml(state)}<div class="gxt-note" data-gxt251-read-warning ${stateStorageWarning||stateWriteIssue||gxt226ReadIssue?'':'hidden'}>${esc(stateStorageWarning||stateWriteIssue||gxt226ReadIssue)}</div><div class="gxt-note" data-gxt251-read-pending ${pendingReads.size?'':'hidden'}>${pendingReads.size?'已读操作 '+pendingReads.size+' 条等待保存':''}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已读</button></div>${pager}${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}${pager}`;
     }else if(view.type==='scan-picker'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">选择扫描区域</div><div class="gxt-sub">当前网页：' + esc(location.hostname) + ' · 选择扫描区域</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${scanPickerHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn" data-action="go-scans">扫描记录</button></div>`;
@@ -10020,6 +10062,7 @@ function paintListTitles(candidates,region){
     if(view.type==='unread'&&view.unreadVisit)view.unreadVisit.lastTop=bodyEl.scrollTop;
     rememberHomePanel(root.style.display==='flex'&&view.type==='home');
     gxt222UpdateHistory();gxt226SavePanel();gxt226RenderedSignature=gxt226StateSignature(state);
+    gxt251UnreadRender=view.type==='unread'?{view,base:gxt251ReadBase(state),rowCount:unreadPage.rows.length}:null;
     if(view.type!=='home'&&view.type!=='cat')gxt249ManagementButtons();
     }finally{entryStats.renderMemo=previousMemo;}
   }
