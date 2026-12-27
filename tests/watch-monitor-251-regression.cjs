@@ -54,7 +54,7 @@ let count=0;async function test(n,f){await f();count++;console.log('PASS '+n);}
   assert(select.includes("if(kind==='all'){dismiss();void gxt251SelectionCombined"));
   assert(src.includes("toolbar.append(follow,search,combined)"));
   assert(src.indexOf("if(t.closest('[data-gxt250-actions]")<src.indexOf("const plainRow=t.closest('#gxt-avsox-plain"));
-  assert(src.includes('!patchRead||compareCommits(localCommit(state),localCommit(fresh))!==0||!gxt251PatchRead(fresh,changedIds)'));
+  assert(src.includes('patchRead&&compareCommits(localCommit(state),localCommit(fresh))===0'));assert(src.includes('if(!patched)try{render();}'));
   assert(src.includes('gxt251UnreadRender.base===gxt251ReadBase(state)'));
  });
  await test('confirmed read locally changes only the intended row and retains title, image and action nodes',()=>{
@@ -86,5 +86,6 @@ let count=0;async function test(n,f){await f();count++;console.log('PASS '+n);}
   vm.runInContext(take('  function gxt230Dialog(','  function gxt242EvidencePatterns('),ctx);
   const dialog=vm.runInContext('gxt230Dialog',ctx),a=dialog('first',()=>aborted++);const b=dialog('second',()=>aborted++);assert.equal(aborted,1);a.close();assert.equal(aborted,1);b.close();b.close();assert.equal(aborted,2);
  });
+ await test('external selection pages register browser-back handler and quality changes invalidate summary cache',()=>{assert(take('  if(externalSelectionHosts.some','  injectFab();').includes("window.addEventListener('popstate',()=>{gxt230HandleBack();});"));assert(take('  function gxt243RenderStats','  let gxt251UnreadRender').includes('gxt245RecordSupplement.revision||0'));});
  console.log('PASS '+count+' new 251 regressions');
 })().catch(e=>{console.error(e);process.exitCode=1;});
