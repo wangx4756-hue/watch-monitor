@@ -62,4 +62,64 @@ test('adjacent pages with identical work but different release IDs are not a rep
  assert.equal(state.pages[1][0],state.pages[2][0]);assert.notEqual(state.releaseIds[1][0],state.releaseIds[2][0]);
  assert(src.includes('same=before.releaseIds?.[current.page-1]'));
 });
-console.log('PASS '+total+' dedupe DOM-integration scenarios');
+if(src.includes('function gxt247WorkTitle')){
+ test('247 P2P, XXX, unfamiliar release groups, codecs, unlabeled and dates map to one work',()=>{
+  const titles=['DemoSeries 26 11 22 Jane Doe Example Story XXX 720p MP4-P2P [XC]','DemoSeries 26 11 22 Jane Doe Example Story XXX 480p MP4-XXX [XC]','DemoSeries.2026.11.22.Jane.Doe.Example.Story.2160p.WEB-DL-UNKNOWNTAG','DemoSeries 26 11 22 Jane Doe Example Story XXX MP4-OtherGroup [XC]','DemoSeries 26 11 22 Jane Doe Example Story','DemoSeries 26 11 22 Jane Doe Example Story 4K MKV-ANOTHER99'];
+  const id=x=>run('gxt247WorkTitle',x).id;assert.equal(new Set(titles.map(id)).size,1);assert.equal(id(titles[0]),id('DemoSeries 26 11 22 Jane Doe Example Story 2160 MP4-Unknown [XC]'));assert.equal(id(titles[0]),id('DemoSeries 26 11 22 Jane Doe Example Story [XC]'));
+  assert.notEqual(id(titles[0]),id(titles[0].replace('Jane Doe','Different Person')));
+  assert.notEqual(id(titles[0]),id(titles[0].replace('Example Story','Different Story')));
+  assert.notEqual(id(titles[0]),id(titles[0].replace('26 11 22','26 11 23')));
+  assert.notEqual(id(titles[0]),id(titles[0].replace('Example Story','Example Story Part 2')));
+  assert.notEqual(id(titles[0]),id('DemoSeries 26 11 22 Jane Doe Example Story 1080p [Part2]'));
+  assert.equal(id('DemoSeries 26 11 22 Jane Doe Example Story 1080p [Part2]'),id('DemoSeries 26 11 22 Jane Doe Example Story Part 2 2160p MP4-P2P'));
+  ctx.location=new URL('https://1337x.to/search/aliases/1/');rows=titles.map((t,i)=>row(700+i,t,(i+1)+' GB'));
+  paint();assert.equal(shown().length,1);assert(actual(shown()[0]).includes('/705/'));assert.equal(rows.filter(r=>r.style.getPropertyPriority('display')==='important'&&r.style.getPropertyValue('display')==='none').length,5);
+ });
+ test('247 legacy high native and page positions migrate without network or deleting original',()=>{
+  const p1='https://1337x.to/search/migration/1/',p2='https://1337x.to/search/migration/2/',legacy={source:'1337x',region:'en',id:'810',url:'https://1337x.to/torrent/810/fixture/',title:'DemoSeries 26 12 05 Legacy Migration Example 2160p MP4-P2P [XC]',size:'5 GB'};
+  const oldId=run('gxt244EnTitle',legacy.title).id,newId=run('gxt245WorkId',legacy);assert.notEqual(oldId,newId);
+  store.set('gxt245-best:'+oldId,{native:legacy,supplements:[]});
+  const scope=run('gxt245PageIdentity',p1).scope,old={done:true,count:2,head:'811',pages:{1:[oldId],2:[oldId]},releaseIds:{1:['811'],2:['810']},nextByPage:{1:p2,2:''}};
+  store.set('gxt245-pages:'+scope,old);ctx.location=new URL(p1);
+  rows=[row(811,legacy.title.replace('2160p MP4-P2P','480p MP4-XXX'),'500 MB')];
+  const tasks=[];Object.assign(ctx,{root:null,scanning:false,foreignLease:()=>false,gxt242Foreground:0,detailFlight:new Map(),gxt242LastTouch:0,setTimeout:f=>{tasks.push(f);return tasks.length},clearTimeout(){}});
+  paint();assert.equal(run('gxt245ReadPages',scope).legacyPages[2][0],oldId);
+  for(let i=0;tasks.length&&i<10;i++)tasks.shift()();
+  const state=run('gxt245ReadPages',scope);assert.equal(state.done,true);assert.deepEqual(Array.from(state.pages[2]),[newId]);assert.equal(Object.keys(state.legacyPages).length,0);assert(actual(shown()[0]).includes('/810/'));assert(store.has('gxt245-best:'+oldId));
+ });
+ test('247 honest status distinguishes cached, reading, paused, verification and historical coverage',()=>{
+  const state={pages:{1:['a'],2:['b']},done:false};const txt=(s,p,h=3,n=1)=>run('gxt247StatusText',s,p,h,n);
+  assert(txt(state,'reading').includes('索引中 2/10'));assert(txt(state,'paused').includes('暂停'));
+  assert(txt(state,'verify').includes('需验证'));assert(txt(state,'failed').includes('未完成'));assert(txt({...state,done:true,count:10},'').includes('已缓存 10 页 · 本次核对 2 页'));
+  assert(txt({...state,done:true},'complete').includes('已完成 2 页'));assert(txt(state,'migrating').includes('整理历史索引'));assert(txt(state,'',0,0).includes('仅本页'));
+ });
+}
+async function test247Walk(){
+ if(!src.includes('function gxt247WorkTitle'))return;
+ const p1='https://1337x.to/search/walk/1/',p2='https://1337x.to/search/walk/2/',p3='https://1337x.to/search/walk/3/';
+ const raw=(id,title,size)=>({source:'1337x',region:'en',id:String(id),url:'https://1337x.to/torrent/'+id+'/fixture/',title,size});
+ const low=raw(910,'DemoSeries 26 12 06 Incremental Update Story 480p MP4-XXX [XC]','400 MB'),high=raw(911,low.title.replace('480p MP4-XXX','2160p MP4-P2P'),'5 GB'),other=raw(912,'DemoSeries 26 12 07 Another Different Story 720p MP4-P2P','900 MB');
+ ctx.location=new URL(p1);rows=[row(910,low.title,low.size)];paint();
+ run('gxt245IndexScanPage',p1,[low],true,p2);
+ // The real walk, not a copy of its algorithm, with an offline network and timer.
+ vm.runInContext(take('  function gxt245StartWalk','  function hideLowerResolutionDuplicates'),ctx);
+ const tasks=[],requests=[];const table={before(bar){document.bar=bar}};
+ document.querySelector=q=>q==='table.table-list'?table:null;document.getElementById=id=>document.bar?.id===id?document.bar:null;
+ document.createElement=tag=>{const el=new El();el.tag=tag;el.children=[];el.append=c=>el.children.push(c);el.querySelector=q=>el.children.find(c=>c.tag===q)||null;return el};
+ Object.assign(ctx,{AbortController,root:null,scanning:false,foreignLease:()=>false,gxt242Foreground:0,detailFlight:new Map(),gxt242LastTouch:0,RequestError:Error,
+  setTimeout:f=>{tasks.push(f);return tasks.length},clearTimeout(){},
+  fetchHtml:async url=>{requests.push(url);assert.equal(url,p2);return {url,doc:{rows:[high],querySelectorAll:()=>[{getAttribute:()=>p3}]}}},parse1337:d=>d.rows});
+ const scope=run('gxt245PageIdentity',p1).scope;
+ run('gxt245StartWalk',run('gxt245PageIdentity',p1),run('gxt245ReadPages',scope));
+ document.hidden=true;tasks.shift()();assert.equal(requests.length,0);assert(document.bar.querySelector('span').textContent.includes('暂停'));
+ document.hidden=false;tasks.shift()();await new Promise(setImmediate);
+ assert.deepEqual(requests,[p2]);assert.equal(run('gxt245ReadPages',scope).done,false);assert(actual(shown()[0]).includes('/911/'));
+ assert(document.bar.querySelector('span').textContent.includes('索引中 2/10'));
+ // A monitoring scan indexed the next page while our walk waited: do not issue it again.
+ run('gxt245IndexScanPage',p3,[other],true,'');tasks.shift()();await new Promise(setImmediate);
+ assert.deepEqual(requests,[p2]);assert.equal(run('gxt245ReadPages',scope).done,true);
+ assert(document.bar.querySelector('span').textContent.includes('已完成 3 页'));
+ console.log('PASS 247 real background scheduler pauses, promotes on page two, skips indexed page three and updates DOM status');total++;
+}
+test247Walk().then(()=>console.log('PASS '+total+' dedupe DOM-integration scenarios')).catch(e=>{console.error(e);process.exitCode=1});
+
