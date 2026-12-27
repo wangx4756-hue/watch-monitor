@@ -109,7 +109,7 @@ test('exact prior file remains covered under changed labels',()=>{const s=base()
  f=await call('fetchScanPages',entry,repeat,sourceName,pageUrl(1),doc=>doc.rows);
  assert.deepEqual(hits,[1,2]);assert(!f.coverage.gap);
  console.log('PASS changed routine head still scans through old anchors');count++;
- if(/@version\s+1\.9\.24[1234]\b/.test(source)){
+ if(/@version\s+1\.9\.24[12345]\b/.test(source)){
   const st=makeState();Object.assign(st.jpScanSnapshots[sk],{gap:true,gapAttempts:2,gapIds:['1337x:a','1337x:b'],partialHeadIds:['1337x:1','1337x:2','1337x:3'],gapDeepAt:time-1000});
   let tr=call('newCoverageTracker',st,entry,sourceName,st.jpScanSnapshots[sk].queryKey);
   assert(tr.add([row(4),row(1),row(2)]).deferred);let result=tr.finish();assert(result.coverage.gap&&result.coverage.deferred);
