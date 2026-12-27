@@ -8,7 +8,8 @@ const take=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+1);assert(i>=0
 const time=Date.parse('2026-12-26T03:00:00Z'),previous=time-86400000;
 class FixedDate extends Date{static now(){return time;}}
 let requests=0;
-const context=vm.createContext({Date:FixedDate,Intl,URL,console,RequestError:class extends Error{}, stopScan:false, setProgress:()=>{},pauseScan:async()=>{},cancelled:()=>Error('STOP'),
+const gxt244Store=new Map();
+const context=vm.createContext({GM_getValue:(k,d)=>gxt244Store.get(k)??d,GM_setValue:(k,v)=>gxt244Store.set(k,v),gxt244TargetRecord:()=>({resolution:1080}),gxt244RememberTarget:()=>{},gxt236RowSize:r=>Number(r?.sizeBytes)||0,Date:FixedDate,Intl,URL,console,RequestError:class extends Error{}, stopScan:false, setProgress:()=>{},pauseScan:async()=>{},cancelled:()=>Error('STOP'),
  keyOf:e=>e.catId+'::'+e.name,scopeFor:e=>e.region,sourceKeyword:e=>e.keyword||e.name,
  isFc2:e=>/fc2/i.test(e.name),has:(o,k)=>Object.prototype.hasOwnProperty.call(o,k),
  listedIds:state=>[...new Set(state.watchlist.flatMap(e=>state.keywordItems[e.catId+'::'+e.name]||[]))].filter(id=>state.items[id]),
@@ -108,7 +109,7 @@ test('exact prior file remains covered under changed labels',()=>{const s=base()
  f=await call('fetchScanPages',entry,repeat,sourceName,pageUrl(1),doc=>doc.rows);
  assert.deepEqual(hits,[1,2]);assert(!f.coverage.gap);
  console.log('PASS changed routine head still scans through old anchors');count++;
- if(/@version\s+1\.9\.24[123]\b/.test(source)){
+ if(/@version\s+1\.9\.24[1234]\b/.test(source)){
   const st=makeState();Object.assign(st.jpScanSnapshots[sk],{gap:true,gapAttempts:2,gapIds:['1337x:a','1337x:b'],partialHeadIds:['1337x:1','1337x:2','1337x:3'],gapDeepAt:time-1000});
   let tr=call('newCoverageTracker',st,entry,sourceName,st.jpScanSnapshots[sk].queryKey);
   assert(tr.add([row(4),row(1),row(2)]).deferred);let result=tr.finish();assert(result.coverage.gap&&result.coverage.deferred);
