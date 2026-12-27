@@ -5961,7 +5961,7 @@
     if(matchesSaved.length>1)return null;const saved=matchesSaved[0]||null;
     if(!page.recognized&&!item&&!saved)return null;
     const keys=item?recordKeys(state,item.fullId):[];
-    const context={page,item,saved,keys,title:item?.title||saved?.title||document.querySelector('h1')?.textContent.trim()||document.title,scope:page.source==='1337x'?'en':'jp'};let links;Object.defineProperty(context,'links',{enumerable:true,get(){return links??(links=sharedReferenceLinks(state,archive,context));}});return context;
+    const context={page,item,saved,keys,title:item?.title||saved?.title||document.querySelector('h1')?.textContent.trim()||document.title,scope:page.source==='1337x'?'en':'jp'};context.links=sharedReferenceLinks(state,archive,context);return context;
   }
   // Read intents survive refresh, tab close and a move to another matched site.
   // sessionStorage is only a one-time import of the previous tab-local queue.
@@ -6429,7 +6429,7 @@
       if(archived.size>1)return null;
       const saved=[...archived][0]||null;
       if(!page.recognized&&!item&&!saved&&!allowKnownCard)return null;
-      const context={page,item,saved,keys:item?[...(keys.get(item.fullId)||[])]:[],title:collectionText(title||item?.title||saved?.title,500),scope:rowScope(page,title||item?.title||saved?.title)};context.links=sharedReferenceLinks(state,archive,context);return context;
+      const context={page,item,saved,keys:item?[...(keys.get(item.fullId)||[])]:[],title:collectionText(title||item?.title||saved?.title,500),scope:rowScope(page,title||item?.title||saved?.title)};let links;Object.defineProperty(context,'links',{enumerable:true,get(){return links??(links=sharedReferenceLinks(state,archive,context));}});return context;
     };
   }
   function nativeRowButton(action,label,active=false,disabled=false){
