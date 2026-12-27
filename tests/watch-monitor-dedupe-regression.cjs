@@ -90,8 +90,8 @@ if(src.includes('function gxt247WorkTitle')){
  test('247 honest status distinguishes cached, reading, paused, verification and historical coverage',()=>{
   const state={pages:{1:['a'],2:['b']},done:false};const txt=(s,p,h=3,n=1)=>run('gxt247StatusText',s,p,h,n);
   assert(txt(state,'reading').includes('索引中 2/10'));assert(txt(state,'paused').includes('暂停'));
-  assert(txt(state,'verify').includes('需验证'));assert(txt(state,'failed').includes('未完成'));assert(txt({...state,done:true,count:10},'').includes('已缓存 10 页 · 本次核对 2 页'));
-  assert(txt({...state,done:true},'complete').includes('已完成 2 页'));assert(txt(state,'migrating').includes('整理历史索引'));assert(txt(state,'',0,0).includes('仅本页'));
+  assert(txt(state,'verify').includes('需验证'));assert(txt(state,'failed').includes('未完成'));assert(txt({...state,done:true,count:10},'').includes('索引中 2/10'));
+  assert(txt({...state,nextByPage:{2:''}},'complete').includes('已完成 2 页'));assert(txt(state,'migrating').includes('整理历史索引'));assert(txt(state,'',0,0).includes('仅本页'));
  });
 }
 async function test247Walk(){
@@ -106,7 +106,7 @@ async function test247Walk(){
  const tasks=[],requests=[];const table={before(bar){document.bar=bar}};
  document.querySelector=q=>q==='table.table-list'?table:null;document.getElementById=id=>document.bar?.id===id?document.bar:null;
  document.createElement=tag=>{const el=new El();el.tag=tag;el.children=[];el.append=c=>el.children.push(c);el.querySelector=q=>el.children.find(c=>c.tag===q)||null;return el};
- Object.assign(ctx,{AbortController,root:null,scanning:false,foreignLease:()=>false,gxt242Foreground:0,detailFlight:new Map(),gxt242LastTouch:0,RequestError:Error,
+ Object.assign(ctx,{AbortController,root:null,scanning:false,foreignLease:()=>false,gxt242Foreground:0,detailFlight:new Map(),gxt242LastTouch:0,gxt242Job:null,RequestError:Error,
   setTimeout:f=>{tasks.push(f);return tasks.length},clearTimeout(){},
   fetchHtml:async url=>{requests.push(url);assert.equal(url,p2);return {url,doc:{rows:[high],querySelectorAll:()=>[{getAttribute:()=>p3}]}}},parse1337:d=>d.rows});
  const scope=run('gxt245PageIdentity',p1).scope;
@@ -121,5 +121,24 @@ async function test247Walk(){
  assert(document.bar.querySelector('span').textContent.includes('已完成 3 页'));
  console.log('PASS 247 real background scheduler pauses, promotes on page two, skips indexed page three and updates DOM status');total++;
 }
-test247Walk().then(()=>console.log('PASS '+total+' dedupe DOM-integration scenarios')).catch(e=>{console.error(e);process.exitCode=1});
+test('248 rolling window retains 1-10 and only needs pages 11-16 when on page 7',()=>{
+ const pages={},nextByPage={};for(let n=1;n<=10;n++){pages[n]=['w'+n];nextByPage[n]='https://1337x.to/search/rolling/'+(n+1)+'/';}
+ const state={pages,nextByPage,done:true,count:10};let w=run('gxt248Window',state,7);
+ assert.equal(w.count,4);assert.equal(w.end,16);assert.equal(w.next,nextByPage[10]);assert.equal(w.done,false);
+ for(let n=11;n<=16;n++){pages[n]=['w'+n];nextByPage[n]='https://1337x.to/search/rolling/'+(n+1)+'/';}
+ w=run('gxt248Window',state,8);assert.equal(w.count,9);assert.equal(w.next,nextByPage[16]);assert.equal(w.end,17);
+});
+async function test248Rolling(){
+ const base='https://1337x.to/search/rolling2/',url=n=>base+n+'/',raw=n=>({source:'1337x',region:'en',id:String(2000+n),url:'https://1337x.to/torrent/'+(2000+n)+'/fixture/',title:'DemoSeries 26 12 '+String(n).padStart(2,'0')+' Rolling Example '+n+' 2160p MP4-WRB',size:'3 GB'});
+ const requests=[],tasks=[];ctx.location=new URL(url(7));rows=[row(2007,raw(7).title)];document.hidden=false;
+ Object.assign(ctx,{setTimeout:f=>{tasks.push(f);return tasks.length},clearTimeout(){},fetchHtml:async u=>{requests.push(Number(u.split('/').at(-2)));let n=Number(u.split('/').at(-2));return {url:u,doc:{rows:[raw(n)],querySelectorAll:()=>[{getAttribute:()=>url(n+1)}]}}}});
+ document.querySelectorAll=q=>q==='table.table-list tbody tr'?rows:q.includes('pagination')?[{getAttribute:()=>url(8)}]:[];
+ for(let n=1;n<=10;n++)run('gxt245IndexScanPage',url(n),[raw(n)],true,url(n+1));
+ paint();for(let i=0;i<25&&tasks.length;i++){tasks.shift()();await new Promise(setImmediate);}
+ assert.deepEqual(requests,[11,12,13,14,15,16]);
+ ctx.location=new URL(url(8));rows=[row(2008,raw(8).title)];document.querySelectorAll=q=>q==='table.table-list tbody tr'?rows:q.includes('pagination')?[{getAttribute:()=>url(9)}]:[];
+ paint();for(let i=0;i<15&&tasks.length;i++){tasks.shift()();await new Promise(setImmediate);}
+ assert.deepEqual(requests,[11,12,13,14,15,16,17]);console.log('PASS 248 actual rolling network scheduler reuses cached pages');total++;
+}
+test247Walk().then(test248Rolling).then(()=>console.log('PASS '+total+' dedupe DOM-integration scenarios')).catch(e=>{console.error(e);process.exitCode=1});
 
