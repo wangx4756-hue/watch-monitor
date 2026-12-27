@@ -5,12 +5,12 @@ const build=(id,title,size='1 GB')=>'<tr data-fixture="'+id+'"><td class="name">
 const t=(d,name,q='')=>'DemoSeries 26 12 '+d+' '+name+' '+q+' MP4-WRB [XC]';
 const first=[
 build(101,t('19','Alice Example Adventure','480p'),'500 MB'),
-build(102,t('19','Alice Example Adventure','2160p'),'3 GB'),
+build(102,t('19','Alice Example Adventure','2160p').replace('MP4-WRB','MP4-P2P'),'3 GB'),
 build(103,t('19','Alice Example Adventure','1080p'),'2 GB'),
-build(104,t('19','Alice Example Adventure','2160p'),'4 GB'),
+build(104,t('19','Alice Example Adventure','2160p').replace('MP4-WRB','MP4-UnknownGroup'),'4 GB'),
 build(105,t('19','Alice Example Adventure',''),'8 GB'),
 build(106,t('21','Bob Example Museum 2','2160p'),'3 GB'),
-build(107,t('21','Bob Example Museum 2','1080p'),'2 GB'),
+build(107,t('21','Bob Example Museum 2','1080p').replace('MP4-WRB','MP4-XXX'),'2 GB'),
 build(108,t('22','Unique Unlabeled Story',''),'1 GB'),
 build(109,t('23','Two Unknown Versions',''),'1 GB'),
 build(110,t('23','Two Unknown Versions',''),'2 GB'),
