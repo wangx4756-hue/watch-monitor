@@ -2,6 +2,7 @@
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
 // @version      2.0.6
+// 2.0.6 透明悬浮按钮、单图与全片优先、独立翻页与自适应图片。
 // 2.0.4 按需加载预览，减少重复存储读取。
 // 2.0.0 分组查询、可编辑站点、预览多图及列表布局。
 // 1.9.252 标题易读性、站内搜索、首页预览及可选私有加密备份。
@@ -1448,7 +1449,7 @@
         void confirmFollowTitle(followBtn);
         return;
       }
-      if(t.closest('#gxt-title-mode'))return;
+      if(t.closest('#gxt-title-mode,[data-gxt200-preview-controls]'))return;
       if(t.closest('#gxt-root')){
         const cloud=t.closest('a.gxt-115-link,a.gxt-found-link,a.gxt-115-control');
         const magnet=cloud&&(cloud.dataset.magnet||cloud.getAttribute('href')||'');
@@ -10145,6 +10146,7 @@ function paintListTitles(candidates,region){
     }else if(view.type==='more'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">更多</div><div class="gxt-sub">收藏、记录和设置。首页只用来浏览。</div></div><button class="gxt-close" data-action="close" aria-label="关闭">×</button></div>';
       bodyEl.innerHTML=`<button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="go-collection"><span class="gxt-row-main"><span class="gxt-name">我的收藏</span><span class="gxt-count">看过想留的</span></span><span class="gxt-arrow">›</span></button>
+        <div class="gxt-card"><span class="gxt-name">全局预览优先</span><div class="gxt-btn-row">${[['single','单图'],['full','全片']].map(([k,label])=>`<button class="gxt-btn ${previewMode206()===k?'blue':''}" data-action="preview-mode206" data-value="${k}" aria-pressed="${previewMode206()===k}">${label}</button>`).join('')}</div></div>
         <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="go-recent"><span class="gxt-row-main"><span class="gxt-name">最近浏览</span><span class="gxt-count">只记打开过的</span></span><span class="gxt-arrow">›</span></button>
         <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="add-watch"><span class="gxt-row-main"><span class="gxt-name">添加关注</span><span class="gxt-count">不放在首页</span></span><span class="gxt-arrow">›</span></button>
         <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="mark-all-seen"><span class="gxt-row-main"><span class="gxt-name">全部标为已读</span><span class="gxt-count">只清未读，不删记录</span></span><span class="gxt-arrow">›</span></button>
@@ -11942,6 +11944,15 @@ function paintListTitles(candidates,region){
         openUrl(url);
         return;
       }
+      if(action==='preview-mode206'){
+        const mode=el.dataset.value==='full'?'full':'single';
+        GM_setValue('gxt-preview-mode206',mode);
+        for(const b of bodyEl.querySelectorAll('[data-action="preview-mode206"]')){
+          const on=b.dataset.value===mode;b.classList.toggle('blue',on);b.setAttribute('aria-pressed',String(on));
+        }
+        for(const controls of document.querySelectorAll('[data-gxt200-preview-controls]'))controls.applyMode?.(mode);
+        return;
+      }
       if(action==='toggle-list-preview'){try{GM_setValue(LIST_PREVIEW_KEY,!listPreviewOn());}catch{}applyTitleMode();render();return;}
       if(action==='toggle-row-search'){
         const article=el.closest('.gxt-unread-list-row');
@@ -12355,6 +12366,16 @@ function paintListTitles(candidates,region){
     if(!alive())return [];
     return gxt201PreviewData(item,source==='1337x'&&complete?found:[...found,...seed,...cache.images],undefined,complete).images;
   }
+  function previewMode206(){return GM_getValue('gxt-preview-mode206','');}
+  function isSheet206(x){
+    const hint=[x.src,x.hint,x.alt].filter(Boolean).join(' ');
+    return x.type==='full'||FULL_SHEET_HINT.test(hint)||gxt229ImageType(hint)==='full';
+  }
+  function sheetTag206(x){return isSheet206(x)?{type:'full'}:{};}
+  function firstImage206(list,mode=previewMode206()){
+    if(!mode)return 0; // Until explicitly set, keep the existing calibrated order.
+    return Math.max(0,list.findIndex(x=>isSheet206(x)===(mode==='full')));
+  }
   async function gxt201MountPreview(slot,item,alive=()=>true,seed=[]){
     if(!slot?.isConnected||!item?.url||slot.dataset.gxt201Busy)return false;
     if(slot.querySelector('[data-gxt200-preview-controls]')&&slot.dataset.gxt201Record===gxt201PreviewIdentity(item))return true;
@@ -12367,43 +12388,83 @@ function paintListTitles(candidates,region){
       if(!alive()||!slot.isConnected)return false;
       if(!images.length){if(!slot.querySelector('img'))slot.textContent='暂无可用图片';return false;}
       const img=document.createElement('img');img.alt='预览图';img.decoding='async';img.referrerPolicy='no-referrer';
-      let index=0,loaded=null;
-      for(;index<images.length&&alive();index++){const x=images[index];loaded=await loadDisplayedImage(img,x.src,x.thumb||'',null);if(loaded.ok)break;}
+      const first=firstImage206(images);
+      let index=first,loaded=null;
+      for(let step=0;step<images.length&&alive();step++){
+        index=(first+step)%images.length;
+        const x=images[index];loaded=await loadDisplayedImage(img,x.src,x.thumb||'',null);if(loaded.ok)break;
+      }
       if(!alive()||!slot.isConnected)return false;
       if(!loaded?.ok){slot.textContent='图片未能加载';return false;}
-      const ordered=[images[index],...images.filter((_,i)=>i!==index)];
       img.className='gxt-229-image';
       slot.replaceChildren(img);
       slot.closest('.movie-list .item,.gxt-jp-card,.gxt-avsox-row,tr')?.classList.add('gxt229-controlled-media');
       slot.dataset.gxt201Record=gxt201PreviewIdentity(item);
       const context={...item,slot,scope:item.scope||unreadPreviewSpec(item)?.scope||item.source};
-      let shown=ordered[0];img.addEventListener('click',()=>{if(shown?.link||shown?.src)openUrl(shown.link||shown.src);});
-      gxt200PreviewControls(context,ordered,slot,img,data=>{shown=data;});
+      let shown=images[index];img.addEventListener('click',()=>{if(shown?.link||shown?.src)openUrl(shown.link||shown.src);});
+      gxt200PreviewControls(context,images,slot,img,data=>{shown=data;},undefined,index);
       return true;
     });}catch(err){if(alive()&&slot.isConnected&&!slot.querySelector('img'))slot.textContent='图片读取失败';return false;}finally{delete slot.dataset.gxt201Busy;}
   }
-  function fitPreviewImage(img,multiple){
-    if(!img)return;
-    // Reserve viewport space independently of the first image's aspect ratio.
-    img.style.cssText+=';display:block!important;width:100%!important;max-width:100%!important;min-height:0!important;object-fit:contain!important;object-position:center!important;overflow-anchor:none;max-height:72svh!important;height:'+(multiple?'72svh':'auto')+'!important';
+  function fitPreviewImage(img,size=img){
+    if(!img||!size.naturalWidth||!size.naturalHeight)return;
+    // Use both constraints. A portrait gets a narrower box, a landscape a shorter one.
+    const ratio=size.naturalWidth/size.naturalHeight;
+    const style=img.style;
+    style.setProperty('width','min(100%, '+(72*ratio)+'dvh)','important');
+    style.setProperty('height','auto','important');
+    style.setProperty('aspect-ratio',size.naturalWidth+' / '+size.naturalHeight,'important');
+    style.setProperty('margin-inline','auto','important');
+    style.setProperty('max-width','100%','important');
+    style.setProperty('max-height','72dvh','important');
+    style.setProperty('min-height','0','important');
+    style.setProperty('object-fit','contain','important');
+    style.setProperty('display','block','important');
+    style.overflowAnchor='none';
   }
-  function gxt200PreviewControls(item,images,host,img,update,revision){
+  function gxt200PreviewControls(item,images,host,img,update,revision,start=0){
     if(!host)return;
     const previous=host.querySelector('[data-gxt200-preview-controls]');if(previous)previous.remove();
     const list=gxt200PreviewList(images),current=()=>item.slot?item.slot.isConnected&&item.slot.dataset.gxt201Record===gxt201PreviewIdentity(item):previewItemCurrent(item),bar=document.createElement('div');bar.dataset.gxt200PreviewControls='1';
     bar.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:6px;overflow-anchor:none';
-    fitPreviewImage(img,list.length>1);
+    fitPreviewImage(img);
     const add=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.cssText='background:#fff;border:1px solid #9bb9a8;border-radius:8px;padding:6px 10px;color:#096740';b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();fn();});bar.append(b);return b;};
-    let index=0,busy=false;
-    const count=document.createElement('span');count.style.cssText='min-width:7ch;text-align:center;font-variant-numeric:tabular-nums';count.textContent='1 / '+list.length;if(list.length>1)bar.append(count);
+    let index=start,busy=false,modeButton=null;
+    const count=document.createElement('span');count.style.cssText='min-width:7ch;text-align:center;font-variant-numeric:tabular-nums';
+    const sync=()=>{
+      count.textContent=(index+1)+' / '+list.length;
+      if(modeButton)modeButton.textContent=isSheet206(list[index])?'看单图':'看全片';
+    };
     const go=async next=>{
       if(busy||!img||!current()||!list.length)return;
-      busy=true;const target=(next+list.length)%list.length,data=list[target];
-      try{const probe=document.createElement('img'),load=await gxt201PictureTask(()=>loadDisplayedImage(probe,data.src,data.thumb&&data.thumb!==data.src?[data.thumb]:[],null,[data.viewer,item.url].filter(Boolean)));if(!load.ok)return toast('此图加载失败');if(!host.isConnected||!current()||!bar.isConnected)return;index=target;img.removeAttribute('srcset');img.removeAttribute('sizes');for(const source of img.closest('picture')?.querySelectorAll('source')||[])source.remove();img.src=probe.src;update?.(data);count.textContent=(index+1)+' / '+list.length;}finally{busy=false;}
+      const target=(next+list.length)%list.length,data=list[target];
+      if(target===index)return;
+      busy=true;
+      try{
+        const probe=document.createElement('img');
+        const load=await gxt201PictureTask(()=>loadDisplayedImage(probe,data.src,data.thumb&&data.thumb!==data.src?[data.thumb]:[],null,[data.viewer,item.url].filter(Boolean)));
+        if(!host.isConnected||!current()||!bar.isConnected)return;
+        if(!load.ok)return toast('此图加载失败');
+        index=target;img.removeAttribute('srcset');img.removeAttribute('sizes');
+        for(const source of img.closest('picture')?.querySelectorAll('source')||[])source.remove();
+        fitPreviewImage(img,probe);img.src=probe.src;update?.(data);sync();
+      }finally{busy=false;}
     };
-    if(list.length>1){add('上一张',()=>void go(index-1));add('下一张',()=>void go(index+1));}
+    if(list.length>1){
+      bar.append(count);
+      add('上一张',()=>void go(index-1));add('下一张',()=>void go(index+1));
+      if(list.some(isSheet206)&&list.some(x=>!isSheet206(x))){
+        modeButton=add('',()=>void go(firstImage206(list,isSheet206(list[index])?'single':'full')));
+        bar.applyMode=mode=>void go(firstImage206(list,mode));
+      }
+      sync();
+    }
     add('校准预览图',()=>void gxt200Calibrate(item,host));
-    bar.addEventListener('click',e=>e.stopPropagation());host.append(bar);
+    bar.addEventListener('click',e=>e.stopPropagation());
+    // Anchor the pager before the changing image, even on pages too short to scroll.
+    let media=img;
+    while(media&&media.parentElement!==host)media=media.parentElement;
+    host.insertBefore(bar,list.length>1?media:null);
   }
   async function gxt200Calibrate(item,host){
     if(scanning||foreignLease())return toast('请先停止扫描');
@@ -12443,9 +12504,9 @@ function paintListTitles(candidates,region){
     if(sourceFromUrl(base)==='1337x'){
       const links=entries.filter(e=>e.value&&e.node.closest('a[href]')&&
         (e.value.wrapper||directImageUrl(previewSafeUrl(e.node.closest('a[href]').getAttribute('href'),base))));
-      if(links.length)return links.map(({value:v})=>({src:v.wrapper?'':v.src,link:v.link,thumb:'',wrapper:v.wrapper}));
+      if(links.length)return links.map(({value:v})=>({src:v.wrapper?'':v.src,link:v.link,thumb:'',wrapper:v.wrapper,...sheetTag206(v)}));
     }
-    return gxt200PreviewChoices(entries,uploader||previewUploader(doc,base),previewRules().rules).map(({src,thumb,link,wrapper})=>({src,thumb,link,...(wrapper?{wrapper}:{})}));
+    return gxt200PreviewChoices(entries,uploader||previewUploader(doc,base),previewRules().rules).map(v=>({src:v.src,thumb:v.thumb,link:v.link,...(v.wrapper?{wrapper:v.wrapper}:{}),...sheetTag206(v)}));
   }
   function jpPreviewScope(){return isJpSite()?'javdb':isFc2dbSite()?'fc2db':'';}
   function jpRecordId(path,scope){
@@ -12474,7 +12535,7 @@ function paintListTitles(candidates,region){
     let entries=[];
     try{entries=previewMediaEntries(doc,base,section);}catch{entries=[];}
     const chosen=gxt200PreviewChoices(entries,'',previewRules(scope).rules).filter(x=>!x.wrapper&&x.src&&jpPreviewScore(x.src,x.hint)>=0);
-    if(chosen.length)return chosen.map(x=>({src:x.src,thumb:x.thumb||x.src,link:x.link||x.src}));
+    if(chosen.length)return chosen.map(x=>({src:x.src,thumb:x.thumb||x.src,link:x.link||x.src,...sheetTag206(x)}));
     // JAVDB/FC2 pages do not label a contact sheet. Use a real sample, then the cover.
     const ranked=[];
     for(const entry of entries){
@@ -12486,7 +12547,7 @@ function paintListTitles(candidates,region){
     }
     ranked.sort((a,b)=>b.score-a.score||String(a.value.src).localeCompare(String(b.value.src)));
     if(ranked.length){
-      return ranked.slice(0,PREVIEW_MAX_IMAGES).map(({value})=>({src:value.src,thumb:value.thumb||value.src,link:value.link||value.src}));
+      return ranked.slice(0,PREVIEW_MAX_IMAGES).map(({value})=>({src:value.src,thumb:value.thumb||value.src,link:value.link||value.src,...sheetTag206(value)}));
     }
     const cover=doc.querySelector('img.video-cover,.column-video-cover img,.video-cover img,img.cover,img.poster');
     const src=cover&&previewSafeUrl(cover.getAttribute('data-src')||cover.getAttribute('src')||'',base);
@@ -12577,7 +12638,7 @@ function paintListTitles(candidates,region){
       try{
         const {doc,url}=await fetchHtml(wrapper.url);
         const direct=imageFromHostPage(doc,url,wrapper.token);
-        if(direct){out.push({src:direct,thumb:candidate.thumb||direct,link:wrapper.url});continue;}
+        if(direct){out.push({src:direct,thumb:candidate.thumb||direct,link:wrapper.url,...sheetTag206(candidate)});continue;}
       }catch(err){
         if(err.code==='VERIFY'&&!out.length&&!candidate.thumb)throw err;
       }
@@ -14080,13 +14141,8 @@ function paintListTitles(candidates,region){
       }
       if(existing.isConnected)existing.remove();
     }
-    const picked=usable.map(data=>({
-      url:previewSafeUrl(data.src,location.href),
-      link:previewSafeUrl(data.link,location.href),
-      thumb:previewSafeUrl(data.thumb,location.href)
-    })).find(data=>data.url);
-    if(!picked)return 'unmatched';
-    const {url,link,thumb}=picked;
+    const start=firstImage206(usable),picked=usable[start];
+    const url=previewSafeUrl(picked.src,location.href),link=previewSafeUrl(picked.link,location.href),thumb=previewSafeUrl(picked.thumb,location.href);
     const gallery=document.createElement('div');gallery.className='gxt-preview-gallery';
     gallery.setAttribute('data-gxt-inline-preview',item.id);gallery.dataset.gxtLoadState='pending';
     const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='图片加载中…';gallery.appendChild(label);
@@ -14097,19 +14153,15 @@ function paintListTitles(candidates,region){
     let imageFallback=thumb?[thumb]:[];
     const referers=[];
     if(item.scope==='sukebei'){
-      for(const data of usable.slice(0,1)){
-        const pageImage=previewSafeUrl(data.thumb,location.href);
-        if(pageImage&&!imageFallback.includes(pageImage))imageFallback.unshift(pageImage);
-        for(const alt of data.alts||[]){
-          const next=previewSafeUrl(alt,location.href);
-          if(next&&!imageFallback.includes(next))imageFallback.push(next);
-        }
-        if(data.viewer&&!referers.includes(data.viewer))referers.push(data.viewer);
+      for(const alt of picked.alts||[]){
+        const next=previewSafeUrl(alt,location.href);
+        if(next&&!imageFallback.includes(next))imageFallback.push(next);
       }
+      if(picked.viewer)referers.push(picked.viewer);
       if(item.url&&!referers.includes(item.url))referers.push(item.url);
       try{const u=new URL(url);if(!/(?:^|\.)imagetwist\.com$/i.test(u.hostname))imageFallback.push(imageProxyUrl(url));}catch{}
     }
-    const primary=item.scope==='sukebei'&&imageFallback.length?imageFallback[0]:url;
+    const primary=item.scope==='sukebei'&&!previewMode206()&&imageFallback.length?imageFallback[0]:url;
     const rest=(item.scope==='sukebei'?[url,...imageFallback]:imageFallback).filter(next=>next&&next!==primary);
     const loaded=await loadDisplayedImage(img,primary,rest,signal,referers);
     if(loaded.cancelled||signal?.aborted){gallery.remove();img.removeAttribute('src');return 'cancelled';}
@@ -14121,7 +14173,7 @@ function paintListTitles(candidates,region){
       return 'failed';
     }
     gallery.dataset.gxtLoadState=loaded.fallback?'fallback':'loaded';label.textContent=loaded.fallback?'仅加载了备用缩略图 · 内容未核实':item.scope==='sukebei'?'全片预览 · 点击查看原图':'图片已加载 · 点击查看原图';
-    gxt200PreviewControls(item,usable,gallery,img,data=>{activePreview=data;},revision);
+    gxt200PreviewControls(item,usable,gallery,img,data=>{activePreview=data;},revision,start);
     dedupePreviewRows(item.row.parentElement);
     try{park115(item.cell);}catch{}
     return loaded.fallback?'fallback':'shown';
@@ -14509,7 +14561,7 @@ function paintListTitles(candidates,region){
         const host=new URL(picked).hostname,path=new URL(picked).pathname;
         if(directImageUrl(picked)&&!(/(?:^|\.)imagetwist\.com$/i.test(host)&&!/^\/i\//i.test(path)))direct=picked;
       }catch{}
-      if(direct&&!out.some(x=>x.src===direct))out.push({src:direct,link:detail||item.src,thumb:pageImage&&pageImage!==direct?pageImage:'',viewer:imagetwistViewerUrl(item.src)||'',alts:shown.filter(src=>src!==direct).slice(0,4)});
+      if(direct&&!out.some(x=>x.src===direct))out.push({src:direct,...sheetTag206(item),link:detail||item.src,thumb:pageImage&&pageImage!==direct?pageImage:'',viewer:imagetwistViewerUrl(item.src)||'',alts:shown.filter(src=>src!==direct).slice(0,4)});
     }
     if(out.length)return gxt200PreviewList(out);
     if(pageImage)return [{src:pageImage,link:detail||pageImage,thumb:''}];
@@ -14742,10 +14794,10 @@ function paintListTitles(candidates,region){
     if(!previewItemCurrent(item)||!item.cover?.isConnected||!item.row.contains(item.cover))return 'skipped';
     if(!images.length){setJpPreviewNote(item,'未获得可用图片 · 保留原封面');gxt200PreviewControls(item,[],item.row,item.cover,null,revision);return 'unmatched';}
     if(item.row.getAttribute('data-gxt-jp-preview')==='loaded'){if(!item.row.querySelector('[data-gxt200-preview-controls]'))gxt200PreviewControls(item,images,item.row,item.cover,null,revision);return 'shown';}
-    const source=previewSafeUrl(images[0].src,location.href);
+    const start=firstImage206(images),source=previewSafeUrl(images[start].src,location.href);
     if(!source){setJpPreviewNote(item,'图片地址无效 · 保留原封面');return 'unmatched';}
     const originalSrc=previewSafeUrl(item.cover.currentSrc||item.cover.getAttribute('src'),location.href);
-    if(originalSrc&&source===originalSrc){gxt200PreviewControls(item,images,item.row,item.cover,null,revision);setJpPreviewNote(item,'保留原封面');return images.length>1?'shown':'original';}
+    if(originalSrc&&source===originalSrc){gxt200PreviewControls(item,images,item.row,item.cover,null,revision,start);setJpPreviewNote(item,'保留原封面');return images.length>1?'shown':'original';}
     const img=document.createElement('img');
     img.className=item.cover.className+' gxt-jp-cover';
     img.alt='自动匹配的图片，内容未核实';img.decoding='async';img.referrerPolicy='no-referrer';
@@ -14761,7 +14813,7 @@ function paintListTitles(candidates,region){
     item.row.setAttribute('data-gxt-jp-preview','loaded');
     setJpPreviewNote(item,'自动匹配图片 · 内容未核实');
     item.cover=img;
-    gxt200PreviewControls(item,images,item.row,img,null,revision);
+    gxt200PreviewControls(item,images,item.row,img,null,revision,start);
     return 'shown';
   }
   function startJpPreviews(list,items){
