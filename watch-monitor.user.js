@@ -727,7 +727,7 @@
   }
   function titleToggleNeeded(){
     const open=!!(root&&root.style.display==='flex');
-    if(open)return ['library205','recent-updates','collection','record','monitor-review','unread','unread-record','detail','recent','collection-key'].includes(view?.type);
+    if(open)return ['library205','recent-unread','recent-updates','collection','record','monitor-review','unread','unread-record','detail','recent','collection-key'].includes(view?.type);
     if(onDetailDocument()||(isAvsoxSite()&&!/\/movies\/[a-z0-9]+\/?$/i.test(location.pathname)))return false;
     if(is1337SearchPage()||(isSukebeiSite()&&!/^\/view\//i.test(location.pathname))||(isJpSite()&&!/^\/v\//i.test(location.pathname))||(isAvsoxSite()&&!/\/movies\/[a-z0-9]+\/?$/i.test(location.pathname))||isBt4gSite()||isBtsowSite()||(isFc2dbSite()&&/^\/new(?:\/|$)/i.test(location.pathname)))return true;
     if(isEnSite()&&gxt252PreviewTables().length)return true;
@@ -4373,7 +4373,7 @@
       read:readBtn,
       searches:searchButtonList(links,x.title),
       follow:followButtonsHtml(x.title,state),
-      preview:`${detail&&x.location?`<div class="gxt-sub" style="overflow-wrap:anywhere;margin:8px 14px 0">位置：${esc(x.location)}</div>`:''}${detail&&x.note?`<div class="gxt-sub" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 14px 0">${esc(x.note)}</div>`:''}`,
+      preview:`${savedPreviewHtml(x,state)}${detail&&x.location?`<div class="gxt-sub" style="overflow-wrap:anywhere;margin:8px 14px 0">位置：${esc(x.location)}</div>`:''}${detail&&x.note?`<div class="gxt-sub" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 14px 0">${esc(x.note)}</div>`:''}`,
       cloud,
       source:scan?.source||pageUrl||'',scope,
       settings:'',
@@ -4435,7 +4435,7 @@
     const active=buckets.has(selected)?selected:'';
     const button=(id,label,n)=>n?'<button class="gxt-btn '+(active===id?'blue':'')+'" data-action="browse205" data-key="'+esc(id)+'">'+esc(label)+' '+n+'</button>':'';
     const cats=[{id:'en',label:'欧美'},{id:'jp',label:'日本'},...CATS];
-    const html='<div class="gxt-btn-row">'+button('','全部',rows.length)+cats.map(c=>button(c.id,c.label,buckets.get(c.id)?.length)).join('')+'</div>';
+    const html='<div class="gxt-btn-row">'+button('','全部',rows.length)+(view.type.startsWith('recent-')?CATS:cats).map(c=>button(c.id,c.label,buckets.get(c.id)?.length)).join('')+'</div>';
     return {html,rows:active?buckets.get(active):rows};
   }
   function collectionResultsHtml(state,list,key){
@@ -5817,7 +5817,7 @@
   const GXT222_READ_PREFIX='#gxt-read-';
   const GXT222_READ_KEY=STORE_KEY+'_read_resume_v1';
   const GXT222_READ_TTL=15*60*1000;
-  const GXT222_VIEWS=new Set(['library205','recent-updates','home','cat','detail','unread','unread-record','collection','collection-key','collection-cat','recent','record','monitor-review','scans']);
+  const GXT222_VIEWS=new Set(['library205','recent-unread','recent-updates','home','cat','detail','unread','unread-record','collection','collection-key','collection-cat','recent','record','monitor-review','scans']);
   const GXT226_PAGE_VIEWS=new Set([...GXT222_VIEWS,'more','backup','scan-picker','ext-settings','ext-edit']);
   let gxt226PageTimer=0,gxt226LastPageAt=0;
   let gxt222Leaving=false,gxt222Restored=false,gxt222WaitTimer=0,gxt222LastHistoryAt=0;
@@ -6400,16 +6400,17 @@
   }
   function rememberNativeReturn(url){
     if(view.type!=='record')return;
-    const page=nativeIdentity(url),p=view.parent;if(!page||!p||!['detail','collection','collection-key','unread','recent'].includes(p.type))return;
+    const page=nativeIdentity(url),p=view.parent;if(!page||!p||!['detail','collection','collection-key','unread','recent','recent-updates','recent-unread','library205'].includes(p.type))return;
     const key=JSON.stringify([p.type,p.key||'',p.catId||'',p.id||'',p.kind||'']);
-    const entry={url:page.url,id:page.id,type:p.type,key:p.key||'',catId:p.catId||'',scroll:Math.max(0,Number(scrollPositions.get(key))||0),at:Date.now()};
+    const entry={url:page.url,id:page.id,type:p.type,listPage:p.listPage,unreadPage:p.unreadPage,collectionPage,key:p.key||'',catId:p.catId||'',scroll:Math.max(0,Number(scrollPositions.get(key))||0),at:Date.now()};
     const old=GM_getValue(NATIVE_RETURN_KEY,[]),list=Array.isArray(old)?old:[];
     GM_setValue(NATIVE_RETURN_KEY,[entry,...list.filter(x=>isRecord(x)&&x.url!==entry.url&&(!entry.id||x.id!==entry.id))].slice(0,50));
   }
   function nativeReturn(context,state){
     const list=GM_getValue(NATIVE_RETURN_KEY,[]),entry=Array.isArray(list)&&list.find(x=>isRecord(x)&&Date.now()-Number(x.at)<86400000&&sameNativeRecord(context.page,x.url));
-    if(entry&&['detail','collection','collection-key','unread','recent'].includes(entry.type)&& (entry.type!=='detail'&&entry.type!=='collection-key'||entryByKey(state,entry.key))){
-      view={type:entry.type,key:entry.key||'',catId:entry.catId||''};
+    if(entry&&['detail','collection','collection-key','unread','recent','recent-updates','recent-unread','library205'].includes(entry.type)&& (entry.type!=='detail'&&entry.type!=='collection-key'||entryByKey(state,entry.key))){
+      if(entry.type==='collection'||entry.type==='collection-key')collectionPage=Math.max(0,Number(entry.collectionPage)||0);
+      view={type:entry.type,listPage:Math.max(0,Number(entry.listPage)||0),unreadPage:Math.max(0,Number(entry.unreadPage)||0),key:entry.key||'',catId:entry.catId||''};
       const k=JSON.stringify([view.type,view.key||'',view.catId||'','','']);
       scrollPositions.set(k,Math.max(0,Number(entry.scroll)||0));renderedViewKey='';openPanel();return;
     }
@@ -8715,6 +8716,13 @@ function paintListTitles(candidates,region){
       if(!nativeBookmark({item,keys,saved:null},archive))return toast('无法保存该条目');
       saveCollection(archive);toast(keys.length?'已收藏，关联 '+keys.length+' 项关注':'已收藏');
     }
+    if(['unread','recent-updates','library205','recent-unread'].includes(view.type)){
+      for(const b of bodyEl.querySelectorAll('[data-action="unread-save"]')){
+        if(b.dataset.id!==id)continue;
+        b.dataset.active=saved?'0':'1';b.textContent=saved?'☆ 收藏':'★ 已收藏';
+      }
+      return;
+    }
     render();
   }
   function itemHtml(it,keyword,unread=false,collected=false,groupSize=1) {
@@ -8792,7 +8800,7 @@ function paintListTitles(candidates,region){
   }
   function onSearchInput(event){
     if(event.target.id==='gxt-collection-search'){
-      collectionQuery=event.target.value;collectionPage=0;const target=root.querySelector('#gxt-collection-results'),state=loadState();if(target)target.innerHTML=collectionResultsHtml(state,collectionFiltered(state,loadCollection(),view.key||'',view.catId||''),view.key||'');if(['collection','collection-key','detail'].includes(view.type))startUnreadPreviews();return;
+      collectionQuery=event.target.value;collectionPage=0;const target=root.querySelector('#gxt-collection-results'),state=loadState();if(target)target.innerHTML=collectionResultsHtml(state,collectionFiltered(state,loadCollection(),view.key||'',view.catId||''),view.key||'');gxt242AttachNav(state);startUnreadPreviews();return;
     }
     if(event.target.id!=='gxt-watch-search')return;
     if(view.type==='home')watchQuery=event.target.value;
@@ -9826,7 +9834,7 @@ function paintListTitles(candidates,region){
     return commit?JSON.stringify([commit,Number(state.updatedAt)||0,localCommit(gxt226LedgerHint)]):'';
   }
   function gxt251CanPatchRead(state){
-    return !!(view.type==='unread'&&gxt251UnreadRender?.view===view&&root?.style.display==='flex'&&!gxt226SyncForce&&gxt251UnreadRender.base&&gxt251UnreadRender.base===gxt251ReadBase(state));
+    return !!(['unread','recent-updates','recent-unread','library205'].includes(view.type)&&gxt251UnreadRender?.view===view&&root?.style.display==='flex'&&!gxt226SyncForce&&gxt251UnreadRender.base&&gxt251UnreadRender.base===gxt251ReadBase(state));
   }
   function gxt251PaintReadRow(row,it){
     const next=it.seen?'read':it.isNew?'new':'normal';
@@ -9845,17 +9853,20 @@ function paintListTitles(candidates,region){
     if(button){button.dataset.seen=it.seen?'1':'0';button.textContent=it.seen?'✓ 已读':'标为已读';}
   }
   function gxt251PatchRead(state,changed){
-    if(view.type!=='unread'||gxt251UnreadRender?.view!==view||!bodyEl||!topEl||root?.style.display!=='flex'||gxt226SyncForce)return false;
+    if(!['unread','recent-updates','recent-unread','library205'].includes(view.type)||gxt251UnreadRender?.view!==view||!bodyEl||!topEl||root?.style.display!=='flex'||gxt226SyncForce)return false;
     const count=topEl.querySelector('[data-gxt251-live-unread]'),warning=bodyEl.querySelector('[data-gxt251-read-warning]'),pending=bodyEl.querySelector('[data-gxt251-read-pending]');
-    if(!count||!warning||!pending)return false;
+    if(view.type==='unread'&&(!count||!warning||!pending))return false;
     const rows=bodyEl.querySelectorAll('[data-unread-row]');
     if(rows.length!==gxt251UnreadRender.rowCount)return false;
     for(const row of rows){
       const id=row.dataset.unreadRow;if(changed.has(id)&&state.items[id])gxt251PaintReadRow(row,state.items[id]);
     }
-    const g=gxt243RenderStats(state);count.textContent='剩余未读 '+g.unread+' 条 · 滚动经过自动已读';
+    const g=gxt243RenderStats(state);
+    if(view.type==='unread'){
+      count.textContent='剩余未读 '+g.unread+' 条 · 滚动经过自动已读';
     warning.textContent=stateStorageWarning||stateWriteIssue||gxt226ReadIssue||'';warning.hidden=!warning.textContent;
     pending.textContent=pendingReads.size?'已读操作 '+pendingReads.size+' 条等待保存':'';pending.hidden=!pendingReads.size;
+    }
     renderNav(state,g);gxt226RenderedSignature=gxt226StateSignature(state);
     gxt251UnreadRender.base=gxt251ReadBase(state);
     return true;
@@ -9878,10 +9889,11 @@ function paintListTitles(candidates,region){
   }
   function publicationTime(item){
     const raw=String(item.date||'').trim();
+    if(/(?:更新|修改|浏览|抓取|扫描|入库|updated|modified|last seen)/i.test(raw))return NaN;
     const day=monitorDay(raw);
     if(!day)return NaN;
     const time=raw.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
-    if(/T\d\d:\d\d/.test(raw))return Date.parse(raw);
+    if(/T\d\d:\d\d/.test(raw))return Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(raw)?raw:raw+'+08:00');
     let h=Number(time?.[1]||0);
     if(time?.[4]){
       if(h<1||h>12)return NaN;
@@ -9925,7 +9937,7 @@ function paintListTitles(candidates,region){
         ${stateStorageWarning||stateWriteIssue||gxt226ReadIssue?`<div class="gxt-note">${esc(stateStorageWarning||stateWriteIssue||gxt226ReadIssue)}</div>`:''}
         ${pendingReads.size?`<div class="gxt-note">已读操作 ${pendingReads.size} 条等待保存</div>`:''}
         <div class="gxt-overview"><div class="gxt-overview-grid"><button class="gxt-overview-cell" data-action="library205">已入库<span class="gxt-overview-number">${g.total.toLocaleString('zh-CN')}</span></button><button class="gxt-overview-cell" data-action="go-unread">未读更新<span class="gxt-overview-number ${g.unread?'has-new':''}">${g.unread}</span></button></div><div class="gxt-overview-foot">最近成功扫描：${esc(fmtTime(state.updatedAt))}<br>欧美 ${g.en} · 日本 ${g.jp}</div></div>
-        <div class="gxt-btn-row"><button class="gxt-btn green" data-action="go-recent-updates">近期更新</button></div>
+        <div class="gxt-btn-row"><button class="gxt-btn green" data-action="go-recent-updates">近期更新</button><button class="gxt-btn green" data-action="go-recent-unread">近期未读</button></div>
         <div class="gxt-stats-grid">${cards}</div>
         ${!state.watchlist.length?'<div class="gxt-note">还没有关注项。到右下角「更多」里添加，或从备份恢复。</div>':''}
         <div class="gxt-status ${scan.failed||scan.pending||scan.coverage||scan.review?'warn':''}"><span>${scanning?'正在扫描…':scan.failed||scan.pending||scan.coverage||scan.review?`失败 ${scan.failed} · 待继续 ${scan.pending}${scan.coverage?' · 覆盖不足 '+scan.coverage:''}${scan.review?' · 待确认 '+scan.review:''}`:'首次静默建库，之后核对新增'}</span><button data-action="go-scans">扫描状态 ›</button>${scan.review?'<button data-action="go-monitor-review">待确认 '+scan.review+'</button>':''}</div>
@@ -10008,12 +10020,13 @@ function paintListTitles(candidates,region){
       topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">已入库</div></div>';
       const pager=libraryPagerHtml(slice,'recent-updates-page');
       bodyEl.innerHTML=group.html+pager+slice.rows.map(x=>unreadListRowHtml({primary:x,primaryId:x.fullId,ids:[x.fullId]},state,a)).join('')+pager;
-    }else if(view.type==='recent-updates'){
-      const a=loadCollection(),prefs=gxt201RecentPrefs(),group=browse205(state,gxt201RecentRows(state,prefs.days,prefs.region)),rows=group.rows,slice=librarySlice(rows,view.listPage);view.listPage=slice.page;
-      topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">近期更新</div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
+    }else if(view.type==='recent-updates'||view.type==='recent-unread'){
+      const unreadOnly=view.type==='recent-unread';
+      const a=loadCollection(),prefs=gxt201RecentPrefs(),group=browse205(state,gxt201RecentRows(state,prefs.days,prefs.region).filter(x=>!unreadOnly||x.isNew&&!x.seen||titleOpenIds.has('u:'+x.fullId)&&view.openedRecent===x.fullId)),rows=group.rows,slice=librarySlice(rows,view.listPage);view.listPage=slice.page;
+      topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">'+(unreadOnly?'近期未读':'近期更新')+'</div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       const filters=(values,key)=>'<div class="gxt-btn-row">'+values.map(([v,label])=>'<button class="gxt-btn '+(prefs[key]===v?'blue':'')+'" data-action="recent-updates-filter" data-key="'+key+'" data-value="'+v+'">'+label+'</button>').join('')+'</div>';
       const pager=libraryPagerHtml(slice,'recent-updates-page');
-      bodyEl.innerHTML=filters([[1,'今天'],[3,'近3天'],[7,'近7天']],'days')+filters([['all','全部'],['en','欧美'],['jp','日本']],'region')+group.html+'<div class="gxt-sub">'+rows.length+' 条 · 已读也保留</div>'+pager+(slice.rows.map(x=>unreadListRowHtml({primary:x,primaryId:x.fullId,ids:[x.fullId]},state,a)).join('')||'<div class="gxt-empty">暂无近期新增</div>')+(slice.rows.length?pager:'');
+      bodyEl.innerHTML=filters([[1,'今天'],[3,'近3天'],[7,'近7天']],'days')+filters([['all','全部'],['en','欧美'],['jp','日本']],'region')+group.html+'<div class="gxt-sub">'+rows.length+(unreadOnly?' 条 · 仅未读':' 条 · 已读也保留')+'</div>'+pager+(slice.rows.map(x=>unreadListRowHtml({primary:x,primaryId:x.fullId,ids:[x.fullId]},state,a)).join('')||'<div class="gxt-empty">暂无近期新增</div>')+(slice.rows.length?pager:'');
     }else if(view.type==='recent'){
       const a=loadCollection();
       topEl.innerHTML=`<div class="gxt-headline"><div class="gxt-title">最近浏览</div><button class="gxt-back" data-action="${view.parent?.type==='more'?'go-more':'back-home'}">${view.parent?.type==='more'?'← 更多':'← 首页'}</button></div>`;
@@ -10141,7 +10154,7 @@ function paintListTitles(candidates,region){
       if(view!==owner)return;
       const live=loadState();
       if(view.type==='detail'&&view.siteTab==='sites')void fillSiteFeeds(entryByKey(live,view.key));
-      if(['library205','unread','unread-record','detail','collection','collection-key','collection-cat','recent','recent-updates','record','cat','home','monitor-review'].includes(view.type))void startUnreadPreviews();else bindDirectPreviews(bodyEl);
+      if(['library205','recent-unread','unread','unread-record','detail','collection','collection-key','collection-cat','recent','recent-updates','record','cat','home','monitor-review'].includes(view.type))void startUnreadPreviews();else bindDirectPreviews(bodyEl);
       queueVisibleMagnets();gxt242AttachNav(live);scheduleMagnetProbes();
     });
     renderNav(state,g);placeTitleModeButton();gxt231NavMagnetFlags();renderedViewKey=nextViewKey;if(bodyEl){if(forceScrollTop){scrollPositions.set(nextViewKey,0);bodyEl.scrollTop=0;forceScrollTop=false;}else bodyEl.scrollTop=scrollPositions.get(nextViewKey)||0;}paintNavTitles();
@@ -10149,7 +10162,8 @@ function paintListTitles(candidates,region){
     if(view.type==='unread'&&view.unreadVisit)view.unreadVisit.lastTop=bodyEl.scrollTop;
     rememberHomePanel(root.style.display==='flex'&&view.type==='home');
     gxt222UpdateHistory();gxt226SavePanel();gxt226RenderedSignature=gxt226StateSignature(state);
-    gxt251UnreadRender=view.type==='unread'?{view,base:gxt251ReadBase(state),rowCount:unreadPage.rows.length}:null;
+    gxt251UnreadRender=['unread','recent-updates','recent-unread','library205'].includes(view.type)
+      ?{view,base:gxt251ReadBase(state),rowCount:unreadPage?.rows.length??bodyEl.querySelectorAll('[data-unread-row]').length}:null;
     if(view.type!=='home'&&view.type!=='cat')gxt249ManagementButtons();
     }finally{entryStats.renderMemo=previousMemo;}
   }
@@ -11765,6 +11779,7 @@ function paintListTitles(candidates,region){
       const article=title.closest('.gxt-unread-list-row');
       if(article){
         if(toggleTitleRow(article)){
+          if(view.type==='recent-unread')view.openedRecent=article.dataset.unreadRow;
           const review=article.hasAttribute('data-review-row'),id=article.dataset.unreadRow||article.dataset.gxt241ReadId||'',url=article.dataset.gxt241ReadUrl||'';
           gxt249AfterPaint(()=>{if(!review)gxt241OpenedRecord(id,url);if(document.hidden||!article.isConnected||!article.classList.contains('gxt-row-open'))return;void startUnreadPreviews();if(article.querySelector?.('[data-feed-preview]'))void startFeedPreviews();if(!review)queueVisibleMagnets();});
         }
@@ -11811,7 +11826,7 @@ function paintListTitles(candidates,region){
       if(action==='open-row-site'){
         const site=el.dataset.site;
         const target=validNavigationEntry(el.dataset.url);
-        if(target){if(!gxt235StartBrowse(target))openUrl(target);return;}
+        if(target){openUrl(target);return;}
         const url=site==='1337'?'https://1337x.to/':site==='javdb'?'https://javdb.com/':site==='sukebei'?'https://sukebei.nyaa.si/':site==='bt4g'?'https://bt4gprx.com/':site==='btsow'?'https://btsow.garden/':'';
         if(url)navOpenUrl(url);
         return;
@@ -11836,8 +11851,8 @@ function paintListTitles(candidates,region){
       if(action==='go-more'){view={type:'more'};render();return;}
       if(action==='go-backup'){const parent=view.type==='more'||view.parent?.type==='more'?{type:'more'}:null;view={type:'backup',...(parent?{parent}:{})};render();return;}
       if(action==='go-collection'){resetCollectionFilters();collectionPage=0;const parent=view.type==='more'||view.parent?.type==='more'?{type:'more'}:view.parent&&['unread','unread-record'].includes(view.parent.type)?view.parent:null;view={type:'collection',...(parent?{parent}:{})};render();return;}
-      if(action==='go-recent-updates'){view={type:'recent-updates',listPage:0,parent:{type:'home'}};forceScrollTop=true;render();return;}
-      if(action==='recent-updates-filter'){const prefs=gxt201RecentPrefs(),k=el.dataset.key,v=k==='days'?Number(el.dataset.value):el.dataset.value;if(k==='days'&&[1,3,7].includes(v)||k==='region'&&['all','en','jp'].includes(v)){prefs[k]=v;if(k==='region')GM_setValue(STORE_KEY+'_browse205_recent-updates','');GM_setValue(STORE_KEY+'_recent_updates_201',prefs);view.listPage=0;forceScrollTop=true;render();}return;}
+      if(action==='go-recent-updates'||action==='go-recent-unread'){view={type:action.slice(3),listPage:0,parent:{type:'home'}};forceScrollTop=true;render();return;}
+      if(action==='recent-updates-filter'){const prefs=gxt201RecentPrefs(),k=el.dataset.key,v=k==='days'?Number(el.dataset.value):el.dataset.value;if(k==='days'&&[1,3,7].includes(v)||k==='region'&&['all','en','jp'].includes(v)){prefs[k]=v;if(k==='region')GM_setValue(STORE_KEY+'_browse205_'+view.type,'');GM_setValue(STORE_KEY+'_recent_updates_201',prefs);view.listPage=0;forceScrollTop=true;render();}return;}
       if(action==='recent-updates-page'){view.listPage=(Number(view.listPage)||0)+Number(el.dataset.delta);forceScrollTop=true;render();return;}
       if(action==='go-recent'){const parent=view.type==='more'||view.parent?.type==='more'?{type:'more'}:null;view={type:'recent',listPage:0,...(parent?{parent}:{})};render();return;}
       if(action==='recent-clear'){if(confirm('清空最近浏览？不会删除资料。')){const a=loadCollection();a.recent=[];saveCollection(a);render();}return;}
@@ -11870,7 +11885,7 @@ function paintListTitles(candidates,region){
       if(action==='collection-filter'){collectionStatus=el.dataset.status;collectionPage=0;if(bodyEl)bodyEl.scrollTop=0;render();return;}
       if(action==='collection-batch'){collectionBatch=!collectionBatch;collectionSelected.clear();render();return;}
       if(action==='collection-select'){const id=el.dataset.id;if(collectionSelected.has(id))collectionSelected.delete(id);else collectionSelected.add(id);render();return;}
-      if(action==='collection-select-all'){const state=loadState();for(const x of collectionFiltered(state,loadCollection(),view.key||'',view.catId||''))collectionSelected.add(x.id);render();return;}
+      if(action==='collection-select-all'){const state=loadState();const rows=collectionFiltered(state,loadCollection(),view.key||'',view.catId||'');for(const x of (view.type==='collection'?browse205(state,keepHighestResolution(rows)).rows:rows))collectionSelected.add(x.id);render();return;}
       if(action==='collection-batch-link'){if(!collectionSelected.size)return toast('请先选择收藏');view={type:'collection-link',parent:view};render();return;}
       if(action==='collection-link-save'){const state=loadState(),a=loadCollection(),keys=[...root.querySelectorAll('[name="gxt-bulk-key"]:checked')].map(x=>x.value).filter(k=>entryByKey(state,k));if(!keys.length)return toast('请选择关联分类');if([...collectionSelected].some(id=>has(a.items,id)&&new Set([...a.items[id].keys,...keys]).size>200))return toast('每条资料最多关联 200 项');for(const id of collectionSelected)if(has(a.items,id)){a.items[id].keys=[...new Set([...a.items[id].keys,...keys])];a.items[id].updatedAt=Date.now();}saveCollection(a);collectionSelected.clear();collectionBatch=false;recordBack();return;}
       if(action==='collection-batch-delete'||action==='collection-batch-status'){collectionBulk(action);return;}

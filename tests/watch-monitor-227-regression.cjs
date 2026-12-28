@@ -24,7 +24,7 @@ vm.runInContext([take('  function toggleTitleRow(row){','  function openAvsoxCar
 const call=(n,...a)=>{ctx.args=a;return vm.runInContext(n+'(...args)',ctx)};
 let n=0;function test(label,f){f();console.log('PASS',label);n++}
 const event=(target)=>({target,preventDefault(){this.prevented=true},stopPropagation(){},stopImmediatePropagation(){this.stopped=true}});
-ctx.gxt249AfterPaint=fn=>fn();
+ctx.view={type:'monitor-review'};ctx.gxt249AfterPaint=fn=>fn();
 call('bindTitleExpand');
 test('capture forwards review title without requiring a data-action button',()=>{const e=event(nested);callbacks.click(e);assert(e.prevented&&e.stopped);assert(article.classList.contains('gxt-row-open'));assert.equal(previews,1);assert.equal(magnets,0);callbacks.click(event(nested));assert(!article.classList.contains('gxt-row-open'));});
 test('selection prevents opening review title',()=>{selected=true;callbacks.click(event(title));assert(!article.classList.contains('gxt-row-open'));assert.equal(previews,1);selected=false;});
