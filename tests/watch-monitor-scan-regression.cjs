@@ -116,14 +116,15 @@ test('exact prior file remains covered under changed labels',()=>{const s=base()
   call('mergeResults',st,entry,result.results,false,sourceName,result.coverage);
   assert.equal(st.jpScanSnapshots[sk].gapDeepAt,time-1000);assert.equal(st.jpScanSnapshots[sk].at,previous);assert.deepEqual(arr(st.jpScanSnapshots[sk].gapIds),['1337x:a','1337x:b']);
   assert(st.items['1337x:4'].monitorReview);console.log('PASS 241 changed prefix defers redundant historical walk but keeps review and original anchors');count++;
-  st.jpScanSnapshots[sk].gapDeepAt=time-86400001;tr=call('newCoverageTracker',st,entry,sourceName,st.jpScanSnapshots[sk].queryKey);assert(!tr.add([row(4),row(1),row(2)]).deferred);
+  st.jpScanSnapshots[sk].gapDeepAt=time-86400001;tr=call('newCoverageTracker',st,entry,sourceName,st.jpScanSnapshots[sk].queryKey);assert(tr.add([row(4),row(1),row(2)]).deferred);
   st.jpScanSnapshots[sk].gapDeepAt=time-1000;st.jobs.en={mode:'coverage'};tr=call('newCoverageTracker',st,entry,sourceName,st.jpScanSnapshots[sk].queryKey);assert(!tr.add([row(4),row(1),row(2)]).deferred);
-  console.log('PASS 241 daily or explicit deep check bypasses cooldown');count++;
+  console.log('PASS 211 aged gap remains deferred until explicit deep check');count++;
   delete st.jobs.en;st.jpScanSnapshots[sk].queryKey=call('scanQueryKey',entry,sourceName);let reads=0;
   result=await call('fetchListed',entry,st,sourceName,async()=>{reads++;return [row(4),row(1),row(2)]});
   assert.equal(reads,1);assert(result.coverage.deferred);assert.match(result.coverage.reason,/历史覆盖缺口保留/);
   console.log('PASS 241 listed source reports deferred coverage accurately');count++;
  }
+ await require('./stability211.cjs')({context,call,makeState,pageDoc,pageUrl,row,k,sk,entry,previous,time,store:gxt244Store,baseline:process.env.MEASURE_BASE==='1'});
  console.log('PASS '+count+' offline regression scenarios');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

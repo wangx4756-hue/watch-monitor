@@ -5200,11 +5200,11 @@
     if(!work||!id||!/^https?:$/.test(u.protocol)||!/(^|\.)(?:x?1337x)\.(?:to|st|ws|eu|se|cc|pro)$/i.test(u.hostname))return null;
     const values=resolutionValues(item.title),res=values.size===1?[...values][0]:0;
     // Resolution unknown is still a real candidate; rank below labeled versions.
-    return {source:'1337x',region:'en',id,title:String(item.title),url:u.href,date:String(item.date||''),size:String(item.size||''),sizeBytes:gxt236RowSize(item),seeds:Number(item.seeds)||0,res};
+    return {source:'1337x',region:'en',id,title:String(item.title),url:u.href,date:String(item.date||''),size:String(item.size||''),sizeBytes:gxt236RowSize(item),seeds:/^\d+$/.test(String(item.seeds??'').trim())?Number(item.seeds):null,res};
   }
   function gxt245Compare(a,b){
     if(!b)return a?1:0;if(!a)return -1;
-    return (a.res||0)-(b.res||0)||(a.sizeBytes||0)-(b.sizeBytes||0)||Number(a.source==='1337x')-Number(b.source==='1337x')||(a.seeds||0)-(b.seeds||0);
+    return (a.res||0)-(b.res||0)||(a.sizeBytes||0)-(b.sizeBytes||0)||Number(a.source==='1337x')-Number(b.source==='1337x')||(a.seeds!=null&&b.seeds!=null?a.seeds-b.seeds:0);
   }
   function gxt245StoreKey(id){return 'gxt247-best:'+id;}
   function gxt247LegacyId(item){return gxt244EnTitle(item?.title)?.id||gxt245WorkId(item);}
@@ -10331,6 +10331,7 @@ function paintListTitles(candidates,region){
 
   // Diagnostic only: bounded, in-memory, no query, URL path, body, headers or credentials retained.
   const gxt208RequestLog=[];
+  let scanRequests211=0;
   function gxt208BeginRequest(url,method,transport){
     let host='';try{host=new URL(url,location.href).hostname;}catch{}
     const started=Date.now();let recorded=false;
@@ -10391,6 +10392,7 @@ function paintListTitles(candidates,region){
         if(scanRequest)activeAbort=abort;signal?.addEventListener('abort',abort,{once:true});
         timer=setTimeout(()=>{finish(new RequestError('请求超时',u.href,'TIMEOUT'));try{req?.abort();}catch{}},timeout);
         try{
+          if(scanRequest)scanRequests211++;
           req=GM_xmlhttpRequest({method:'GET',url:u.href,timeout,
             headers:{Accept:['api.knaben.org','bitsearch.eu'].includes(u.hostname)?'application/json':'text/html,application/xhtml+xml',...pageFetchHeaders(u.hostname),...(u.hostname==='r.jina.ai'?{'X-Return-Format':'html'}:{})},
             onload:r=>finish(null,{status:r.status,ok:r.status>=200&&r.status<300,text:r.responseText||'',url:r.finalUrl||u.href,headers:r.responseHeaders||''}),
@@ -10408,6 +10410,7 @@ function paintListTitles(candidates,region){
     let timedOut=false;
     const timer=setTimeout(()=>{timedOut=true;controller.abort();},timeout);
     try{
+      if(scanRequest)scanRequests211++;
       const res=await fetch(u.href,{credentials:'include',headers:{Accept:'text/html,application/xhtml+xml',...pageFetchHeaders(u.hostname)},signal:controller.signal});
       const content=await res.text();
       record(res.status===0?'未获得 HTTP 响应':'收到 HTTP 响应',res.status,'content-type: '+(res.headers.get('content-type')||''),content.length);
@@ -10512,16 +10515,18 @@ function paintListTitles(candidates,region){
     out.rawCount=source.length;out.unparsedRows=unparsed;out.duplicateRows=duplicates;
     return out;
   }
-  function avsoxPost(url,body,token,extra,timeout=15000,signal=null){
+  function avsoxPost(url,body,token,extra,timeout=15000,signal=null,scanRequest=false){
     if(signal?.aborted)return Promise.reject(cancelled());
+    if(scanRequest&&(stopScan||scanning&&(checkRemoteStop()||!ownsLease())))return Promise.reject(cancelled());
     const record=gxt208BeginRequest(url,'POST','GM');
     return new Promise((resolve,reject)=>{
       if(typeof GM_xmlhttpRequest!=='function'){record('跨域接口不可用');reject(new RequestError('浏览器不支持跨域请求',url,'CROSS_ORIGIN'));return;}
       let done=false,req;
-      const finish=(err,result)=>{if(done)return;done=true;clearTimeout(timer);if(err)record(gxt208ErrorOutcome(err));signal?.removeEventListener('abort',abort);try{req&&req.abort();}catch{} err?reject(err):resolve(result);};
+      const finish=(err,result)=>{if(done)return;done=true;clearTimeout(timer);if(scanRequest&&activeAbort===abort)activeAbort=null;if(err)record(gxt208ErrorOutcome(err));signal?.removeEventListener('abort',abort);try{req&&req.abort();}catch{} err?reject(err):resolve(result);};
       const abort=()=>finish(cancelled());signal?.addEventListener('abort',abort,{once:true});
       const timer=setTimeout(()=>finish(new RequestError('请求超时',url,'TIMEOUT')),timeout);
       try{
+        if(scanRequest){activeAbort=abort;scanRequests211++;}
         req=GM_xmlhttpRequest({method:'POST',url,data:body,timeout,headers:{'Content-Type':'application/json','Accept':'application/json','X-Requested-With':'XMLHttpRequest','X-CSRF-Token':token||'',...(extra||{})},
           onload:r=>{record(r.status===0?'未获得 HTTP 响应':'收到 HTTP 响应',r.status,r.responseHeaders||'',typeof r.responseText==='string'?r.responseText.length:null);let data=null;try{data=JSON.parse(r.responseText||'');}catch{}finish(null,{status:r.status,ok:r.status>=200&&r.status<300,data});},
           onerror:e=>{record('请求失败，原因未确认',typeof e?.status==='number'?e.status:null,e?.responseHeaders||'');finish(new RequestError('AVSOX 搜索失败',url,'NETWORK'));},
@@ -10549,15 +10554,15 @@ function paintListTitles(candidates,region){
     });
     return avsoxRows(payload.data);
   }
-  async function loadAvsoxPage(keyword,page){
+  async function loadAvsoxPage(keyword,page,scanRequest=false){
     const word=cleanWatchKeyword(keyword);
     if(!word)return [];
     const home='https://avsox.shop/cn/search/'+encodeURIComponent(word);
-    const pageRes=await fetchWithTimeout(home,15000,false);
+    const pageRes=await fetchWithTimeout(home,15000,scanRequest);
     if(pageRes.status===401||pageRes.status===403||pageRes.status===429)throw new RequestError('AVSOX 需要验证',home,'VERIFY');
     if(!pageRes.ok)throw new RequestError('HTTP '+(pageRes.status||''),home,'HTTP');
     const token=(String(pageRes.text||'').match(/name="csrf-token" content="([^"]+)"/)||[])[1]||'';
-    const posted=await avsoxPost('https://avsox.shop/javu/data/api/search',JSON.stringify([{search:word,lang:'cn'},AVSOX_PAGE_SIZE,Math.max(1,page||1)]),token);
+    const posted=await avsoxPost('https://avsox.shop/javu/data/api/search',JSON.stringify([{search:word,lang:'cn'},AVSOX_PAGE_SIZE,Math.max(1,page||1)]),token,null,15000,null,scanRequest);
     const payload=posted.data;
     if(!posted.ok||!payload||payload.code!==200||!Array.isArray(payload.data))throw new RequestError('AVSOX 搜索没有返回列表',home,'PARSE');
     rememberAvsoxResources(payload.data);
@@ -10608,7 +10613,7 @@ function paintListTitles(candidates,region){
   }
   async function fetchAvsox(entry,state){
     const keyword=sourceKeyword(entry,'avsox');
-    return fetchListed(entry,state,'avsox',async page=>loadAvsoxPage(keyword,page));
+    return fetchListed(entry,state,'avsox',async page=>loadAvsoxPage(keyword,page,true));
   }
   function parseAvsox(doc,base){
     return parseList(doc,'a.movie-box[href*="/movie/"], a[href*="/movie/"]',box=>{
@@ -10729,7 +10734,7 @@ function paintListTitles(candidates,region){
     const target=new Set(history.target),needed=Math.min(2,target.size);
     const first=!hasScanSourceBaseline(state,entry,source);
     const limit=scanPageBudget(state,entry,history),results=new Map();
-    let deferred=false;
+    let deferred=false,recentIds=[],resume=null,cursor=null;
     let pages=0,headIds=[],overlap=0,joined=false,unparsedRows=0,rawRows=0,duplicateRows=0,filteredRows=0;
     const anchors=history.target,positions=new Map(anchors.map((id,i)=>[id,i]));
     function add(page){
@@ -10748,58 +10753,138 @@ function paintListTitles(candidates,region){
       const tail=pageIds.slice(-Math.max(3,Math.ceil(pageIds.length/3)));
       joined=!!needed&&overlap>=needed&&stable&&tail.some(id=>target.has(id));
       const previousHead=history.snapshot?.partialHeadIds;
-      const explicit=['coverage','single','failed'].includes(state.jobs?.[scopeFor(entry)]?.mode);
-      const deepAt=Number(history.snapshot?.gapDeepAt||history.snapshot?.checkedAt)||Date.now();
+      const explicit=state.jobs?.[scopeFor(entry)]?.mode==='coverage';
       const sameHead=Array.isArray(previousHead)&&previousHead.length>0&&previousHead.length===pageIds.length&&previousHead.every((id,i)=>id===pageIds[i]);
       // A new prefix is safe to defer only if >=2 contiguous records of the old
       // head reach the current tail, so every newly visible item is collected.
-      const overlapStart=Array.isArray(previousHead)?pageIds.indexOf(previousHead[0]):-1;
-      const suffix=overlapStart>=0?pageIds.slice(overlapStart):[];
+      const recentWindow=pages===1?pageIds:[...results.keys()];
+      const overlapStart=Array.isArray(previousHead)?recentWindow.indexOf(previousHead[0]):-1;
+      const suffix=overlapStart>=0?recentWindow.slice(overlapStart):[];
       const extendsHead=suffix.length>=2&&suffix.every((id,i)=>id===previousHead[i])&&overlapStart>0;
-      const samePartialHead=pages===1&&!explicit&&!first&&!history.queryChanged&&!joined&&history.snapshot?.gap&&Number(history.snapshot.gapAttempts)>=2&&Date.now()-deepAt<86400000&&!unparsedRows&&(sameHead||extendsHead);
+      const validHead=!first&&!history.queryChanged&&!joined&&history.snapshot?.gap&&!unparsedRows;
+      const samePartialHead=validHead&&!explicit&&(pages===1&&sameHead||extendsHead);
+      if(samePartialHead&&extendsHead)recentIds=previousHead;
+      if(pages===1&&validHead&&explicit&&sameHead)resume=history.snapshot.gapCursor;
       deferred=!!samePartialHead;
       return {added:results.size-before,empty:page.length===0,reordered:!!needed&&overlap>=needed&&!stable&&tail.some(id=>target.has(id)),deferred:!!samePartialHead,stop:first||history.queryChanged||!needed||joined||samePartialHead};
     }
     function finish(reason=''){
-      const gap=(!first&&!history.queryChanged&&needed>0&&!joined)||unparsedRows>0||filteredRows>0&&!results.size;
+      const gap=(!results.size&&history.verifiedTarget.length>0)||(!first&&!history.queryChanged&&needed>0&&!joined)||unparsedRows>0||filteredRows>0&&!results.size;
       const details=[reason,unparsedRows?unparsedRows+' 条未解析':'',filteredRows&&!results.size?'筛选后无匹配结果':''].filter(Boolean);
       if(gap&&!details.length)details.push('未充分接上历史记录');
       const coverage={pages,rows:results.size,rawRows,duplicateRows,filteredRows,unparsedRows,headIds,overlap,gap,
         reason:gap?details.join('；'):'',gapIds:gap?anchors:[],queryKey,queryChanged:history.queryChanged,limit,
-        first,joined,deferred,priorIds:anchors};
+        first,joined,deferred,recentIds,gapCursor:gap&&!unparsedRows?cursor:null,priorIds:anchors};
       return {results:[...results.values()],source,coverage};
     }
-    return {add,finish,limit};
+    // Only a manual coverage run may skip previously committed pages. Recheck
+    // the boundary after page one and restart at page two if it moved.
+    function boundary(){
+      return resume&&Number.isSafeInteger(resume.page)&&resume.page>2&&Array.isArray(resume.ids)?resume:null;
+    }
+    function remember(page,rows,url=''){
+      if(rows.length&&!unparsedRows)cursor={page,ids:rows.map(resultId),url};
+    }
+    return {add,finish,limit,boundary,remember};
+  }
+  function safePage211(first,next,source){
+    const a=searchPageIdentity(first,source),b=searchPageIdentity(next,source);
+    if(!a||!b||a.signature!==b.signature||b.page<2)return false;
+    const u=new URL(next);
+    return u.origin===new URL(first).origin&&!u.username&&!u.password;
   }
   async function fetchScanPages(entry,state,source,initialUrl,parser){
-    const tracker=newCoverageTracker(state,entry,source,scanQueryKey(entry,source,initialUrl));
-    let requested=initialUrl,reason='',qualityNext='',qualityPages=0;const qualityRows=[];const qualitySeries=source==='1337x'&&entry.catId==='en_series',calibrate=qualitySeries&&!gxt244TargetRecord(entry);
+    const query=scanQueryKey(entry,source,initialUrl),tracker=newCoverageTracker(state,entry,source,query);
+    const series=source==='1337x'&&entry.catId==='en_series';
+    let requested=initialUrl,reason='',next='',boundary=null,restart='',historyPages=0;
+    const qualityRows=[],visited=new Set();
+    let clean=true;
     for(let pageNo=1;requested&&pageNo<=tracker.limit;pageNo++){
+      if(pageNo>1){
+        setProgress(entry.name+' · 正在补查第 '+searchPageIdentity(requested,source).page+' 页');
+        await pauseScan(1700+Math.random()*1100);if(stopScan)throw cancelled();
+        historyPages++;
+      }
       const {doc,url}=await fetchHtml(requested,true);
       if(!sameScanPage(requested,url,source))throw new RequestError('搜索词、排序或页码发生变化，旧库未修改',requested,'SEARCH_REDIRECT');
-      const parsed=parser(doc,url);if(source==='1337x'&&!parsed.unparsedRows&&typeof gxt245IndexScanPage==='function')gxt245IndexScanPage(url,parsed,false,nextScanPage(doc,url,source));if(qualitySeries){qualityRows.push(...parsed);if(!parsed.unparsedRows)qualityPages++;qualityNext=nextScanPage(doc,url,source);gxt244RememberTarget(entry,qualityRows,qualityPages,false);}
+      const parsed=parser(doc,url);
+      if(boundary){
+        const moved=parsed.unparsedRows||JSON.stringify(parsed.map(resultId))!==JSON.stringify(boundary.ids);
+        boundary=null;
+        if(moved){requested=restart;continue;}
+      }
+      visited.add(requested);next=nextScanPage(doc,url,source);
+      if(source==='1337x'&&!parsed.unparsedRows&&typeof gxt245IndexScanPage==='function')gxt245IndexScanPage(url,parsed,false,next);
+      if(series){qualityRows.push(...parsed);if(parsed.unparsedRows||!parsed.length)clean=false;}
       const step=tracker.add(parsed);
       if(step.deferred){reason='近期首页衔接正常，历史覆盖缺口保留；可手动补查覆盖不足';break;}
       if(step.stop)break;
       if(step.reordered){reason='历史记录位置发生重排，无法可靠确认覆盖';break;}
       if(pageNo>1&&!step.added){reason='后续页没有不同记录，可能重复返回同一页';break;}
-      const next=nextScanPage(doc,url,source);
       if(!next){reason='未充分接上历史记录，未识别到下一页';break;}
-      if(pageNo>=tracker.limit){reason='达到本次安全翻页上限 '+tracker.limit+' 页，仍未接上历史';break;}
-      setProgress(entry.name+' · 正在补查第 '+(pageNo+1)+' 页');
-      await pauseScan(1700+Math.random()*1100);if(stopScan)throw cancelled();
-      requested=next;
-    }
-    const outcome=tracker.finish(reason);
-    if(calibrate&&!gxt244TargetRecord(entry)&&!reason){
-      const visited=new Set([initialUrl,requested]);while(qualityNext&&qualityPages<10&&!gxt244TargetRecord(entry)&&!visited.has(qualityNext)){
-        visited.add(qualityNext);setProgress(entry.name+' · 首次画质核对 '+(qualityPages+1)+'/10');
-        await pauseScan(1700+Math.random()*1100);if(stopScan)throw cancelled();
-        try{const page=await fetchHtml(qualityNext,true);if(!sameScanPage(qualityNext,page.url,source))break;const rows=parser(page.doc,page.url);const ids=new Set(qualityRows.map(resultId));if(!rows.length||rows.unparsedRows||!rows.some(row=>!ids.has(resultId(row))))break;qualityRows.push(...rows);qualityPages++;qualityNext=nextScanPage(page.doc,page.url,source);gxt244RememberTarget(entry,qualityRows,qualityPages,false);if(typeof gxt245IndexScanPage==='function')gxt245IndexScanPage(page.url,rows,true,qualityNext);}catch(e){if(stopScan)throw e;break;}
+      if(pageNo>=tracker.limit){
+        tracker.remember(searchPageIdentity(url,source).page,parsed,url);
+        reason='达到本次安全翻页上限 '+tracker.limit+' 页，仍未接上历史';break;
       }
-      gxt244RememberTarget(entry,qualityRows,qualityPages,qualityPages>=10);
+      const saved=pageNo===1&&tracker.boundary();
+      if(saved&&safePage211(initialUrl,saved.url,source)&&searchPageIdentity(saved.url,source).page===saved.page){
+        boundary=saved;restart=next;requested=saved.url;
+      }else requested=next;
+    }
+    const outcome=tracker.finish(reason),stats=outcome.coverage;
+    stats.historyPages=historyPages;stats.qualityPages=0;
+    if(series&&clean){
+      gxt244RememberTarget(entry,qualityRows,visited.size,false);
+      if(!stats.gap&&!gxt244TargetRecord(entry)&&!historyPages){
+        await checkQuality211(entry,query,initialUrl,qualityRows,next,stats,parser);
+      }
     }
     return outcome;
+  }
+  // A completed sample is independent of whether it justified lowering the
+  // target. Store only compact evidence, never merge calibration rows into NEW.
+  async function checkQuality211(entry,query,first,rows,next,stats,parser){
+    const key='gxt211-quality:'+JSON.stringify([keyOf(entry),query]);
+    const old=GM_getValue(key,{})||{};
+    if(old.done){stats.qualityState='cached';return;}
+    if(old.retryAfter>Date.now()){stats.qualityState='cooldown';return;}
+    const initialRows=rows.length;
+    let pages=1,failures=Number(old.failures)||0;
+    if(next&&old.pages>1&&old.pages<10&&Array.isArray(old.rows)&&safePage211(first,old.next,'1337x')){
+      pages=old.pages;next=old.next;rows.push(...old.rows);
+    }
+    const ids=new Set(rows.map(resultId)),visited=new Set([first]);
+    const save=(done,failed=false)=>{
+      const rec={done,pages,failures:failed?failures+1:0};
+      if(!done){
+        rec.next=next;rec.rows=rows.slice(initialRows).map(({id,title,source})=>({id,title,source}));
+        if(failed)rec.retryAfter=Date.now()+[3600000,86400000,604800000][Math.min(2,failures)];
+      }
+      try{GM_setValue(key,rec);}catch(err){console.warn('[gxt] quality checkpoint',err);}
+    };
+    stats.qualityState=failures?'retry':pages>1?'resume':'first';
+    while(next&&pages<10&&!gxt244TargetRecord(entry)){
+      if(visited.has(next)||!safePage211(first,next,'1337x')){save(false,true);stats.qualityFailed=true;return;}
+      visited.add(next);setProgress(entry.name+' · '+(failures?'重试':pages>1?'继续':'首次')+'画质核对 '+(pages+1)+'/10');
+      await pauseScan(1700+Math.random()*1100);if(stopScan)throw cancelled();
+      try{
+        stats.qualityPages++;
+        const page=await fetchHtml(next,true);
+        if(!sameScanPage(next,page.url,'1337x'))throw Error('page mismatch');
+        const batch=parser(page.doc,page.url);
+        if(!batch.length||batch.unparsedRows||!batch.some(r=>!ids.has(resultId(r))))throw Error('invalid sample');
+        rows.push(...batch);for(const r of batch)ids.add(resultId(r));
+        pages++;next=nextScanPage(page.doc,page.url,'1337x');
+        gxt244RememberTarget(entry,rows,pages,false);
+        if(typeof gxt245IndexScanPage==='function')gxt245IndexScanPage(page.url,batch,true,next);
+        if(next&&pages<10)save(false);
+      }catch(err){
+        if(stopScan||err.code==='STOP')throw err;
+        save(false,true);stats.qualityFailed=true;return;
+      }
+    }
+    gxt244RememberTarget(entry,rows,pages,pages>=10);
+    save(true);
   }
   async function fetch1337(entry,state){return fetchScanPages(entry,state,'1337x',mainSearchUrl(entry),parse1337);}
   async function fetchEn(entry,state){
@@ -10853,20 +10938,28 @@ function paintListTitles(candidates,region){
   }
   async function fetchListed(entry,state,source,loadPage){
     const tracker=newCoverageTracker(state,entry,source,scanQueryKey(entry,source));
-    let reason='';
+    let reason='',pageIndex=1,boundary=null,requests=0;
     for(let page=1;page<=tracker.limit;page++){
-      const rows=await loadPage(page),step=tracker.add(rows);
+      const rows=await loadPage(pageIndex);requests++;
+      if(boundary){
+        const moved=rows.unparsedRows||JSON.stringify(rows.map(resultId))!==JSON.stringify(boundary.ids);
+        boundary=null;
+        if(moved){pageIndex=2;await pauseScan(1700);if(stopScan)throw cancelled();continue;}
+      }
+      const step=tracker.add(rows);
       if(step.deferred){reason='近期首页衔接正常，历史覆盖缺口保留；可手动补查覆盖不足';break;}
       if(step.stop)break;
       if(step.reordered){reason='历史记录位置发生重排，无法可靠确认覆盖';break;}
       if(source==='bt4g'){reason='该来源只返回一批列表，无法继续翻页核对';break;}
       if(step.empty&&!Number(rows.filteredRows)){reason='未接上历史结果，后续列表为空';break;}
       if(page>1&&!step.added&&!Number(rows.filteredRows)){reason='后续页没有不同记录';break;}
-      if(page>=tracker.limit){reason='达到本次安全翻页上限 '+tracker.limit+' 页，仍未接上历史';break;}
-      setProgress(entry.name+' · 正在补查第 '+(page+1)+' 页');
+      if(page>=tracker.limit){tracker.remember(pageIndex,rows);reason='达到本次安全翻页上限 '+tracker.limit+' 页，仍未接上历史';break;}
+      boundary=page===1?tracker.boundary():null;
+      pageIndex=boundary?boundary.page:pageIndex+1;
+      setProgress(entry.name+' · 正在补查第 '+pageIndex+' 页');
       await pauseScan(1700+Math.random()*1100);if(stopScan)throw cancelled();
     }
-    return tracker.finish(reason);
+    const outcome=tracker.finish(reason);outcome.coverage.historyPages=requests-1;return outcome;
   }
   async function fetchBt4g(entry,state){
     const keyword=sourceKeyword(entry,'bt4g');
@@ -10962,19 +11055,20 @@ function paintListTitles(candidates,region){
   function scanFreshGuard(state,entry,results,first,now,sourceHint='',coverage={}){
     const k=keyOf(entry),source=results[0]?.source||sourceHint||(entry.region==='en'?'1337x':!isFc2(entry)?'javdb':'');
     const snapKey=k+'::'+source,history=sourceHistory(state,entry,source,coverage.queryKey),snapshot=history.snapshot;
-    const previousIds=Array.isArray(coverage.priorIds)?coverage.priorIds:history.target;
+    const recent=coverage.deferred&&coverage.recentIds?.length>=2&&snapshot?.checkedAt;
+    const previousIds=recent?coverage.recentIds:Array.isArray(coverage.priorIds)?coverage.priorIds:history.target;
     const strict=entry.region==='jp'&&isFc2(entry);
     const info=state.scanInfo[k],priorSameSource=info?.source===source||(!info?.source&&source===(entry.region==='en'?'1337x':'javdb'));
     // Zero explicitly means a previous incomplete initial baseline.
     const lastCheck=snapshot?Number(snapshot.at)||0:priorSameSource?Number(info?.lastSuccess)||0:0;
-    const previousDay=scanDay(lastCheck),today=scanDay(now),oldIds=new Set(previousIds);
+    const previousDay=scanDay(recent||lastCheck),today=scanDay(now),oldIds=new Set(previousIds);
     const anchor=results.findIndex(r=>oldIds.has(resultId(r)));
     const common=results.filter(r=>oldIds.has(resultId(r))).map(resultId);
     const positions=new Map(previousIds.map((id,i)=>[id,i]));
     const stableOrder=common.every((id,i)=>i===0||positions.get(common[i-1])<positions.get(id));
     const dates=results.map(r=>monitorDay(r.date)).filter(Boolean);
     const sorted=dates.every((day,i)=>i===0||dates[i-1]>=day);
-    const headProof=!!snapshot&&!coverage.gap&&sorted&&stableOrder&&oldIds.size>0&&common.length>=Math.min(2,oldIds.size)&&anchor>=0;
+    const headProof=!!snapshot&&(!coverage.gap||recent)&&sorted&&stableOrder&&oldIds.size>0&&common.length>=Math.min(2,oldIds.size)&&anchor>=0;
     const decide=(r,i)=>{
       const day=monitorDay(r.date),beforeAnchor=headProof&&i<anchor;
       const decision=(kind,reason)=>({kind,reason,day,from:lastCheck});
@@ -10983,7 +11077,7 @@ function paintListTitles(candidates,region){
       if(day>today)return decision('review','日期晚于今天');
       if(coverage.queryChanged||history.queryChanged)return decision('review','搜索条件改变，不能直接沿用旧扫描位置');
       if(!previousDay)return decision('review','缺少完整的上次成功扫描时间');
-      if(coverage.gap)return decision('review','本次历史覆盖或解析不完整，保留待补查');
+      if(coverage.gap&&!(recent&&beforeAnchor))return decision('review','本次历史覆盖或解析不完整，保留待补查');
       if(day&&day<previousDay)return decision(!headProof||beforeAnchor?'review':'old',!headProof?'较旧日期且历史位置未确认':beforeAnchor?'较旧日期但在历史结果之前':'已接上历史且早于扫描日期');
       if(strict){
         if(!day)return decision('review','发布日期缺失或无法确认');
@@ -11047,6 +11141,9 @@ function paintListTitles(candidates,region){
       }else{
         // Scanned metadata must never overwrite a user's local read decision.
         const it={...existing,...r,fullId,seen:existing.seen,isNew:existing.seen===true?false:existing.isNew};
+        for(const field of ['date','size','seeds','cover','magnet','url']){
+          if((it[field]==null||it[field]==='')&&existing[field]!=null)it[field]=existing[field];
+        }
         const pending=existing.monitorReview;
         const promote=clearField=>{
           if(duplicateReason||(guard.strict&&d.kind!=='new')){
@@ -11082,7 +11179,8 @@ function paintListTitles(candidates,region){
       const gap=!!coverage.gap;
       const checkpointIds=gap?(oldAnchor.length?oldAnchor:headIds):headIds;
       state.jpScanSnapshots[guard.snapKey]={at:gap?guard.lastCheck:now,checkedAt:now,
-        ids:checkpointIds,gapIds:gap?oldAnchor:[],partialHeadIds:gap?headIds:[],
+        ids:checkpointIds,gapIds:gap?oldAnchor:[],partialHeadIds:gap?(headIds.length&&!coverage.unparsedRows?headIds:prior?.partialHeadIds||[]):[],
+        gapCursor:gap?(coverage.gapCursor||(coverage.deferred&&JSON.stringify(prior?.partialHeadIds)===JSON.stringify(headIds)?prior?.gapCursor:null)):null,
         gap,reason:coverage.reason||'',historicalGap:prior?.historicalGap||null,gapAttempts:gap?(coverage.deferred?Number(prior?.gapAttempts)||2:Math.min(3,(Number(prior?.gapAttempts)||0)+1)):0,
         gapDeepAt:gap?(coverage.deferred?Number(prior?.gapDeepAt||prior?.checkedAt)||now:now):0,
         queryKey:gap&&guard.history.queryChanged?prior?.queryKey||'':coverage.queryKey||prior?.queryKey||''};
@@ -11292,6 +11390,7 @@ function paintListTitles(candidates,region){
           job.cursor++;job.skipped=(job.skipped||0)+1;saveState(before);lastJob=job;continue;
         }
         setProgress(`正在扫描 ${scopeLabel(scope)} ${job.cursor+1}/${job.keys.length}\n${e.name}\n${e.region==='jp'&&isFc2(e)?'按来源检查新增 / 首次静默建库':before.baselineKeys[k]?'检查新增':'首次：静默建底库（不标 NEW）'}`);
+        const requestStart=scanRequests211;
         let results,source='',fallbackReason='',coverage={};
         const fc2=e.region==='jp'&&isFc2(e);
         try{
@@ -11301,16 +11400,20 @@ function paintListTitles(candidates,region){
           if(stopScan||err.code==='STOP'||checkRemoteStop())break;
           if(!ownsLease()){requestStop(true);break;}
           const current=loadState();
+          const failedJob=current.jobs[scope];
+          if(!failedJob||failedJob.createdAt!==job.createdAt||failedJob.keys[failedJob.cursor]!==k)throw new Error('扫描任务已变化');
+          failedJob.networkRequests=(failedJob.networkRequests||0)+scanRequests211-requestStart;
+          failedJob.failedAttempts=(failedJob.failedAttempts||0)+1;
           current.scanInfo[k]={...current.scanInfo[k],status:'failed',lastAttempt:Date.now(),error:err.message||String(err)};
           current.lastError=e.name+': '+(err.message||String(err));
           saveState(current);
           console.warn('[gxt]',e.name,err);
           const decision=await askScanFailure(e,err);
           if(decision==='stop'||stopScan||checkRemoteStop())break;
-          if(decision==='retry')continue;
           if(!ownsLease()){requestStop(true);break;}
           const after=loadState(),j=after.jobs[scope];
-          if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
+          if(!j||j.createdAt!==job.createdAt||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
+          if(decision==='retry'){j.retries=(j.retries||0)+1;saveState(after);continue;}
           j.cursor++;j.failed=(j.failed||0)+1;j.failedNames=[...(Array.isArray(j.failedNames)?j.failedNames:[]),e.name];
           saveState(after);lastJob=j;
           if(pendingCount(j))await pauseScan(1700);
@@ -11319,10 +11422,14 @@ function paintListTitles(candidates,region){
         if(stopScan||checkRemoteStop())break;
         if(!ownsLease()){requestStop(true);break;}
         const current=loadState(),j=current.jobs[scope],entry=entryByKey(current,k);
-        if(!j||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
+        if(!j||j.createdAt!==job.createdAt||j.keys[j.cursor]!==k)throw new Error('扫描任务已变化');
         if(entry){
           const first=!hasScanSourceBaseline(current,entry,source);
           const merged=mergeResults(current,entry,results,first,source,coverage);
+          j.networkRequests=(j.networkRequests||0)+scanRequests211-requestStart;
+          j.qualityPages=(j.qualityPages||0)+(coverage.qualityPages||0);
+          j.qualityFailures=(j.qualityFailures||0)+Number(!!coverage.qualityFailed);
+          j.historyPages=(j.historyPages||0)+(coverage.historyPages||0);
           j.newItems=(j.newItems||0)+merged.fresh;j.heldOld=(j.heldOld||0)+merged.held;
           j.reviewItems=(j.reviewItems||0)+merged.review;j.oldItems=(j.oldItems||0)+merged.old;j.futureItems=(j.futureItems||0)+merged.future;
           j.checkedRows=(j.checkedRows||0)+(Number(coverage.rows)||0);j.pages=(j.pages||0)+(Number(coverage.pages)||0);
@@ -11336,7 +11443,7 @@ function paintListTitles(candidates,region){
           current.baselineKeys[k]=true;
           if(!coverage.gap){current.updatedAt=now;if(entry.region==='en')current.enUpdatedAt=now;else current.jpUpdatedAt=now;}
           const completeAt=Number(current.jpScanSnapshots[k+'::'+source]?.at)||0;
-          current.scanInfo[k]={status:coverage.gap?'partial':'ok',lastAttempt:now,lastSuccess:completeAt,error:'',source,...(fc2?{fallbackReason}:{}),coverage:{pages:coverage.pages,rows:coverage.rows,rawRows:coverage.rawRows,unparsedRows:coverage.unparsedRows,filteredRows:coverage.filteredRows,duplicateRows:coverage.duplicateRows,overlap:coverage.overlap,gap:coverage.gap,reason:coverage.reason,limit:coverage.limit,queryChanged:coverage.queryChanged},diagnostics:merged};
+          current.scanInfo[k]={status:coverage.gap?'partial':'ok',lastAttempt:now,lastSuccess:completeAt,error:'',source,...(fc2?{fallbackReason}:{}),coverage:{networkRequests:scanRequests211-requestStart,qualityPages:coverage.qualityPages||0,qualityState:coverage.qualityState,qualityFailed:!!coverage.qualityFailed,historyPages:coverage.historyPages||0,pages:coverage.pages,rows:coverage.rows,rawRows:coverage.rawRows,unparsedRows:coverage.unparsedRows,filteredRows:coverage.filteredRows,duplicateRows:coverage.duplicateRows,overlap:coverage.overlap,gap:coverage.gap,reason:coverage.reason,limit:coverage.limit,queryChanged:coverage.queryChanged},diagnostics:merged};
           current.lastError='';
           if(coverage.gap)j.partial=(j.partial||0)+1;else j.ok=(j.ok||0)+1;
           if(fc2&&fallbackReason)j.fc2Fallback=(j.fc2Fallback||0)+1;
@@ -11364,7 +11471,7 @@ function paintListTitles(candidates,region){
           const state=loadState();lastJob=state.jobs[scope]||lastJob;
           const remaining=pendingCount(lastJob);
           if(lastJob&&!remaining)delete state.jobs[scope];
-          state.scanHistory.unshift({scope,startedAt:lastJob?.createdAt||0,endedAt:Date.now(),newItems:lastJob?.newItems||0,heldOld:lastJob?.heldOld||0,reviewItems:lastJob?.reviewItems||0,oldItems:lastJob?.oldItems||0,futureItems:lastJob?.futureItems||0,checkedRows:lastJob?.checkedRows||0,pages:lastJob?.pages||0,coverageWarnings:lastJob?.coverageWarnings||[],status:runtimeError?'异常暂停':stopped?'已停止':remaining?'暂停':lastJob?.partial?'扫描结束 · 有待补查':'扫描完成',fc2Fallback:lastJob?.fc2Fallback||0,ok:lastJob?.ok||0,partial:lastJob?.partial||0,rawRows:lastJob?.rawRows||0,unparsedRows:lastJob?.unparsedRows||0,filteredRows:lastJob?.filteredRows||0,duplicateRows:lastJob?.duplicateRows||0,alreadyKnown:lastJob?.alreadyKnown||0,coveredVariants:lastJob?.coveredVariants||0,baselineRows:lastJob?.baselineRows||0,failed:lastJob?.failed||0,skipped:lastJob?.skipped||0,pending:remaining,failedNames:Array.isArray(lastJob?.failedNames)?lastJob.failedNames:[],pendingFailure:remaining&&state.scanInfo[lastJob.keys[lastJob.cursor]]?.status==='failed'?(entryByKey(state,lastJob.keys[lastJob.cursor])?.name||''): '',error:runtimeError||state.lastError||''});
+          state.scanHistory.unshift({scope,networkRequests:lastJob?.networkRequests||0,qualityPages:lastJob?.qualityPages||0,qualityFailures:lastJob?.qualityFailures||0,historyPages:lastJob?.historyPages||0,retries:lastJob?.retries||0,failedAttempts:lastJob?.failedAttempts||0,startedAt:lastJob?.createdAt||0,endedAt:Date.now(),newItems:lastJob?.newItems||0,heldOld:lastJob?.heldOld||0,reviewItems:lastJob?.reviewItems||0,oldItems:lastJob?.oldItems||0,futureItems:lastJob?.futureItems||0,checkedRows:lastJob?.checkedRows||0,pages:lastJob?.pages||0,coverageWarnings:lastJob?.coverageWarnings||[],status:runtimeError?'异常暂停':stopped?'已停止':remaining?'暂停':lastJob?.partial?'扫描结束 · 有待补查':'扫描完成',fc2Fallback:lastJob?.fc2Fallback||0,ok:lastJob?.ok||0,partial:lastJob?.partial||0,rawRows:lastJob?.rawRows||0,unparsedRows:lastJob?.unparsedRows||0,filteredRows:lastJob?.filteredRows||0,duplicateRows:lastJob?.duplicateRows||0,alreadyKnown:lastJob?.alreadyKnown||0,coveredVariants:lastJob?.coveredVariants||0,baselineRows:lastJob?.baselineRows||0,failed:lastJob?.failed||0,skipped:lastJob?.skipped||0,pending:remaining,failedNames:Array.isArray(lastJob?.failedNames)?lastJob.failedNames:[],pendingFailure:remaining&&state.scanInfo[lastJob.keys[lastJob.cursor]]?.status==='failed'?(entryByKey(state,lastJob.keys[lastJob.cursor])?.name||''): '',error:runtimeError||state.lastError||''});
           state.scanHistory=state.scanHistory.slice(0,30);
           saveState(state);
           if(successfulThisRun>0)safeAutoBackup(state,backupId,backupLabel);
@@ -13061,6 +13168,9 @@ function paintListTitles(candidates,region){
     if(storeNative)for(const row of rows)gxt245RecordNative(row);
     const old=gxt245ReadPages(p.scope),ids=rows.map(gxt245WorkId).filter(Boolean),head=rows.map(x=>String(x.id)).join(',');
     const changed=p.page===1&&old.head&&head!==old.head;
+    if(!changed&&!old.legacyPages?.[p.page]&&old.nextByPage?.[p.page]===nextUrl&&
+       JSON.stringify(old.pages?.[p.page])===JSON.stringify(ids)&&
+       JSON.stringify(old.releaseIds?.[p.page])===JSON.stringify(rows.map(x=>String(x.id))))return;
     const legacyPages={...(changed?{}:old.legacyPages)};delete legacyPages[p.page];
     const pages={...(changed?{}:old.pages),[p.page]:ids},releaseIds={...(changed?{}:old.releaseIds),[p.page]:rows.map(x=>String(x.id))},nextByPage={...(changed?{}:old.nextByPage)};
     const following=gxt245PageIdentity(nextUrl);nextByPage[p.page]=following&&following.scope===p.scope&&following.page===p.page+1?nextUrl:'';
