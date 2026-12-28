@@ -14,8 +14,8 @@ const is233=/@version\s+(?:1\.9\.(?:23[3456789]|(?:24[0123456789]|250|251|252))|
 const is230=/@version\s+(?:1\.9\.(?:23[0123456789]|(?:24[0123456789]|250|251|252))|2\.0\.\d+)\b/.test(src);
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
-const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},partMarker:t=>String(t).toLowerCase().match(/\bpart\s*\d+/)?.[0].replace(/\s/g,'')||'',resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
-vm.runInContext(take('  function validMagnetUri(value){','  function downloadAvailability(')+(src.includes('function gxt244EnTitle')?take('  function gxt244EnTitle','  function qualityTitleKey'):'')+take('  // 1.9.228: a supplemental lookup','  function gxt228Visible(node){'),ctx);
+const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
+vm.runInContext(take('  function partMarker(title)','  function duplicateTitleKey')+take('  function validMagnetUri(value){','  function downloadAvailability(')+(src.includes('function gxt244EnTitle')?take('  function gxt244EnTitle','  function qualityTitleKey'):'')+take('  // 1.9.228: a supplemental lookup','  function gxt228Visible(node){'),ctx);
 const call=(n,...a)=>{ctx.args=a;return vm.runInContext(n+'(...args)',ctx)};
 const item={source:'sukebei',region:'jp',url:'https://sukebei.nyaa.si/view/123',title:'ABC-123 Example title'};
 const row=(source,title='ABC-123 Example title',id='1')=>({source,title,url:source==='javdb'?'https://javdb.com/v/'+id:source==='avsox'?'https://avsox.shop/cn/movies/'+id:'https://sukebei.nyaa.si/view/'+id});
@@ -436,6 +436,9 @@ if(/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
   const ref={source:'javdb',region:'jp',title:'ABC-123 '+title,releaseDate:'2024-02-10',url:'https://javdb.com/v/new'};
   const r={source:'btsow',title:title+' 1080p',releaseDate:'2024-02-10',url:'magnet:?xt=urn:btih:'+'a'.repeat(40)};
   const match=(a,b)=>call('gxt228Match',a,b,'magnet');
+  assert(match({...ref,title:'ABC-123 Vol.02'},{...r,title:'ABC-123 Vol 2'}));
+  assert(!match({...ref,title:'ABC-123 Vol.02'},{...r,title:'ABC-123 Disc 2'}));
+  assert(!match({...ref,title:'ABC-123 Vol.02'},{...r,title:'ABC-123 Disc.02'}));
   assert(match(ref,r));assert(!match(ref,{...r,releaseDate:''}));
   assert(!match(ref,{...r,releaseDate:'2024-02-11'}));assert(!match(ref,{...r,title:'ABC-124 '+title}));
   assert(!match(ref,{...r,title:title+' trailer'}));
