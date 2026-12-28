@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.10
+// @version      2.0.11
+// 2.0.11 稳定性复查，保留逐条匹配证据、近期增量与历史补查分离。
 // 2.0.10 保留标题查询中疑似重编号的候选，单独标记且不自动采用；原精确规则不变。
 // 2.0.9 诊断专项：分别显示空响应列表、网页未识别及候选核对原因，不改变查询和匹配策略。
 // 2.0.8 通用请求诊断：区分网络原因未确认、HTTP 响应、解析与过滤数量；支持复制脱敏诊断。
@@ -2568,8 +2569,11 @@
     const a=gxt229Resolution(name),b=gxt229Resolution(title);
     return a&&b&&a!==b?0:a||b||0;
   }
+  function catalogText211(value){
+    return String(value||'').normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g,'').replace(/[‐‑‒–—−]/g,'-').trim();
+  }
   function gxt228Identity(item){
-    const title=String(item?.title||'').normalize('NFKC').trim(),code=String(item?.code||'').normalize('NFKC').trim();
+    const title=catalogText211(item?.title),code=catalogText211(item?.code);
     const raw=code||title,part=partMarker(title);
     const dated=/\b(?:19|20)?\d{2}[ ._-]\d{2}[ ._-]\d{2}\b/.test(title);
     const exact=gxt229NormalizedTitle(title);
@@ -2676,7 +2680,7 @@
     return cross.sameDate&&gxt239StrongTitle(a,b,true);
   }
   function gxt243HardConflict(item,row){
-    if(gxt239CrossEvidence(item,row).personConflict||gxt239CrossEvidence(item,row).dateConflict)return true;
+    const cross=gxt239CrossEvidence(item,row);if(cross.personConflict||cross.dateConflict)return true;
     const a=gxt228Identity(item),b=gxt228Identity({...row,region:gxt228Region(item)});
     if(a&&b&&a.kind!=='title'&&b.kind!=='title'&&(a.kind!==b.kind||a.id!==b.id))return true;
     const pa=gxt239PublisherInfo(item.title),pb=gxt239PublisherInfo(row.title);
@@ -2833,7 +2837,7 @@
     return values.length===1?values[0]:gxt237LabeledSize(row.textContent);
   }
   function gxt237QueryHit(query,title){
-    const q=String(query||'').normalize('NFKC').trim(),t=String(title||'').normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g,'');
+    const q=catalogText211(query),t=catalogText211(title);
     const groups=q.match(/[a-z]+|\d+/gi)||[];
     if(groups.length>=2&&/^[a-z0-9\s._-]+$/i.test(q)){
       return new RegExp('(?:^|[^a-z0-9])'+groups.join('[\\s._-]*')+'(?![a-z0-9])','i').test(t);
@@ -2842,13 +2846,15 @@
     if(text.includes(exact))return true;
     const terms=exact.split(' ').filter(Boolean);return terms.length>1&&terms.every(term=>text.includes(term));
   }
-  function gxt237MergeRows(rows){
+  function gxt237MergeRows(rows,beforeMatch=false){
     const map=new Map();
     for(const row of rows||[]){
       if(!row)continue;
       let key=row.url||row.id||row.title;
       try{const uri=gxt228StrictMagnet(row.magnet||row.url);if(uri)key=new URL(uri).searchParams.getAll('xt').map(x=>x.toLowerCase()).sort().join('|');}catch{}
       if(!key)continue;
+      // A hash identifies the file, but aliases can supply different catalog evidence.
+      if(beforeMatch)key=JSON.stringify([key,row.title,row.code,row.performers,row.releaseDate,row.date]);
       const old=map.get(key);
       if(!old){map.set(key,row);continue;}
       const a=gxt236RowSize(old),b=gxt236RowSize(row);
@@ -3303,7 +3309,7 @@
               page=loaded;
             }catch{if(signal?.aborted)throw cancelled();partial=true;break;}
           }
-          const hits=gxt237MergeRows(raw.filter(r=>gxt237QueryHit(query,r.title)));
+          const hits=gxt237MergeRows(raw.filter(r=>gxt237QueryHit(query,r.title)),true);
           if(hits.length){hits.partial=partial;return hits;}
           if(empty&&!raw.length)return [];
           publicError=new RequestError('公开搜索未识别到该编号的结果',url,'PARSE');
@@ -3329,7 +3335,7 @@
             if(batch.length&&matched===0){partial=true;break;}
             if(batch.length<30)break;
           }
-          const hits=gxt237MergeRows(rows);
+          const hits=gxt237MergeRows(rows,true);
           hits.partial=partial||!!publicError;hits.unrelated=unrelated;
           if(!hits.length&&publicError?.code==='VERIFY')throw publicError;
           if(!hits.length&&unrelated)hits.unrelatedOnly=true;
@@ -3691,16 +3697,16 @@
           partial=partial||!!rows?.unparsedRows||!!rows?.partial;
           if(rows?.partial||rows?.unparsedRows){if(rows?.diagnosticStage)partialStages.add(rows.diagnosticStage);else otherPartial=true;}
           if(Number.isFinite(rows?.unparsedRows)&&rows.unparsedRows>=0){hasUnparsedCount=true;unparsedCount+=rows.unparsedRows;}
-          siteRows=kind==='magnet'?gxt237MergeRows([...siteRows,...enrichedRows.filter(row=>row.source===source).map(row=>({...row,gxt243Query:query}))]):[...new Map([...siteRows,...(rows||[]).filter(row=>row.source===source)].map(r=>[r.url||r.id||r.title,r])).values()];
+          siteRows=kind==='magnet'?gxt237MergeRows([...siteRows,...enrichedRows.filter(row=>row.source===source).map(row=>({...row,gxt243Query:query}))],true):[...new Map([...siteRows,...(rows||[]).filter(row=>row.source===source)].map(r=>[r.url||r.id||r.title,r])).values()];
           chosen=gxt228Choose(item,siteRows,kind);
           if(chosen.row&&!chosen.ambiguous&&(!isMagnet||gxt228Region(item)==='jp'))break;
         }
         partial=partial||!!chosen.partial;
         if(chosen.partial)otherPartial=true;
         const diagnostic={queries,count:siteRows.filter(row=>gxt228Match(item,row,kind)).length,rejectedCount:siteRows.filter(row=>!gxt228Match(item,row,kind)).length,...(hasUnparsedCount?{unparsedCount}:{})};
-        if(source==='bt4g'&&diagnostic.rejectedCount)diagnostic.mismatchReasons=gxt209MismatchCounts(item,siteRows,kind);
+        if(diagnostic.rejectedCount)diagnostic.mismatchReasons=gxt209MismatchCounts(item,siteRows,kind);
         // Do not alter strict candidate selection, resolution ranking or request count.
-        if(!diagnostic.count&&reissueRows.size){
+        if(reissueRows.size){
           diagnostic.reissueCount=reissueRows.size;
           for(const {row,reason} of reissueRows.values())capture(row,null,'review',reason,true);
         }

@@ -427,6 +427,20 @@ if(/@version\s+(?:1\.9\.(?:24[23456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
 if(/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
  const item243={source:'avsox',region:'jp',url:'https://avsox.shop/cn/movies/test243',title:'121526_001 架空作品の長い日本語タイトル前半。後半の長い物語 架空人物名 Vol.2 2026-12-15',performers:['架空人物名']};
  const candidate243={source:'sukebei',title:'架空作品の長い日本語タイトル前半。後半の長い物語 架空人物名 Vol.2 1080p',performers:['架空人物名'],url:'magnet:?xt=urn:btih:'+'f'.repeat(40)+'&dn='+encodeURIComponent('架空作品の長い日本語タイトル前半 1080p'),sizeBytes:2500000000};
+ await test('211 unambiguous ID punctuation, hash aliases, conflicting volume and review-only reissue',async()=>{
+  const query=call('gxt243Queries',item243,call('gxt228Identity',item243),'magnet')[2];
+  const variant={...candidate243,title:'121526_002 '+candidate243.title};
+  const queryRows=rows=>call('gxt228Lookup',item243,'magnet',()=>true,()=>{},async(source,q)=>q===query?rows.map(r=>({...r,source})):[],async r=>r.url);
+  const reissue=await queryRows([variant]);
+  assert.equal(reissue.status,'uncertain');assert(reissue.candidateResults.some(x=>x.state==='review'&&x.reissueReview));
+  assert(!(await queryRows([{...variant,title:variant.title.replace('Vol.2','Vol.3')}])).candidateResults.length);
+  const exact={...variant,title:variant.title.replace('_002','_001')};
+  const result=await queryRows([variant,exact]);
+  assert.equal(result.status,'ready');assert.equal(result.targetTitle,exact.title);
+  assert(call('gxt237QueryHit','121526-001','121526–001 720p'));
+  assert(call('gxt228Match',item243,{...exact,title:exact.title.replace('_001','–001')},'magnet'));
+  assert.equal(call('gxt238Seeds','0'),0);assert.equal(call('gxt238Seeds',''),null);
+ });
  await test('243 query order: code, variant, full, core, person/date, person/date/code',()=>{
   const id=call('gxt228Identity',item243),q=plain(call('gxt243Queries',item243,id,'magnet'));
   assert.equal(q.length,6);assert.deepEqual(q.slice(0,2),['121526-001','121526_001']);

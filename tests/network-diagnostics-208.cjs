@@ -3,10 +3,10 @@ const fs=require('node:fs');
 const path=require('node:path');
 const source=fs.readFileSync(process.argv[2]||path.join(__dirname,'..','watch-monitor.user.js'),'utf8');
 new Function(source); // Parse full userscript without executing its startup.
-const begin=source.indexOf('  // Diagnostic only:');
+const begin=source.indexOf('  // Diagnostic only: bounded,');
 const end=source.indexOf('  const backgroundVerifyAt',begin);
 if(begin<0||end<0)throw Error('diagnostic section missing');
-const core=source.slice(begin,end);
+const core=source.slice(source.indexOf('  function gxt209MismatchLines('),source.indexOf('  function gxt236Size('))+source.slice(begin,end);
 const post=['avsoxPost','fetchPost'].map(name=>{
   const p=source.indexOf('  function '+name+'(');
   if(p<0)throw Error(name+' missing');
