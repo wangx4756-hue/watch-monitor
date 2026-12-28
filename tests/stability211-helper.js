@@ -30,6 +30,16 @@ module.exports=async({context,call,makeState,pageDoc,pageUrl,row,k,sk,entry,prev
  state=reload(state);state.jobs.en={mode:'coverage'};hits=[];
  pages(i=>pageDoc(i===11?old:[row(i)],i+1));
  f=await fetch(state);assert.deepEqual(hits,[1,8,9,10,11]);assert(!f.coverage.gap);
+ hits=[];pages(i=>pageDoc(i===3?old:[row(i===8?88:i)],i+1));
+ f=await fetch(state);assert.deepEqual(hits,[1,8,2,3]);assert(!f.coverage.gap);
+ state=makeState();hits=[];
+ Object.assign(state.jpScanSnapshots[sk],{gap:true,checkedAt:previous,partialHeadIds:['1337x:1','1337x:2','1337x:3']});
+ pages(i=>pageDoc((i===1?[9,8,1]:[2,3,4]).map(n=>row(n)),i+1));
+ f=await fetch(state);assert.deepEqual(hits,[1,2]);assert(f.coverage.deferred);assert.equal(f.results.length,6);
+ state=makeState();Object.assign(state.items['1337x:a'],{size:'3 GB',seeds:5,seen:true});
+ pages(()=>pageDoc([{...old[0],size:'',seeds:null,date:''},old[1]],0));
+ merge(state,await fetch(state));const a=state.items['1337x:a'];
+ assert.equal(a.size,'3 GB');assert.equal(a.seeds,5);assert(a.seen);assert.equal(a.date,old[0].date);
  state=makeState();hits=[];pages(()=>pageDoc([],0));
  f=await fetch(state);merge(state,f);assert.equal(state.jpScanSnapshots[sk].at,previous);assert(state.items['1337x:a']);
  context.gxt244TargetRecord=()=>null;store.clear();hits=[];state=makeState();

@@ -124,7 +124,7 @@ test('exact prior file remains covered under changed labels',()=>{const s=base()
   assert.equal(reads,1);assert(result.coverage.deferred);assert.match(result.coverage.reason,/历史覆盖缺口保留/);
   console.log('PASS 241 listed source reports deferred coverage accurately');count++;
  }
- await require('./stability211.cjs')({context,call,makeState,pageDoc,pageUrl,row,k,sk,entry,previous,time,store:gxt244Store,baseline:process.env.MEASURE_BASE==='1'});
+ await require('./stability211-helper.js')({context,call,makeState,pageDoc,pageUrl,row,k,sk,entry,previous,time,store:gxt244Store,baseline:process.env.MEASURE_BASE==='1'});
  console.log('PASS '+count+' offline regression scenarios');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

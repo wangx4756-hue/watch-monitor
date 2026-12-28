@@ -112,7 +112,8 @@ async function test247Walk(){
  const scope=run('gxt245PageIdentity',p1).scope;
  run('gxt245StartWalk',run('gxt245PageIdentity',p1),run('gxt245ReadPages',scope));
  document.hidden=true;tasks.shift()();assert.equal(requests.length,0);assert(document.bar.querySelector('span').textContent.includes('暂停'));
- document.hidden=false;tasks.shift()();await new Promise(setImmediate);
+ assert.equal(tasks.length,0,'hidden walk must not poll');
+ document.hidden=false;vm.runInContext('gxt245Walk.wake()',ctx);tasks.shift()();await new Promise(setImmediate);
  assert.deepEqual(requests,[p2]);assert.equal(run('gxt245ReadPages',scope).done,false);assert(actual(shown()[0]).includes('/911/'));
  assert(document.bar.querySelector('span').textContent.includes('索引中 2/10'));
  // A monitoring scan indexed the next page while our walk waited: do not issue it again.
