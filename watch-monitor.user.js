@@ -698,7 +698,7 @@
   }
   function titleToggleNeeded(){
     const open=!!(root&&root.style.display==='flex');
-    if(open)return ['unread','unread-record','detail','recent','collection-key'].includes(view?.type);
+    if(open)return ['library205','recent-updates','collection','record','monitor-review','unread','unread-record','detail','recent','collection-key'].includes(view?.type);
     if(onDetailDocument()||(isAvsoxSite()&&!/\/movies\/[a-z0-9]+\/?$/i.test(location.pathname)))return false;
     if(is1337SearchPage()||(isSukebeiSite()&&!/^\/view\//i.test(location.pathname))||(isJpSite()&&!/^\/v\//i.test(location.pathname))||(isAvsoxSite()&&!/\/movies\/[a-z0-9]+\/?$/i.test(location.pathname))||isBt4gSite()||isBtsowSite()||(isFc2dbSite()&&/^\/new(?:\/|$)/i.test(location.pathname)))return true;
     if(isEnSite()&&gxt252PreviewTables().length)return true;
@@ -4363,16 +4363,46 @@
     const list=mode==='all'?list0:list0.filter(x=>itemCut(x.title,watched)===mode);
     return `<div class="gxt-btn-row"><button class="gxt-btn green" data-action="collection-edit" data-key="${esc(key||'')}">＋ 手动入库</button><button class="gxt-btn ${collectionBatch?'blue':''}" data-action="collection-batch">${collectionBatch?'退出批量':'批量管理'}</button></div><div class="gxt-search"><input id="gxt-collection-search" type="search" placeholder="搜索标题、名称、备注" value="${esc(collectionQuery)}"></div><div class="gxt-btn-row">${[['all','全部'],...Object.entries(COLLECTION_STATUS)].map(([v,t])=>`<button class="gxt-btn ${collectionStatus===v?'blue':''}" data-action="collection-filter" data-status="${v}">${t}</button>`).join('')}</div>${collectionBatch?`<div class="gxt-btn-row"><button class="gxt-btn" data-action="collection-select-all">选择当前结果</button><button class="gxt-btn" data-action="collection-batch-link">批量归类</button><button class="gxt-btn" data-action="collection-batch-status">批量改状态 (${collectionSelected.size})</button><button class="gxt-btn red" data-action="collection-batch-delete">批量删除 (${collectionSelected.size})</button></div>`:''}<div id="gxt-collection-results">${collectionResultsHtml(state,list,key)}</div>`;
   }
+  function browse205(state,rows,resolve=x=>x){
+    const byId=new Map();
+    for(const e of state.watchlist){
+      for(const id of state.keywordItems[keyOf(e)]||[]){
+        if(!byId.has(id))byId.set(id,new Set());
+        byId.get(id).add(e.catId);
+      }
+    }
+    const buckets=new Map();
+    for(const row of rows){
+      const x=resolve(row);if(!x)continue;
+      const ids=new Set(byId.get(x.fullId||x.sourceId));
+      for(const key of x.keys||[])ids.add(key.split('::')[0]);
+      if(x.catId)ids.add(x.catId);
+      const region=x.region||state.items[x.sourceId]?.region||CATS.find(c=>ids.has(c.id))?.region;
+      if(region)ids.add(region);
+      for(const id of ids){
+        if(!buckets.has(id))buckets.set(id,[]);
+        buckets.get(id).push(row);
+      }
+    }
+    const pref=STORE_KEY+'_browse205_'+view.type;
+    const selected=GM_getValue(pref,'');
+    const active=buckets.has(selected)?selected:'';
+    const button=(id,label,n)=>n?'<button class="gxt-btn '+(active===id?'blue':'')+'" data-action="browse205" data-key="'+esc(id)+'">'+esc(label)+' '+n+'</button>':'';
+    const cats=[{id:'en',label:'欧美'},{id:'jp',label:'日本'},...CATS];
+    const html='<div class="gxt-btn-row">'+button('','全部',rows.length)+cats.map(c=>button(c.id,c.label,buckets.get(c.id)?.length)).join('')+'</div>';
+    return {html,rows:active?buckets.get(active):rows};
+  }
   function collectionResultsHtml(state,list,key){
     const unique=keepHighestResolution(list);
-    const info=librarySlice(unique,collectionPage);collectionPage=info.page;
+    const group=view.type==='collection'?browse205(state,unique):{rows:unique,html:''};
+    const info=librarySlice(group.rows,collectionPage);collectionPage=info.page;
     const pager=libraryPagerHtml(info,'collection-page');
     const cards=info.rows.map(x=>collectionCardHtml(x,state,key)).join('')||'<div class="gxt-empty">暂无匹配的收藏资料</div>';
-    return pager+cards+(info.rows.length?pager:'');
+    return group.html+pager+cards+(info.rows.length?pager:'');
   }
   function resetCollectionFilters(){collectionQuery='';collectionStatus='all';collectionBatch=false;collectionSelected.clear();}
   function collectionHomeHtml(state,archive){
-    const rows=CATS.map(c=>{const groups=collectionGroups(state,archive,c.id),count=Object.values(archive.items).filter(x=>x.keys.some(k=>k.startsWith(c.id+'::'))).length;return `<button class="gxt-stat-card" data-action="collection-category" data-cat="${esc(c.id)}"><span class="big">${esc(c.label)}</span><span class="small">${groups.length} 项 · 收藏 ${count} 条</span></button>`;}).join('');
+    const rows=CATS.map(c=>{const groups=collectionGroups(state,archive,c.id),count=Object.values(archive.items).filter(x=>x.keys.some(k=>k.startsWith(c.id+'::'))).length;if(!count)return "";return `<button class="gxt-stat-card" data-action="collection-category" data-cat="${esc(c.id)}"><span class="big">${esc(c.label)}</span><span class="small">${groups.length} 项 · 收藏 ${count} 条</span></button>`;}).join('');
     return '<div class="gxt-stats-grid">'+rows+'</div><div class="gxt-section">全部收藏</div>'+collectionListHtml(state,archive,'');
   }
   function recordOpen(kind,id,key){
@@ -5728,7 +5758,7 @@
   const GXT222_READ_PREFIX='#gxt-read-';
   const GXT222_READ_KEY=STORE_KEY+'_read_resume_v1';
   const GXT222_READ_TTL=15*60*1000;
-  const GXT222_VIEWS=new Set(['home','cat','detail','unread','unread-record','collection','collection-key','collection-cat','recent','record','monitor-review','scans']);
+  const GXT222_VIEWS=new Set(['library205','recent-updates','home','cat','detail','unread','unread-record','collection','collection-key','collection-cat','recent','record','monitor-review','scans']);
   const GXT226_PAGE_VIEWS=new Set([...GXT222_VIEWS,'more','backup','scan-picker','ext-settings','ext-edit']);
   let gxt226PageTimer=0,gxt226LastPageAt=0;
   let gxt222Leaving=false,gxt222Restored=false,gxt222WaitTimer=0,gxt222LastHistoryAt=0;
@@ -8048,17 +8078,18 @@ function paintListTitles(candidates,region){
   // Page the visit snapshot, not the changing live unread count.
   function unreadPageInfo(state,owner=view){
     const mode=jpCutMode(state);
-    const groups=unreadVisitGroups(state,owner).filter(g=>{
+    const available=unreadVisitGroups(state,owner).filter(g=>{
       if(mode==='all'||g.primary?.region==='en')return true;
       const entry=recordKeys(state,g.primary.fullId).map(k=>entryByKey(state,k)).find(e=>e&&e.region==='jp')||null;
       return itemCut(g.primary?.title,entry)===mode;
     });
+    const browse=browse205(state,available,g=>g.primary),groups=browse.rows;
     const total=groups.length;
     const pages=Math.max(1,Math.ceil(total/UNREAD_PAGE_SIZE));
     const page=Math.max(0,Math.min(pages-1,Math.floor(Number(owner.unreadPage)||0)));
     owner.unreadPage=page;
     const begin=page*UNREAD_PAGE_SIZE,end=Math.min(total,begin+UNREAD_PAGE_SIZE);
-    return {page,pages,total,begin,end,rows:groups.slice(begin,end)};
+    return {page,pages,total,begin,end,rows:groups.slice(begin,end),categories:browse.html};
   }
   function unreadScrollKey(page=0){return JSON.stringify(['unread','','','','',Math.max(0,Math.floor(Number(page)||0))]);}
   function resetUnreadScroll(){
@@ -9829,7 +9860,7 @@ function paintListTitles(candidates,region){
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${searchField(watchQuery,'搜索关注名称或系列')}<div id="gxt-search-results" hidden></div><div id="gxt-home-dashboard">
         ${stateStorageWarning||stateWriteIssue||gxt226ReadIssue?`<div class="gxt-note">${esc(stateStorageWarning||stateWriteIssue||gxt226ReadIssue)}</div>`:''}
         ${pendingReads.size?`<div class="gxt-note">已读操作 ${pendingReads.size} 条等待保存</div>`:''}
-        <div class="gxt-overview"><div class="gxt-overview-grid"><div class="gxt-overview-cell">已入库<span class="gxt-overview-number">${g.total.toLocaleString('zh-CN')}</span></div><button class="gxt-overview-cell" data-action="go-unread">未读更新<span class="gxt-overview-number ${g.unread?'has-new':''}">${g.unread}</span></button></div><div class="gxt-overview-foot">最近成功扫描：${esc(fmtTime(state.updatedAt))}<br>欧美 ${g.en} · 日本 ${g.jp}</div></div>
+        <div class="gxt-overview"><div class="gxt-overview-grid"><button class="gxt-overview-cell" data-action="library205">已入库<span class="gxt-overview-number">${g.total.toLocaleString('zh-CN')}</span></button><button class="gxt-overview-cell" data-action="go-unread">未读更新<span class="gxt-overview-number ${g.unread?'has-new':''}">${g.unread}</span></button></div><div class="gxt-overview-foot">最近成功扫描：${esc(fmtTime(state.updatedAt))}<br>欧美 ${g.en} · 日本 ${g.jp}</div></div>
         <div class="gxt-btn-row"><button class="gxt-btn green" data-action="go-recent-updates">近期更新</button></div>
         <div class="gxt-stats-grid">${cards}</div>
         ${!state.watchlist.length?'<div class="gxt-note">还没有关注项。到右下角「更多」里添加，或从备份恢复。</div>':''}
@@ -9907,18 +9938,25 @@ function paintListTitles(candidates,region){
       const watched=entryByKey(state,view.key);
       topEl.innerHTML=`<div class="gxt-headline"><div class="gxt-title">${esc(collectionName(state,view.key))}</div><button class="gxt-back" data-action="collection-category" data-cat="${esc(view.catId)}">← 返回</button></div>`;
       bodyEl.innerHTML=(watched?.region==='jp'?jpCutSwitchHtml(state):'')+collectionListHtml(state,loadCollection(),view.key);
+    }else if(view.type==='library205'){
+      const a=loadCollection(),group=browse205(state,keepHighestResolution(listedIds(state).map(id=>state.items[id])).sort(byNewest));
+      const slice=librarySlice(group.rows,view.listPage);view.listPage=slice.page;
+      topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">已入库</div></div>';
+      const pager=libraryPagerHtml(slice,'recent-updates-page');
+      bodyEl.innerHTML=group.html+pager+slice.rows.map(x=>unreadListRowHtml({primary:x,primaryId:x.fullId,ids:[x.fullId]},state,a)).join('')+pager;
     }else if(view.type==='recent-updates'){
-      const a=loadCollection(),prefs=gxt201RecentPrefs(),rows=gxt201RecentRows(state,prefs.days,prefs.region),slice=librarySlice(rows,view.listPage);view.listPage=slice.page;
+      const a=loadCollection(),prefs=gxt201RecentPrefs(),group=browse205(state,gxt201RecentRows(state,prefs.days,prefs.region)),rows=group.rows,slice=librarySlice(rows,view.listPage);view.listPage=slice.page;
       topEl.innerHTML='<div class="gxt-headline"><div class="gxt-title">近期更新</div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       const filters=(values,key)=>'<div class="gxt-btn-row">'+values.map(([v,label])=>'<button class="gxt-btn '+(prefs[key]===v?'blue':'')+'" data-action="recent-updates-filter" data-key="'+key+'" data-value="'+v+'">'+label+'</button>').join('')+'</div>';
       const pager=libraryPagerHtml(slice,'recent-updates-page');
-      bodyEl.innerHTML=filters([[1,'今天'],[3,'近3天'],[7,'近7天']],'days')+filters([['all','全部'],['en','欧美'],['jp','日本']],'region')+'<div class="gxt-sub">'+rows.length+' 条 · 已读也保留</div>'+pager+(slice.rows.map(x=>unreadListRowHtml({primary:x,primaryId:x.fullId,ids:[x.fullId]},state,a)).join('')||'<div class="gxt-empty">暂无近期新增</div>')+(slice.rows.length?pager:'');
+      bodyEl.innerHTML=filters([[1,'今天'],[3,'近3天'],[7,'近7天']],'days')+filters([['all','全部'],['en','欧美'],['jp','日本']],'region')+group.html+'<div class="gxt-sub">'+rows.length+' 条 · 已读也保留</div>'+pager+(slice.rows.map(x=>unreadListRowHtml({primary:x,primaryId:x.fullId,ids:[x.fullId]},state,a)).join('')||'<div class="gxt-empty">暂无近期新增</div>')+(slice.rows.length?pager:'');
     }else if(view.type==='recent'){
       const a=loadCollection();
       topEl.innerHTML=`<div class="gxt-headline"><div class="gxt-title">最近浏览</div><button class="gxt-back" data-action="${view.parent?.type==='more'?'go-more':'back-home'}">${view.parent?.type==='more'?'← 更多':'← 首页'}</button></div>`;
       const scanRecent=a.recent.filter(x=>x.kind==='scan').map(x=>({...x,title:state.items[x.id]?.title||''}));
       const keptIds=new Set(keepHighestResolution(scanRecent).map(x=>x.id));
-      const recentInfo=librarySlice(a.recent.filter(x=>x.kind!=='scan'||keptIds.has(x.id)),view.listPage);view.listPage=recentInfo.page;
+      const recentGroup=browse205(state,a.recent.filter(x=>x.kind==='scan'?keptIds.has(x.id):a.items[x.id]),x=>x.kind==='saved'?a.items[x.id]:state.items[x.id]);
+      const recentInfo=librarySlice(recentGroup.rows,view.listPage);view.listPage=recentInfo.page;
       const recentPager=libraryPagerHtml(recentInfo,'recent-page');
       const recentCards=recentInfo.rows.map(x=>{
         const item=x.kind==='saved'?a.items[x.id]:state.items[x.id];
@@ -9926,7 +9964,7 @@ function paintListTitles(candidates,region){
         if(x.kind==='scan')return unreadListRowHtml({primary:item,primaryId:item.fullId,ids:[item.fullId]},state,a);
         return collectionCardHtml(item,state,x.key);
       }).join('')||'<div class="gxt-empty">暂无浏览记录</div>';
-      bodyEl.innerHTML='<div class="gxt-btn-row"><button class="gxt-btn" data-action="recent-clear">清空浏览记录</button></div>'+recentPager+recentCards+(recentInfo.rows.length?recentPager:'');
+      bodyEl.innerHTML=recentGroup.html+'<div class="gxt-btn-row"><button class="gxt-btn" data-action="recent-clear">清空浏览记录</button></div>'+recentPager+recentCards+(recentInfo.rows.length?recentPager:'');
     }else if(view.type==='record'){
       const a=loadCollection(),x=view.kind==='saved'?a.items[view.id]:state.items[view.id];
       if(!x){view=view.parent||{type:'collection'};return render();}
@@ -9957,7 +9995,7 @@ function paintListTitles(candidates,region){
       const archive=loadCollection();
       const groups=unreadPage.rows,pager=unreadPagerHtml(unreadPage);
       topEl.innerHTML=`<div class="gxt-headline"><div><div class="gxt-title">本次浏览 · ${unreadPage.total} 条</div><div class="gxt-sub" data-gxt251-live-unread>剩余未读 ${g.unread} 条 · 滚动经过自动已读</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>`;
-      bodyEl.innerHTML=`${jpCutSwitchHtml(state)}<div class="gxt-note" data-gxt251-read-warning ${stateStorageWarning||stateWriteIssue||gxt226ReadIssue?'':'hidden'}>${esc(stateStorageWarning||stateWriteIssue||gxt226ReadIssue)}</div><div class="gxt-note" data-gxt251-read-pending ${pendingReads.size?'':'hidden'}>${pendingReads.size?'已读操作 '+pendingReads.size+' 条等待保存':''}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已读</button></div>${pager}${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}${pager}`;
+      bodyEl.innerHTML=`${unreadPage.categories}${jpCutSwitchHtml(state)}<div class="gxt-note" data-gxt251-read-warning ${stateStorageWarning||stateWriteIssue||gxt226ReadIssue?'':'hidden'}>${esc(stateStorageWarning||stateWriteIssue||gxt226ReadIssue)}</div><div class="gxt-note" data-gxt251-read-pending ${pendingReads.size?'':'hidden'}>${pendingReads.size?'已读操作 '+pendingReads.size+' 条等待保存':''}</div><div class="gxt-btn-row"><button class="gxt-btn green" data-action="mark-all-seen">全部标为已读</button></div>${pager}${groups.map(g=>unreadListRowHtml(g,state,archive)).join('')||'<div class="gxt-empty">没有未读新种</div>'}${pager}`;
     }else if(view.type==='scan-picker'){
       topEl.innerHTML='<div class="gxt-headline"><div><div class="gxt-title">选择扫描区域</div><div class="gxt-sub">当前网页：' + esc(location.hostname) + ' · 选择扫描区域</div></div><button class="gxt-back" data-action="back-home">← 首页</button></div>';
       bodyEl.innerHTML=`<div id="gxt-scan-lock-state">${scanLockHtml()}</div>${scanPickerHtml(state)}<div class="gxt-btn-row"><button class="gxt-btn" data-action="go-scans">扫描记录</button></div>`;
@@ -10039,7 +10077,7 @@ function paintListTitles(candidates,region){
       if(view!==owner)return;
       const live=loadState();
       if(view.type==='detail'&&view.siteTab==='sites')void fillSiteFeeds(entryByKey(live,view.key));
-      if(['unread','unread-record','detail','collection','collection-key','collection-cat','recent','recent-updates','record','cat','home','monitor-review'].includes(view.type))void startUnreadPreviews();else bindDirectPreviews(bodyEl);
+      if(['library205','unread','unread-record','detail','collection','collection-key','collection-cat','recent','recent-updates','record','cat','home','monitor-review'].includes(view.type))void startUnreadPreviews();else bindDirectPreviews(bodyEl);
       queueVisibleMagnets();gxt242AttachNav(live);scheduleMagnetProbes();
     });
     renderNav(state,g);gxt231NavMagnetFlags();renderedViewKey=nextViewKey;if(bodyEl){if(forceScrollTop){scrollPositions.set(nextViewKey,0);bodyEl.scrollTop=0;forceScrollTop=false;}else bodyEl.scrollTop=scrollPositions.get(nextViewKey)||0;}paintNavTitles();
@@ -11713,6 +11751,11 @@ function paintListTitles(candidates,region){
       if(action==='open-supplemental'){openSupplementalEntry(el.dataset.scope||'en2');return;}
       if(action==='swap-nav-entries'){swapNavigationEntries(el.dataset.scope);return;}
       if(action==='supplemental-result'){recordSupplementalResult(el.dataset.id,el.dataset.result,el.dataset.scope||'en2');return;}
+      if(action==='library205'){view={type:'library205',listPage:0,parent:view};render();return;}
+      if(action==='browse205'){
+        GM_setValue(STORE_KEY+'_browse205_'+view.type,el.dataset.key||'');
+        view.listPage=0;view.unreadPage=0;collectionPage=0;forceScrollTop=true;render();return;
+      }
       if(action==='go-unread'){if(view.type==='unread-record'){recordBack();return;}resetUnreadScroll();if(view.type==='unread')renderedViewKey='';view={type:'unread',unreadPage:0};render();return;}
       if(action==='unread-page'){changeUnreadPage(Number(el.dataset.delta));return;}
       if(action==='detail-page'&&view.type==='detail'){view.listPage=(Number(view.listPage)||0)+Number(el.dataset.delta);forceScrollTop=true;render();return;}
@@ -11724,7 +11767,7 @@ function paintListTitles(candidates,region){
       if(action==='go-backup'){const parent=view.type==='more'||view.parent?.type==='more'?{type:'more'}:null;view={type:'backup',...(parent?{parent}:{})};render();return;}
       if(action==='go-collection'){resetCollectionFilters();collectionPage=0;const parent=view.type==='more'||view.parent?.type==='more'?{type:'more'}:view.parent&&['unread','unread-record'].includes(view.parent.type)?view.parent:null;view={type:'collection',...(parent?{parent}:{})};render();return;}
       if(action==='go-recent-updates'){view={type:'recent-updates',listPage:0,parent:{type:'home'}};forceScrollTop=true;render();return;}
-      if(action==='recent-updates-filter'){const prefs=gxt201RecentPrefs(),k=el.dataset.key,v=k==='days'?Number(el.dataset.value):el.dataset.value;if(k==='days'&&[1,3,7].includes(v)||k==='region'&&['all','en','jp'].includes(v)){prefs[k]=v;GM_setValue(STORE_KEY+'_recent_updates_201',prefs);view.listPage=0;forceScrollTop=true;render();}return;}
+      if(action==='recent-updates-filter'){const prefs=gxt201RecentPrefs(),k=el.dataset.key,v=k==='days'?Number(el.dataset.value):el.dataset.value;if(k==='days'&&[1,3,7].includes(v)||k==='region'&&['all','en','jp'].includes(v)){prefs[k]=v;if(k==='region')GM_setValue(STORE_KEY+'_browse205_recent-updates','');GM_setValue(STORE_KEY+'_recent_updates_201',prefs);view.listPage=0;forceScrollTop=true;render();}return;}
       if(action==='recent-updates-page'){view.listPage=(Number(view.listPage)||0)+Number(el.dataset.delta);forceScrollTop=true;render();return;}
       if(action==='go-recent'){const parent=view.type==='more'||view.parent?.type==='more'?{type:'more'}:null;view={type:'recent',listPage:0,...(parent?{parent}:{})};render();return;}
       if(action==='recent-clear'){if(confirm('清空最近浏览？不会删除资料。')){const a=loadCollection();a.recent=[];saveCollection(a);render();}return;}
