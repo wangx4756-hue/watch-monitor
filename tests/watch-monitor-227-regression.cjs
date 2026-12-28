@@ -4,7 +4,7 @@ const src=fs.readFileSync(process.argv[2]||'watch-monitor.user.js','utf8');
 const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j)};
 const callbacks={};let previews=0,magnets=0,handled=0,selected=false,clicks=0;
 class Element{
- constructor(tag='title'){this.kind=tag;this.nodeType=1;this.parentElement=null;this.dataset={};this.classes=new Set();this.classList={contains:k=>this.classes.has(k),toggle:(k,v)=>v?this.classes.add(k):this.classes.delete(k)};}
+ constructor(tag='title'){this.isConnected=true;this.kind=tag;this.nodeType=1;this.parentElement=null;this.dataset={};this.classes=new Set();this.classList={contains:k=>this.classes.has(k),toggle:(k,v)=>v?this.classes.add(k):this.classes.delete(k)};}
  closest(q){
   if(q==='#gxt-root'&&this.kind==='review')return root;
   if(this.kind==='title'||this.kind==='nested'){
@@ -24,6 +24,7 @@ vm.runInContext([take('  function toggleTitleRow(row){','  function openAvsoxCar
 const call=(n,...a)=>{ctx.args=a;return vm.runInContext(n+'(...args)',ctx)};
 let n=0;function test(label,f){f();console.log('PASS',label);n++}
 const event=(target)=>({target,preventDefault(){this.prevented=true},stopPropagation(){},stopImmediatePropagation(){this.stopped=true}});
+ctx.gxt249AfterPaint=fn=>fn();
 call('bindTitleExpand');
 test('capture forwards review title without requiring a data-action button',()=>{const e=event(nested);callbacks.click(e);assert(e.prevented&&e.stopped);assert(article.classList.contains('gxt-row-open'));assert.equal(previews,1);assert.equal(magnets,0);callbacks.click(event(nested));assert(!article.classList.contains('gxt-row-open'));});
 test('selection prevents opening review title',()=>{selected=true;callbacks.click(event(title));assert(!article.classList.contains('gxt-row-open'));assert.equal(previews,1);selected=false;});

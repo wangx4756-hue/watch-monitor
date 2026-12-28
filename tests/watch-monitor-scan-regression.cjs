@@ -3,7 +3,7 @@
  * Loads selected pure scan helpers only, with dummy state and no network/storage/browser.
  */
 const fs=require('fs'), vm=require('vm'), assert=require('node:assert/strict');
-const source=fs.readFileSync(process.argv[2]||'watch-monitor-1.9.220.user.js','utf8');
+const source=fs.readFileSync(process.argv[2]||'watch-monitor.user.js','utf8');
 const take=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+1);assert(i>=0&&j>i,'missing testable helper '+a);return source.slice(i,j);};
 const time=Date.parse('2026-12-26T03:00:00Z'),previous=time-86400000;
 class FixedDate extends Date{static now(){return time;}}
@@ -109,7 +109,7 @@ test('exact prior file remains covered under changed labels',()=>{const s=base()
  f=await call('fetchScanPages',entry,repeat,sourceName,pageUrl(1),doc=>doc.rows);
  assert.deepEqual(hits,[1,2]);assert(!f.coverage.gap);
  console.log('PASS changed routine head still scans through old anchors');count++;
- if(/@version\s+1\.9\.(?:24[123456789]|250|251|252)\b/.test(source)){
+ if(/@version\s+(?:1\.9\.(?:24[123456789]|250|251|252)|2\.0\.\d+)\b/.test(source)){
   const st=makeState();Object.assign(st.jpScanSnapshots[sk],{gap:true,gapAttempts:2,gapIds:['1337x:a','1337x:b'],partialHeadIds:['1337x:1','1337x:2','1337x:3'],gapDeepAt:time-1000});
   let tr=call('newCoverageTracker',st,entry,sourceName,st.jpScanSnapshots[sk].queryKey);
   assert(tr.add([row(4),row(1),row(2)]).deferred);let result=tr.finish();assert(result.coverage.gap&&result.coverage.deferred);

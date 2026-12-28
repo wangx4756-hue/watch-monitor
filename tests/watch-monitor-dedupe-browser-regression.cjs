@@ -22,13 +22,13 @@ build(115,'Undated Distinct Story','1 GB'),
 build(115,'Undated Distinct Story','1 GB')
 ];
 const second=[build(201,t('25','Later Page Winner','2160p'),'5 GB'),build(202,t('19','Alice Example Adventure','720p'),'700 MB'),build(203,t('26','Second Page Unique',''),'1 GB')];
-const html=(rows,more)=>'<!doctype html><html><head><title>Fixture Results</title></head><body><div class="container"><table class="table-list"><tbody>'+rows.join('')+'</tbody></table>'+(more?'<ul class="pagination"><li><a rel="next" href="/search/demo/2/">Next</a></li></ul>':'')+'</div></body></html>';
+const html=(rows,more)=>'<!doctype html><html><head><title>Fixture Results</title></head><body><div class="container"><table class="table-list"><tbody>'+rows.join('')+'</tbody></table>'+(more?'<ul class="pagination"><li><a rel="next" href="/sort-search/demo/time/desc/2/">Next</a></li></ul>':'')+'</div></body></html>';
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  const page=await context.newPage(),errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/*',async r=>{const u=new URL(r.request().url());requests.push(u.pathname);if(u.hostname==='1337x.to'&&u.pathname.startsWith('/search/demo/'))await r.fulfill({status:200,contentType:'text/html',body:u.pathname.endsWith('/2/')?html(second,false):html(first,true)});else await r.abort();});
+ await page.route('**/*',async r=>{const u=new URL(r.request().url());requests.push(u.pathname);if(u.hostname==='1337x.to'&&u.pathname.startsWith('/sort-search/demo/time/desc/'))await r.fulfill({status:200,contentType:'text/html',body:u.pathname.endsWith('/2/')?html(second,false):html(first,true)});else await r.abort();});
  await page.addInitScript(()=>{
   // Persistent across fixture navigations, with no real account or external calls.
   window.GM_getValue=(k,d)=>{try{const x=localStorage.getItem('gm:'+k);return x===null?d:JSON.parse(x)}catch{return d}};
@@ -38,7 +38,7 @@ const html=(rows,more)=>'<!doctype html><html><head><title>Fixture Results</titl
   window.GM_openInTab=()=>({close(){}});window.GM_setClipboard=()=>{};
   window.GM_xmlhttpRequest=o=>{const ctrl=new AbortController();fetch(o.url,{signal:ctrl.signal}).then(async r=>o.onload?.({status:r.status,responseText:await r.text(),responseHeaders:'',finalUrl:r.url})).catch(()=>o.onerror?.({}));return {abort:()=>ctrl.abort()}};
  });
- await page.goto('https://1337x.to/search/demo/1/');await page.addScriptTag({content:code});
+ await page.goto('https://1337x.to/sort-search/demo/time/desc/1/');await page.addScriptTag({content:code});
  await page.waitForTimeout(1200);
  const snapshot=()=>page.locator('tr[data-fixture]').evaluateAll(rows=>rows.map(r=>({id:r.dataset.fixture,shown:getComputedStyle(r).display!=='none',hidden:r.getAttribute('data-gxt-res-hidden'),url:r.querySelector('td.name a')?.getAttribute('data-gxt-href')||r.querySelector('td.name a')?.getAttribute('href'),title:r.querySelector('td.name a')?.textContent,display:getComputedStyle(r).display})));
  let rows=await snapshot();console.log('first',JSON.stringify(rows));assert.equal(errors.length,0,errors.join('\n'));
@@ -55,7 +55,7 @@ const html=(rows,more)=>'<!doctype html><html><head><title>Fixture Results</titl
  // Real background page read is limited to fixture page 2; confirm frontend replacement.
  await page.waitForFunction(()=>[...document.querySelectorAll('tr[data-fixture]')].some(r=>getComputedStyle(r).display!=='none'&&r.querySelector('td.name a')?.textContent.includes('Later Page Winner 2160p')),{},{timeout:12000});
  rows=await snapshot();assert(shown().find(r=>r.title.includes('Later Page Winner')).url.includes('/201/'));console.log('PASS real background cross-page promotion');
- await page.goto('https://1337x.to/search/demo/2/');await page.addScriptTag({content:code});await page.waitForTimeout(1000);
+ await page.goto('https://1337x.to/sort-search/demo/time/desc/2/');await page.addScriptTag({content:code});await page.waitForTimeout(1000);
  rows=await snapshot();assert.equal(shown().length,1);assert(shown()[0].title.includes('Second Page Unique'));assert.equal(errors.length,0,errors.join('\n'));
  console.log('PASS mobile actual CSS visibility, unknown/only-low retention, larger equal resolution, separate works, cross-page suppression; '+requests.length+' intercepted requests');
  }finally{await browser.close()}

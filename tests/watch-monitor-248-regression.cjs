@@ -6,9 +6,9 @@ let pass=0;const test=(n,f)=>{f();pass++;console.log('PASS',n)};
 const ctx=vm.createContext({Date,Map,Set,location:{href:'https://example.org/list/1'},view:{type:'detail'},document:{title:'Synthetic title',createElement:()=>({style:{},dataset:{},isConnected:true,append(){},addEventListener(n,fn){this.click=fn},remove(){this.isConnected=false}}),addEventListener(){}},setTimeout:()=>1,clearTimeout(){},gxt228Read:k=>k==='cached'?{}:null,gxt242Wake(){},gxt242Interaction(){},collectionText:(x,n)=>String(x||'').slice(0,n),validNavigationEntry:x=>x?.startsWith('https://')?x:'',leaseToken:()=> 'id',gxt228Identity:()=>({kind:'pair',query:'041422-001'})});
 vm.runInContext('let gxt242Job=null,gxt242Timer=0,gxt242Listening=false,gxt243BackgroundController=null;const gxt242Jobs=new Map();'+take('  function gxt242PaintJob','  function gxt242Wake')+take('  function gxt242Attach(entries','  function gxt242AttachAvsox')+take('  function nativeBookmark','  function rememberNativeReturn')+take('  function gxt243QueryTitle','  function gxt243Queries'),ctx);
 const call=(fn,...a)=>{ctx.args=a;return vm.runInContext(fn+'(...args)',ctx)};
-test('automatic preprocessing starts, cached row skipped, manual pause survives reattach',()=>{
+test('manual preprocessing only, cached row skipped, manual pause survives reattach',()=>{
  const anchor={parentElement:{insertBefore(){}}},e=[{key:'cached',eligible:true,cached:true},{key:'new',eligible:true,cached:false}];
- call('gxt242Attach',e,anchor);assert(vm.runInContext('gxt242Job.running',ctx));assert.equal(vm.runInContext('gxt242Job.done.size',ctx),1);
+ call('gxt242Attach',e,anchor);assert.equal(vm.runInContext('gxt242Job',ctx),null);vm.runInContext('gxt242Jobs.values().next().value.button.click({preventDefault(){},stopPropagation(){}})',ctx);assert(vm.runInContext('gxt242Job.running',ctx));assert.equal(vm.runInContext('gxt242Job.done.size',ctx),1);
  vm.runInContext('gxt242Job.button.click({preventDefault(){},stopPropagation(){}})',ctx);
  call('gxt242Attach',e,anchor);assert(!vm.runInContext('gxt242Job.running',ctx));assert(vm.runInContext('gxt242Job.manualPause',ctx));
  vm.runInContext('gxt242Job.button.click({preventDefault(){},stopPropagation(){}})',ctx);assert(vm.runInContext('gxt242Job.running',ctx));
