@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.7
+// @version      2.0.8
+// 2.0.8 通用请求诊断：区分网络原因未确认、HTTP 响应、解析与过滤数量；支持复制脱敏诊断。
 // 2.0.7 1337x 全局切换原图、按编号直达、等宽自适应。
 // 2.0.6 透明悬浮按钮、单图与全片优先、独立翻页与自适应图片。
 // 2.0.4 按需加载预览，减少重复存储读取。
@@ -3139,7 +3140,7 @@
   }
   function gxt235RequestStage(err){
     if(err?.code==='PERMISSION'||/permission|not allowed|denied|whitelist|blacklist|权限|不允许|拒绝/i.test(String(err?.message||'')))return '跨域授权被拒绝';
-    return ({TIMEOUT:'请求超时',CROSS_ORIGIN:'跨域访问不可用',NETWORK:'网络请求失败',HTTP:'HTTP 请求失败',IMAGE:'图片加载失败',PARSE:'解析失败',SEARCH_REDIRECT:'搜索地址变化',COOLDOWN:'连续失败，暂时冷却'})[err?.code]||'读取失败';
+    return ({TIMEOUT:'请求超时',CROSS_ORIGIN:'跨域访问不可用',NETWORK:'请求失败（原因未确认）',HTTP:'HTTP 请求失败',IMAGE:'图片加载失败',PARSE:'解析失败',SEARCH_REDIRECT:'搜索地址变化',COOLDOWN:'连续失败，暂时冷却'})[err?.code]||'读取失败';
   }
   const gxt236SourceCooldown=new Map();
   async function gxt228Search(source,query,signal=null){
@@ -3629,7 +3630,7 @@
       if(!alive())return {status:'cancelled',attempts};
       notify(source);queried.add(source);
       try{
-        let siteRows=[],chosen={row:null,ambiguous:false},partial=false,unrelatedOnly=false;
+        let siteRows=[],chosen={row:null,ambiguous:false},partial=false,unrelatedOnly=false,unparsedCount=0,hasUnparsedCount=false;
         const queries=[];
         for(const query of gxt243Queries(item,id,kind)){
           if(!alive())return {status:'cancelled',attempts};
@@ -3639,12 +3640,13 @@
           queries.push({query,count:enrichedRows.filter(row=>row.source===source&&gxt228Match(item,row,kind)).length});
           unrelatedOnly=unrelatedOnly||!!rows?.unrelatedOnly;
           partial=partial||!!rows?.unparsedRows||!!rows?.partial;
+          if(Number.isFinite(rows?.unparsedRows)&&rows.unparsedRows>=0){hasUnparsedCount=true;unparsedCount+=rows.unparsedRows;}
           siteRows=kind==='magnet'?gxt237MergeRows([...siteRows,...enrichedRows.filter(row=>row.source===source).map(row=>({...row,gxt243Query:query}))]):[...new Map([...siteRows,...(rows||[]).filter(row=>row.source===source)].map(r=>[r.url||r.id||r.title,r])).values()];
           chosen=gxt228Choose(item,siteRows,kind);
           if(chosen.row&&!chosen.ambiguous&&(!isMagnet||gxt228Region(item)==='jp'))break;
         }
         partial=partial||!!chosen.partial;
-        const diagnostic={queries,count:siteRows.filter(row=>gxt228Match(item,row,kind)).length,rejectedCount:siteRows.filter(row=>!gxt228Match(item,row,kind)).length};
+        const diagnostic={queries,count:siteRows.filter(row=>gxt228Match(item,row,kind)).length,rejectedCount:siteRows.filter(row=>!gxt228Match(item,row,kind)).length,...(hasUnparsedCount?{unparsedCount}:{})};
         if(isMagnet){
           const selectedRows=new Set((chosen.rows||[]).map(row=>gxt238CandidateKey(gxt238Candidate(row))));
           for(const row of siteRows){
@@ -3874,7 +3876,7 @@
         summary.style.cssText='display:block;padding:6px;color:'+(a.status==='ready'?'#166534':'#92400e');
         summary.textContent=[({ready:'成功',none:'未找到',verify:'需验证',uncertain:'待核实',fail:'失败'})[a.status]||a.status,a.res?a.res+'P':'',a.sizeBytes?(a.sizeBytes/1e9).toFixed(2)+' GB':''].filter(Boolean).join(' · ');
         card.append(summary);
-        const logs=[a.stage,a.errorText,a.rejectedCount?'排除 '+a.rejectedCount+' 条':'',...(a.queries||[]).map(q=>q.query+' · '+q.count+' 条')].filter(Boolean);
+        const logs=[a.stage,a.errorText,Number.isFinite(a.rejectedCount)?'已解析但未匹配 '+a.rejectedCount+' 条':'',Number.isFinite(a.unparsedCount)?'未解析 '+a.unparsedCount+' 条':'',...(a.queries||[]).map(q=>q.query+' · '+q.count+' 条')].filter(Boolean);
         if(logs.length){
           const more=document.createElement('details'),label=document.createElement('summary');
           label.textContent='查询记录';more.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
@@ -3883,6 +3885,7 @@
       }
     }
     for(const line of [result.rationale,result.searchProvider,result.targetTitle])if(line){const p=document.createElement('p');p.textContent=line;card.append(p);}
+    gxt228Button(card,'复制诊断信息',()=>copyText(gxt208DiagnosticText(result),'诊断信息已复制'));
   }
   function gxt228Report(note,result,kind,retry,review,candidateAction){
     note.hidden=false;note.style.display='grid';
@@ -10261,6 +10264,36 @@ function paintListTitles(candidates,region){
     if(scanning&&activeScope&&root?.querySelector('#gxt-active-scan')){const state=loadState(),job=state.jobs[activeScope],label=activeScope==='en'?enScanLabel(state):japanScanLabel(state);const live=root.querySelector('#gxt-active-scan');if(live)live.textContent='正在扫描 '+scopeLabel(activeScope)+' · '+label+(job?' · 已完成 '+job.cursor+'/'+job.keys.length:'');const count=root?.querySelector('[data-gxt-scan-count="'+activeScope+'"]');if(count&&job){count.textContent='已完成 '+job.cursor+'/'+job.keys.length;const meter=count.parentElement?.previousElementSibling?.querySelector('span');if(meter&&job.keys.length)meter.style.width=Math.round(job.cursor/job.keys.length*100)+'%';}}
   }
 
+  // Diagnostic only: bounded, in-memory, no query, URL path, body, headers or credentials retained.
+  const gxt208RequestLog=[];
+  function gxt208BeginRequest(url,method,transport){
+    let host='';try{host=new URL(url,location.href).hostname;}catch{}
+    const started=Date.now();let recorded=false;
+    return (outcome,status,headers,length)=>{
+      if(recorded)return;recorded=true;
+      try{
+        const mime=String(headers||'').match(/(?:^|\r?\n)content-type:\s*([\w.+-]+\/[\w.+-]+)/i)?.[1]||'';
+        const n=typeof status==='number'&&Number.isFinite(status)?status:null;
+        gxt208RequestLog.push({time:new Date().toISOString(),host,method,transport,ms:Math.max(0,Date.now()-started),outcome,status:n,type:mime,characters:Number.isFinite(length)?length:null});
+        if(gxt208RequestLog.length>24)gxt208RequestLog.shift();
+      }catch{}
+    };
+  }
+  function gxt208ErrorOutcome(err){
+    return err?.code==='STOP'?'已取消':err?.code==='TIMEOUT'?'超时':err?.code==='PERMISSION'?'授权错误（浏览器报告）':err?.code==='CROSS_ORIGIN'?'跨域接口不可用':'请求失败，原因未确认';
+  }
+  function gxt208DiagnosticText(result){
+    const lines=['请求诊断（不含查询词、完整链接、正文、Cookie 或令牌）','结果缓存：'+(result?.fromCache?'命中':'未标记命中')];
+    for(const a of result?.attempts||[]){
+      const counts=[Number.isFinite(a.count)?'匹配 '+a.count+' 条':'',Number.isFinite(a.rejectedCount)?'已解析但未匹配 '+a.rejectedCount+' 条':'',Number.isFinite(a.unparsedCount)?'未解析 '+a.unparsedCount+' 条':''].filter(Boolean);
+      const stage=String(a.stage||'').replace(/[\r\n]/g,' ').slice(0,90);
+      lines.push([gxt228Label(a.source),a.status,stage,a.errorCode?String(a.errorCode).replace(/[^A-Z_]/g,''):'',...counts].filter(Boolean).join(' · '));
+    }
+    lines.push('本页面最近请求（最多24条；不保证全部属于本次操作）');
+    for(const r of gxt208RequestLog)lines.push([r.time,r.host,r.method,r.transport,r.outcome,r.status!==null?'HTTP '+r.status:'无 HTTP 状态',r.ms+'ms',r.type,r.characters!==null?r.characters+' 字符':''].filter(Boolean).join(' · '));
+    if(!gxt208RequestLog.length)lines.push('无本页面请求记录');
+    return lines.join('\n');
+  }
   class RequestError extends Error {
     constructor(message,url,code){super(message);this.name='RequestError';this.url=url;this.code=code;}
   }
@@ -10278,11 +10311,13 @@ function paintListTitles(candidates,region){
     if(!['https:','http:'].includes(u.protocol))throw new Error('无效请求地址');
     if(scanRequest&&(stopScan||scanning&&(checkRemoteStop()||!ownsLease()))){if(scanning&&!ownsLease())requestStop(true);throw cancelled();}
     if(forceGm||u.origin!==location.origin){
-      if(typeof GM_xmlhttpRequest!=='function')throw new RequestError('浏览器不支持跨域请求，请打开目标网站后再试',u.href,'CROSS_ORIGIN');
+      const record=gxt208BeginRequest(u.href,'GET','GM');
+      if(typeof GM_xmlhttpRequest!=='function'){record('跨域接口不可用');throw new RequestError('浏览器不支持跨域请求，请打开目标网站后再试',u.href,'CROSS_ORIGIN');}
       return await new Promise((resolve,reject)=>{
         let done=false,req,timer,abort;
         const finish=(err,result)=>{
           if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);
+          if(err)record(gxt208ErrorOutcome(err));else record(result.status===0?'未获得 HTTP 响应':'收到 HTTP 响应',result.status,result.headers,result.text?.length);
           if(scanRequest&&activeAbort===abort)activeAbort=null;
           err?reject(err):resolve(result);
         };
@@ -10293,13 +10328,14 @@ function paintListTitles(candidates,region){
           req=GM_xmlhttpRequest({method:'GET',url:u.href,timeout,
             headers:{Accept:['api.knaben.org','bitsearch.eu'].includes(u.hostname)?'application/json':'text/html,application/xhtml+xml',...pageFetchHeaders(u.hostname),...(u.hostname==='r.jina.ai'?{'X-Return-Format':'html'}:{})},
             onload:r=>finish(null,{status:r.status,ok:r.status>=200&&r.status<300,text:r.responseText||'',url:r.finalUrl||u.href,headers:r.responseHeaders||''}),
-            onerror:e=>{const reason=String(e?.error||e?.message||'');finish(new RequestError(reason||'跨站请求失败，请检查网络或授权',u.href,/permission|denied|not allowed|whitelist|blacklist|拒绝|权限/i.test(reason)?'PERMISSION':'NETWORK'));},
+            onerror:e=>{const reason=String(e?.error||e?.message||'');const err=new RequestError(reason||'跨站请求失败，请检查网络或授权',u.href,/permission|denied|not allowed|whitelist|blacklist|拒绝|权限/i.test(reason)?'PERMISSION':'NETWORK');record(gxt208ErrorOutcome(err),typeof e?.status==='number'?e.status:null,e?.responseHeaders||'');finish(err);},
             ontimeout:()=>finish(new RequestError('请求超时',u.href,'TIMEOUT')),
             onabort:()=>finish(cancelled())
           });
         }catch(e){finish(e);}
       });
     }
+    const record=gxt208BeginRequest(u.href,'GET','fetch');
     const controller=new AbortController();
     const abort=()=>controller.abort();
     if(scanRequest)activeAbort=abort;signal?.addEventListener('abort',abort,{once:true});
@@ -10308,8 +10344,10 @@ function paintListTitles(candidates,region){
     try{
       const res=await fetch(u.href,{credentials:'include',headers:{Accept:'text/html,application/xhtml+xml',...pageFetchHeaders(u.hostname)},signal:controller.signal});
       const content=await res.text();
+      record(res.status===0?'未获得 HTTP 响应':'收到 HTTP 响应',res.status,'content-type: '+(res.headers.get('content-type')||''),content.length);
       return {status:res.status,ok:res.ok,text:content,url:res.url||u.href,headers:res.headers.get('cf-mitigated')||''};
     }catch(e){
+      record(timedOut?'超时':signal?.aborted||controller.signal.aborted&&scanRequest&&stopScan?'已取消':'请求失败，原因未确认');
       if(timedOut)throw new RequestError('请求超时',u.href,'TIMEOUT');
       if(signal?.aborted||controller.signal.aborted&&scanRequest&&stopScan)throw cancelled();
       throw e;
@@ -10410,16 +10448,17 @@ function paintListTitles(candidates,region){
   }
   function avsoxPost(url,body,token,extra,timeout=15000,signal=null){
     if(signal?.aborted)return Promise.reject(cancelled());
+    const record=gxt208BeginRequest(url,'POST','GM');
     return new Promise((resolve,reject)=>{
-      if(typeof GM_xmlhttpRequest!=='function'){reject(new RequestError('浏览器不支持跨域请求',url,'CROSS_ORIGIN'));return;}
+      if(typeof GM_xmlhttpRequest!=='function'){record('跨域接口不可用');reject(new RequestError('浏览器不支持跨域请求',url,'CROSS_ORIGIN'));return;}
       let done=false,req;
-      const finish=(err,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);try{req&&req.abort();}catch{} err?reject(err):resolve(result);};
+      const finish=(err,result)=>{if(done)return;done=true;clearTimeout(timer);if(err)record(gxt208ErrorOutcome(err));signal?.removeEventListener('abort',abort);try{req&&req.abort();}catch{} err?reject(err):resolve(result);};
       const abort=()=>finish(cancelled());signal?.addEventListener('abort',abort,{once:true});
       const timer=setTimeout(()=>finish(new RequestError('请求超时',url,'TIMEOUT')),timeout);
       try{
         req=GM_xmlhttpRequest({method:'POST',url,data:body,timeout,headers:{'Content-Type':'application/json','Accept':'application/json','X-Requested-With':'XMLHttpRequest','X-CSRF-Token':token||'',...(extra||{})},
-          onload:r=>{let data=null;try{data=JSON.parse(r.responseText||'');}catch{}finish(null,{status:r.status,ok:r.status>=200&&r.status<300,data});},
-          onerror:()=>finish(new RequestError('AVSOX 搜索失败',url,'NETWORK')),
+          onload:r=>{record(r.status===0?'未获得 HTTP 响应':'收到 HTTP 响应',r.status,r.responseHeaders||'',typeof r.responseText==='string'?r.responseText.length:null);let data=null;try{data=JSON.parse(r.responseText||'');}catch{}finish(null,{status:r.status,ok:r.status>=200&&r.status<300,data});},
+          onerror:e=>{record('请求失败，原因未确认',typeof e?.status==='number'?e.status:null,e?.responseHeaders||'');finish(new RequestError('AVSOX 搜索失败',url,'NETWORK'));},
           ontimeout:()=>finish(new RequestError('请求超时',url,'TIMEOUT'))});
       }catch(e){finish(e);}
     });
@@ -10705,15 +10744,16 @@ function paintListTitles(candidates,region){
   }
   async function fetchJavdb(entry,state){return fetchScanPages(entry,state,'javdb',mainSearchUrl(entry),parseJavdb);}
   function fetchPost(url,body,timeout=15000){
+    const record=gxt208BeginRequest(url,'POST','GM');
     return new Promise((resolve,reject)=>{
-      if(typeof GM_xmlhttpRequest!=='function'){reject(new RequestError('浏览器不支持跨域请求',url,'CROSS_ORIGIN'));return;}
+      if(typeof GM_xmlhttpRequest!=='function'){record('跨域接口不可用');reject(new RequestError('浏览器不支持跨域请求',url,'CROSS_ORIGIN'));return;}
       let done=false,req;
-      const finish=(err,result)=>{if(done)return;done=true;clearTimeout(timer);try{req&&req.abort();}catch{} err?reject(err):resolve(result);};
+      const finish=(err,result)=>{if(done)return;done=true;clearTimeout(timer);if(err)record(gxt208ErrorOutcome(err));try{req&&req.abort();}catch{} err?reject(err):resolve(result);};
       const timer=setTimeout(()=>finish(new RequestError('请求超时',url,'TIMEOUT')),timeout);
       try{
         req=GM_xmlhttpRequest({method:'POST',url,data:body,timeout,headers:{'Content-Type':'application/json','Accept':'application/json',...(/btsow\./i.test(url)?{Origin:'https://btsow.garden',Referer:'https://btsow.garden/'}:{})},
-          onload:r=>{let data=null;try{data=JSON.parse(r.responseText||'');}catch{}finish(null,{status:r.status,ok:r.status>=200&&r.status<300,data});},
-          onerror:()=>finish(new RequestError('BTSOW 请求失败',url,'NETWORK')),
+          onload:r=>{record(r.status===0?'未获得 HTTP 响应':'收到 HTTP 响应',r.status,r.responseHeaders||'',typeof r.responseText==='string'?r.responseText.length:null);let data=null;try{data=JSON.parse(r.responseText||'');}catch{}finish(null,{status:r.status,ok:r.status>=200&&r.status<300,data});},
+          onerror:e=>{record('请求失败，原因未确认',typeof e?.status==='number'?e.status:null,e?.responseHeaders||'');finish(new RequestError('BTSOW 请求失败',url,'NETWORK'));},
           ontimeout:()=>finish(new RequestError('请求超时',url,'TIMEOUT'))});
       }catch(e){finish(e);}
     });
