@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.4
+// @version      2.0.5
 // 2.0.4 按需加载预览，减少重复存储读取。
 // 2.0.0 分组查询、可编辑站点、预览多图及列表布局。
 // 1.9.252 标题易读性、站内搜索、首页预览及可选私有加密备份。
@@ -6573,7 +6573,7 @@
       [data-gxt-row-tools] button:disabled{opacity:.48!important;cursor:default!important}
       a.movie-card [data-gxt-avsox-resource]{box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;align-self:flex-start!important;width:auto!important;max-width:100%!important;min-height:36px!important;margin:8px 0 0!important;padding:6px 12px!important;border-radius:999px!important;border:1px solid rgba(255,255,255,.85)!important;background:rgba(255,255,255,.78)!important;color:#14944f!important;font:700 13px/1.25 system-ui,sans-serif!important;box-shadow:none!important;cursor:pointer!important;z-index:2!important}
       html body a.movie-card[data-gxt-title-row].gxt-row-shut img,html body [data-gxt-title-row].gxt-row-shut img.gxt-cover,html body [data-gxt-title-row].gxt-row-shut [data-gxt-row-tools]{display:none!important}
-      .movie-list .item{box-sizing:border-box!important;width:calc(100% - 20px)!important;max-width:none!important;float:none!important;margin:10px 10px!important;border:2px solid #2b6cff!important;border-radius:12px!important;background:#fff!important;overflow:hidden!important}
+      .movie-list .item{box-sizing:border-box!important;width:calc(100% - 20px)!important;max-width:none!important;float:none!important;margin:10px 10px!important;border:2px solid #14944f!important;border-radius:12px!important;background:#fff!important;overflow:hidden!important}
       a.box.gxt-cover-flat{display:flex!important;flex-direction:column!important;width:100%!important;height:auto!important;min-height:0!important;padding:12px 12px 0!important;background:none!important;background-image:none!important}
       [data-gxt-row-tools] img.gxt-cover,[data-gxt-row-tools] img.poster,[data-gxt-row-tools] img.gxt-jp-cover,[data-gxt-row-tools] .gxt-jp-cover-frame{display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;height:auto!important;margin:8px 0!important}
       tr[data-gxt-res-hidden="1"],[data-gxt-res-hidden="1"],html.gxt-list-mode body table.table-list tbody tr[data-gxt-res-hidden="1"][data-gxt-res-hidden="1"]{display:none!important}
@@ -6815,7 +6815,7 @@
     if(document.getElementById('gxt-avsox-own-style'))return;
     const style=document.createElement('style');
     style.id='gxt-avsox-own-style';
-    style.textContent='#gxt-avsox-own{position:fixed;z-index:30;left:0;right:0;top:88px;bottom:0;overflow:auto;background:#f4f6f8;padding:8px 0 28px}#gxt-avsox-own .gxt-avsox-row{box-sizing:border-box;width:calc(100% - 20px);margin:10px;padding:12px;border:2px solid #2b6cff;border-radius:12px;background:#fff}#gxt-avsox-own .gxt-avsox-title{display:block;width:100%;margin:0;padding:0;border:0;background:transparent;color:#172033;font:750 17px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer}#gxt-avsox-own img{display:block;width:100%;height:auto;margin:8px 0 0}html.gxt-titles-only #gxt-avsox-own .gxt-avsox-row:not(.gxt-row-open) img,html.gxt-titles-only #gxt-avsox-own .gxt-avsox-row:not(.gxt-row-open) [data-gxt-row-tools],html.gxt-titles-only #gxt-avsox-own .gxt-avsox-row:not(.gxt-row-open) .gxt-115-slot,html.gxt-titles-only #gxt-avsox-own .gxt-avsox-row:not(.gxt-row-open) [data-gxt-avsox-resource]{display:none!important}#gxt-avsox-own [data-gxt-avsox-resource],#gxt-avsox-own .gxt-magnet-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:36px;margin:8px 8px 0 0;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.85);background:rgba(255,255,255,.78);color:#14944f;font:700 13px/1.25 system-ui,sans-serif;cursor:pointer}';
+    style.textContent='#gxt-avsox-own{position:fixed;z-index:30;left:0;right:0;top:88px;bottom:0;overflow:auto;background:#f4f6f8;padding:8px 0 28px}#gxt-avsox-own .gxt-avsox-row{box-sizing:border-box;width:calc(100% - 20px);margin:10px;padding:12px;border:2px solid #14944f;border-radius:12px;background:#fff}#gxt-avsox-own .gxt-avsox-title{display:block;width:100%;margin:0;padding:0;border:0;background:transparent;color:#172033;font:750 17px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer}#gxt-avsox-own img{display:block;width:100%;height:auto;margin:8px 0 0}html.gxt-titles-only #gxt-avsox-own .gxt-avsox-row:not(.gxt-row-open) img,html.gxt-titles-only #gxt-avsox-own .gxt-avsox-row:not(.gxt-row-open) [data-gxt-row-tools],html.gxt-titles-only #gxt-avsox-own .gxt-avsox-row:not(.gxt-row-open) .gxt-115-slot,html.gxt-titles-only #gxt-avsox-own .gxt-avsox-row:not(.gxt-row-open) [data-gxt-avsox-resource]{display:none!important}#gxt-avsox-own [data-gxt-avsox-resource],#gxt-avsox-own .gxt-magnet-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:36px;margin:8px 8px 0 0;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.85);background:rgba(255,255,255,.78);color:#14944f;font:700 13px/1.25 system-ui,sans-serif;cursor:pointer}';
     document.documentElement.appendChild(style);
   }
   function renderAvsoxOwned(){
@@ -9781,15 +9781,24 @@ function paintListTitles(candidates,region){
     gxt251HydrateTimer=setTimeout(run,100);
     if(typeof requestAnimationFrame==='function')gxt251HydrateFrame=requestAnimationFrame(()=>{if(epoch===gxt251RenderEpoch&&!done){clearTimeout(gxt251HydrateTimer);gxt251HydrateTimer=setTimeout(run,0);}});
   }
+  function publicationTime(item){
+    const raw=String(item.date||'').trim();
+    const day=monitorDay(raw);
+    if(!day)return NaN;
+    const time=raw.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
+    if(/T\d\d:\d\d/.test(raw))return Date.parse(raw);
+    let h=Number(time?.[1]||0);
+    if(time?.[4]){
+      if(h<1||h>12)return NaN;
+      h=h%12+(/pm/i.test(time[4])?12:0);
+    }
+    return Date.parse(day+'T'+String(h).padStart(2,'0')+':'+(time?.[2]||'00')+':'+(time?.[3]||'00')+'+08:00');
+  }
   function gxt201RecentRows(state,days,region,now=Date.now()){
-    const date=new Date(now);date.setHours(0,0,0,0);date.setDate(date.getDate()-(days-1));
-    const start=+date;
-    const list=Object.values(state.items||{}).filter(x=>{
-      const at=Number(x.gxt201NewAt||(x.isNew||x.monitorUserConfirmed?x.addedAt:0)||0);
-      return at>=start&&at<=now&&!x.monitorReview&&!x.monitorBaseline&&!x.variantCoveredBy&&(region==='all'||x.region===region);
-    });
-    const out=keepHighestResolution(list);
-    return out.sort((a,b)=>Number(b.gxt201NewAt||b.addedAt)-Number(a.gxt201NewAt||a.addedAt));
+    const start=Date.parse(scanDay(now)+'T00:00:00+08:00')-(days-1)*86400000;
+    return Object.values(state.items||{}).filter(x=>!x.monitorReview&&(region==='all'||x.region===region))
+      .map(x=>({x,at:publicationTime(x)})).filter(({at})=>at>=start&&at<=now)
+      .sort((a,b)=>b.at-a.at).map(({x})=>x);
   }
   function gxt201RecentPrefs(){
     const p=GM_getValue(STORE_KEY+'_recent_updates_201',{});return {days:[1,3,7].includes(p?.days)?p.days:3,region:['en','jp','all'].includes(p?.region)?p.region:'all'};
@@ -12145,17 +12154,19 @@ function paintListTitles(candidates,region){
     const id=gxt201PreviewIdentity(item);if(!id)return {images:gxt200PreviewList(images),preferred:''};
     const key='gxt201-preview:'+id,old=GM_getValue(key,{})||{};
     const spec=item.key?{key:item.key,scope:item.scope||'en'}:unreadPreviewSpec(item);
+    // Refresh pre-205 English caches once and keep only URLs from the current description.
+    const en=id.startsWith('1337x:');
     const oldManual=spec?gxt200ManualPreview(spec.key,spec.scope):[];
     const stored=spec?previewCacheRead(spec.key,spec.scope)||[]:[];
     const priority=preferred===undefined?(old.preferred||oldManual[0]?.src||''):preferred;
     // A manual first image must never replace or shrink the whole candidate set.
-    const all=[...(images||[]),...(old.images||[]),...oldManual,...stored];const chosen=all.find(x=>x?.src===priority);const list=gxt200PreviewList([chosen,...all].filter(Boolean));
+    const all=en&&(complete||old.linked205)?(images||old.images||[]):[...(images||[]),...(old.images||[]),...oldManual,...stored];const chosen=all.find(x=>x?.src===priority);const list=gxt200PreviewList([chosen,...all].filter(Boolean));
     const picked=list.find(x=>x.src===priority),ordered=picked?[picked,...list.filter(x=>x!==picked)]:list;
     if(images!==null||preferred!==undefined){
-      try{GM_setValue(key,{images:ordered,preferred:priority,at:complete?Date.now():Number(old.at)||0,complete:complete||old.complete===2?2:0});}
+      try{GM_setValue(key,{linked205:en&&(complete||old.linked205),images:ordered,preferred:priority,at:complete?Date.now():Number(old.at)||0,complete:complete||old.complete===2?2:0});}
       catch(err){if(preferred!==undefined)throw err;}
     }
-    return {images:ordered,preferred:priority,at:Number(old.at)||0,complete:old.complete===2};
+    return {images:ordered,preferred:priority,at:Number(old.at)||0,complete:old.complete===2&&(!en||old.linked205)};
   }
   function freshPreview(cache){
     return cache.images.length&&cache.complete&&cache.at&&Date.now()-cache.at<7*86400000;
@@ -12177,7 +12188,7 @@ function paintListTitles(candidates,region){
       complete=true;
     }catch(err){if(!cache.images.length&&!seed.length)throw err;}
     if(!alive())return [];
-    return gxt201PreviewData(item,[...found,...seed,...cache.images],undefined,complete).images;
+    return gxt201PreviewData(item,source==='1337x'&&complete?found:[...found,...seed,...cache.images],undefined,complete).images;
   }
   async function gxt201MountPreview(slot,item,alive=()=>true,seed=[]){
     if(!slot?.isConnected||!item?.url||slot.dataset.gxt201Busy)return false;
@@ -12264,6 +12275,11 @@ function paintListTitles(candidates,region){
   }
   function previewCandidates(doc,base,uploader=''){
     const entries=previewMediaEntries(doc,base);
+    if(sourceFromUrl(base)==='1337x'){
+      const links=entries.filter(e=>e.value&&e.node.closest('a[href]')&&
+        (e.value.wrapper||directImageUrl(previewSafeUrl(e.node.closest('a[href]').getAttribute('href'),base))));
+      if(links.length)return links.map(({value:v})=>({src:v.wrapper?'':v.src,link:v.link,thumb:'',wrapper:v.wrapper}));
+    }
     return gxt200PreviewChoices(entries,uploader||previewUploader(doc,base),previewRules().rules).map(({src,thumb,link,wrapper})=>({src,thumb,link,...(wrapper?{wrapper}:{})}));
   }
   function jpPreviewScope(){return isJpSite()?'javdb':isFc2dbSite()?'fc2db':'';}
@@ -14390,7 +14406,7 @@ function paintListTitles(candidates,region){
         table.table-list thead,table.torrent-list thead{display:none!important}
         table.table-list tbody,table.torrent-list tbody{display:block!important;width:100%!important;background:transparent!important}
         table.table-list tbody>tr:not(:has(a:is([href*="/torrent/"],[data-gxt-href*="/torrent/"]))),table.torrent-list tbody>tr:not(:has(a:is([href*="/view/"],[data-gxt-href*="/view/"]))){display:none!important}
-        table.table-list tbody>tr,table.torrent-list tbody>tr{display:block!important;width:calc(100% - 20px)!important;max-width:none!important;margin:10px 10px!important;padding:0 0 10px!important;border:2px solid #2b6cff!important;border-radius:12px!important;background:#fff!important;overflow:hidden!important;box-sizing:border-box!important}
+        table.table-list tbody>tr,table.torrent-list tbody>tr{display:block!important;width:calc(100% - 20px)!important;max-width:none!important;margin:10px 10px!important;padding:0 0 10px!important;border:2px solid #14944f!important;border-radius:12px!important;background:#fff!important;overflow:hidden!important;box-sizing:border-box!important}
         table.table-list tbody>tr>td,table.torrent-list tbody>tr>td{display:none!important;background:transparent!important;border:0!important}
         table.table-list tbody>tr>td.coll-1,table.table-list tbody>tr>td.name,table.torrent-list tbody>tr>td:nth-child(2){display:block!important;width:100%!important;max-width:100%!important;padding:12px 12px 0!important;background:#fff!important;text-align:left!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:break-word!important;box-sizing:border-box!important}
         table.table-list td.coll-1 .gxt-preview-gallery,table.table-list td.name .gxt-preview-gallery,table.torrent-list td:nth-child(2) .gxt-preview-gallery{width:calc(100% + 24px)!important;max-width:none!important;margin:10px -12px 0!important}
@@ -14469,7 +14485,7 @@ function paintListTitles(candidates,region){
           table.torrent-list thead{display:none!important}
           table.torrent-list tbody{display:block!important;width:100%!important;background:transparent!important}
           table.torrent-list tbody>tr:not(:has(a:is([href*="/view/"],[data-gxt-href*="/view/"]))){display:none!important}
-          table.torrent-list tbody>tr{display:block!important;width:calc(100% - 20px)!important;margin:10px 10px!important;padding:0 0 10px!important;border:2px solid #2b6cff!important;border-radius:12px!important;background:#fff!important;overflow:hidden!important;box-sizing:border-box!important}
+          table.torrent-list tbody>tr{display:block!important;width:calc(100% - 20px)!important;margin:10px 10px!important;padding:0 0 10px!important;border:2px solid #14944f!important;border-radius:12px!important;background:#fff!important;overflow:hidden!important;box-sizing:border-box!important}
           table.torrent-list tbody>tr>td{display:none!important;background:transparent!important;border:0!important}
           table.torrent-list tbody>tr>td:nth-child(2){display:block!important;width:100%!important;max-width:100%!important;padding:12px 12px 0!important;background:#fff!important;text-align:left!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:break-word!important;box-sizing:border-box!important}
           table.torrent-list tbody>tr>td:nth-child(2) .gxt-preview-gallery{width:calc(100% + 24px)!important;max-width:none!important;margin:10px -12px 0!important}
@@ -15327,7 +15343,7 @@ html.gxt-ui-219.gxt-ui-219.gxt-avsox-tidy a.movie-card,
 html.gxt-ui-219.gxt-ui-219 #gxt-avsox-plain .gxt-avsox-row,
 html.gxt-ui-219.gxt-ui-219 #gxt-avsox-own .gxt-avsox-row,
 html.gxt-ui-219.gxt-ui-219 .gxt-jp-card{
-  border:1px solid var(--gxt-ui-border)!important;border-radius:12px!important;
+  border:2px solid #14944f!important;border-radius:12px!important;
   background:#fff!important;box-shadow:none!important;
 }
 html.gxt-ui-219.gxt-ui-219 #gxt-root .gxt-unread-list-row{margin:7px 0!important;padding:10px 0!important}
@@ -15336,7 +15352,7 @@ html.gxt-ui-219.gxt-ui-219 #gxt-root .gxt-unread-list-row:not(.gxt-name-row)[dat
 html.gxt-ui-219.gxt-ui-219.gxt-list-mode tr[data-gxt-unread="1"],
 html.gxt-ui-219.gxt-ui-219.gxt-list-mode .movie-list .item[data-gxt-unread="1"],
 html.gxt-ui-219.gxt-ui-219.gxt-avsox-tidy a.movie-card[data-gxt-unread="1"]{
-  border-color:#fda4af!important;box-shadow:inset 3px 0 0 #e11d48!important;background:#fff5f6!important;
+  border-color:#14944f!important;box-shadow:inset 3px 0 0 #e11d48!important;background:#fff5f6!important;
 }
 html.gxt-ui-219.gxt-ui-219 #gxt-root .gxt-name-row.failed{border-color:#fcd34d!important}
 html.gxt-ui-219.gxt-ui-219 #gxt-root .gxt-unread-list-row:not(.gxt-name-row) .gxt-item-title{padding-inline:10px!important}

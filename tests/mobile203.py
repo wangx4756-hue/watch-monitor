@@ -23,7 +23,7 @@ with sync_playwright() as pw:
     p.route('**/*',route)
     p.goto('https://javdb.com/')
     p.evaluate("""()=>{window.store={};window.GM_getValue=(k,d)=>store[k]??d;window.GM_setValue=(k,v)=>store[k]=v;window.GM_deleteValue=k=>delete store[k];window.GM_listValues=()=>Object.keys(store);window.GM_registerMenuCommand=()=>{};window.requests=[];window.GM_xmlhttpRequest=o=>{requests.push(o.url);o.onerror({})}}""")
-    p.evaluate('''()=>{store.gxt_watch_state_v2={watchlist:[],items:{'javdb:test1':{url:'https://javdb.com/v/test1',source:'javdb',title:'ABP-123 Example',region:'jp',seen:true,gxt201NewAt:Date.now(),addedAt:Date.now()}}}}''')
+    p.evaluate('''()=>{store.gxt_watch_state_v2={watchlist:[],items:{'javdb:test1':{url:'https://javdb.com/v/test1',source:'javdb',title:'ABP-123 Example',region:'jp',seen:true,date:new Date(Date.now()+28800000).toISOString().slice(0,10),gxt201NewAt:Date.now(),addedAt:Date.now()}}}}''')
     p.add_script_tag(content=Path('watch-monitor.user.js').read_text())
     p.wait_for_timeout(2400)
     assert '/v/test1' not in hits
