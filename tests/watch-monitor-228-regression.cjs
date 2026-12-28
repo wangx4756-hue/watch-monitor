@@ -244,7 +244,11 @@ if(is238){
   time+=365*86400000;assert.equal(call('gxt228Read',key).value,low.value);
   const saved=call('gxt228Save',key,{...r,...higher,status:'ready',candidateResults:[higher],candidateCount:1,goalReached:false});
   assert(saved.manualLocked);assert.equal(saved.value,low.value);assert.equal(saved.candidateResults.length,2);
-  assert(call('gxt238Unlock',key));assert(!call('gxt236Stored',key).manualLocked);
+  const variant=JSON.parse(key);variant[7]+=' 1080p';const alias=JSON.stringify(variant);
+  assert.equal(call('gxt228Read',alias).value,low.value);
+  assert.equal(call('gxt228Save',alias,{...r,...higher,status:'ready'}).value,low.value);
+  assert(!call('gxt238Unlock',alias,higher.value),'old dialog must not unlock another choice');
+  assert(call('gxt238Unlock',alias,low.value));assert(!call('gxt236Stored',key).manualLocked);
   const upgraded=call('gxt228Save',key,{...r,...higher,status:'ready'});assert.equal(upgraded.res,1080);
  });
  await test('legacy cache shows only current item rather than fabricated alternatives; rejected invalid candidate cannot lock',()=>{
@@ -427,6 +431,29 @@ if(/@version\s+(?:1\.9\.(?:24[23456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
 if(/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
  const item243={source:'avsox',region:'jp',url:'https://avsox.shop/cn/movies/test243',title:'121526_001 架空作品の長い日本語タイトル前半。後半の長い物語 架空人物名 Vol.2 2026-12-15',performers:['架空人物名']};
  const candidate243={source:'sukebei',title:'架空作品の長い日本語タイトル前半。後半の長い物語 架空人物名 Vol.2 1080p',performers:['架空人物名'],url:'magnet:?xt=urn:btih:'+'f'.repeat(40)+'&dn='+encodeURIComponent('架空作品の長い日本語タイトル前半 1080p'),sizeBytes:2500000000};
+ await test('212 missing fields, strong secondary evidence and explicit contradictions',async()=>{
+  const title='長い架空の青い海岸を歩く物語の特別な一日';
+  const ref={source:'javdb',region:'jp',title:'ABC-123 '+title,releaseDate:'2024-02-10',url:'https://javdb.com/v/new'};
+  const r={source:'btsow',title:title+' 1080p',releaseDate:'2024-02-10',url:'magnet:?xt=urn:btih:'+'a'.repeat(40)};
+  const match=(a,b)=>call('gxt228Match',a,b,'magnet');
+  assert(match(ref,r));assert(!match(ref,{...r,releaseDate:''}));
+  assert(!match(ref,{...r,releaseDate:'2024-02-11'}));assert(!match(ref,{...r,title:'ABC-124 '+title}));
+  assert(!match(ref,{...r,title:title+' trailer'}));
+  const pair={...ref,title:'121526-001 '+title};
+  assert(match(pair,{...r,title:'121526_001 '+title+'篇'}));
+  assert(!match(pair,{...r,title:'121526_001 違う話'}));
+  const generic={...r,title:'file.mp4',siteTitle:'ABC-123 '+title+' 1080p'};
+  assert(match(ref,generic));assert(!match(ref,{...generic,title:'ABC-999 1080p'}));
+  assert(!match(ref,{...generic,title:'sample.mp4'}));
+  const v=await call('gxt228Lookup',ref,'magnet',()=>true,()=>{},async source=>[{...generic,source}],async r=>r.url);
+  assert.equal(v.status,'ready');assert.equal(v.value,generic.url);
+  assert.equal(v.attempts[0].count,1);assert.equal(v.attempts[0].rejectedCount,0);
+  const en={region:'en',source:'1337x',title:'Example Series 26 11 10 Exploring a Beautiful Winter Landscape 720p'};
+  const hit={source:'bt4g',title:'Example.Series.2026.11.10.Exploring.a.Beautiful.Winter.Landscape.HQ.1080p'};
+  assert(match(en,hit));assert(!match(en,{...hit,title:hit.title.replace('11.10','11.11')}));
+  assert(!match(en,{...hit,title:hit.title.replace('.HQ','.2')}));
+  assert(!match(en,{...hit,title:hit.title.replace('Landscape','Festival')}));
+ });
  await test('211 unambiguous ID punctuation, hash aliases, conflicting volume and review-only reissue',async()=>{
   const query=call('gxt243Queries',item243,call('gxt228Identity',item243),'magnet')[2];
   const variant={...candidate243,title:'121526_002 '+candidate243.title};
