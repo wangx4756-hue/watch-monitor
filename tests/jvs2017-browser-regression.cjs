@@ -2,7 +2,7 @@
    This is a simulated environment, not a physical mobile device. */
 const fs=require('node:fs'),assert=require('node:assert/strict'),zlib=require('node:zlib'),{chromium}=require('playwright');
 let code=fs.readFileSync(process.argv[2]||'watch-monitor.user.js','utf8');
-const names=['japanScanSwitchHtml','loadState','normalizeScanSources','japanScanChoice','japanScanTemplate','japanScanLabel','japanScanHome','onScanSource','rowSiteJumpHtml','sourceFromUrl','cleanSourceKeywords','jvs2017Code','jvs2017Load','jvs2017Resolve','jvs2017Match','nativeIdentity','gxt228Order','gxt228Key','rememberAvsoxResources','avsoxRows','paintAvsoxPlainRows','ensureAvsoxPlainStyle','loadCollection','searchScope','fetchJapan','passJpCut'];
+const names=['japanScanSwitchHtml','loadState','normalizeScanSources','japanScanChoice','japanScanTemplate','japanScanLabel','japanScanHome','onScanSource','rowSiteJumpHtml','sourceFromUrl','cleanSourceKeywords','jvs2017Code','jvs2017Load','jvs2017Resolve','jvs2017Match','nativeIdentity','jvs2017Detail','samePreviewPage','gxt201PreviewIdentity','gxt228Order','gxt228Key','rememberAvsoxResources','avsoxRows','paintAvsoxPlainRows','ensureAvsoxPlainStyle','loadCollection','searchScope','fetchJapan','passJpCut'];
 const extra="window.__jvsTest={"+names.join(',')+","+ 
 "mount:m=>{rememberAvsoxResources(m);document.documentElement.classList.add('gxt-avsox-plain');ensureAvsoxPlainStyle();ensureAvsoxPlainToggle();paintAvsoxPlainRows(avsoxRows(m),1,'test');},"+
 "owned:m=>{rememberAvsoxResources(m);avsoxOwned=m.map(packAvsox);renderAvsoxOwned();}};\n";
@@ -23,7 +23,9 @@ const entries=[
  {id:3,title:'[Reducing Mosaic] PRED-388 Example Three',collage:'PRED-388_s.jpg'},
  {id:4,title:'[FHD] PRED-388 Example Four',collage:'PRED-388-cen_s.jpg'},
  {id:5,title:'10musume 122726-001 Example Five',collage:'122726-001-10mu_s.jpg'},
- {id:6,title:'破解无码 ABC-123 Example Six',collage:'ABC-123_s.jpg'}
+ {id:6,title:'破解无码 ABC-123 Example Six',collage:'ABC-123_s.jpg'},
+ {id:7,title:'Caribbeancom 010125-001 Gentle River Evening Story',collage:'010125-001-carib_s.jpg'},
+ {id:8,title:'1Pondo 010125-001 Unrelated Catalog Entry',collage:'010125-001-1pon_s.jpg'}
 ];
 const link=e=>base+'/'+e.id+'-fixture-pn.html';
 const doc=body=>'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fixture</title></head><body>'+body+'</body></html>';
@@ -34,14 +36,17 @@ function response(raw,detailFetch=false){
   const detail=u.pathname.match(/^\/(\d+)-fixture-pn\.html$/);
   if(detail){
    const e=entries.find(x=>x.id===Number(detail[1]));
+   if(e?.id===7)return doc('<article><h1>'+e.title+'</h1><img src="'+img+'7-cover.jpg"><a href="'+img+e.collage+'">Screens</a><a href="'+img+'framea.jpg"><img src="'+img+'thumb/a.jpg"></a><a href="'+img+'frameb.jpg"><img src="'+img+'thumb/b.jpg"></a><div class="related"><img src="'+img+'unrelated.jpg"></div></article>');
+
    if(e)return doc('<article><h1>'+e.title+'</h1><img src="'+img+e.id+'-cover.jpg"><a href="'+img+e.collage+'">Screens</a>'+(e.id===2&&detailFetch?'<div class=sample-gallery><a href="'+img+'sample-2.jpg"><img src="'+img+'thumb/sample-2.jpg"></a><img data-original="'+img+'sample-2.jpg?width=100" src="'+img+'thumb/alias.jpg"><img src="'+img+'thumb/sample-3.jpg"><img data-full="'+img+'sample-4.jpg" src="'+img+'thumb/sample-4.jpg"></div>':'')+'</article>');
   }
-  let list=entries;
-  if(u.pathname.includes('416-av-uncensored'))list=entries.filter(e=>e.id!==4);
-  if(u.pathname.includes('398-av-censored'))list=entries.filter(e=>e.id===4||e.id===3&&false);
+  const visibleEntries=entries.filter(e=>e.id<7);
+  let list=visibleEntries;
+  if(u.pathname.includes('416-av-uncensored'))list=visibleEntries.filter(e=>e.id!==4);
+  if(u.pathname.includes('398-av-censored'))list=visibleEntries.filter(e=>e.id===4||e.id===3&&false);
   if(u.pathname==='/search'){
    const q=(u.searchParams.get('q')||'').toLowerCase().replace(/[-_ ]/g,'');
-   if(/^\d+$/.test(q))list=entries.filter(e=>e.title.toLowerCase().replace(/[-_ ]/g,'').includes(q));
+   if(/^\d+$/.test(q))list=(q==='010125001'?entries:visibleEntries).filter(e=>e.title.toLowerCase().replace(/[-_ ]/g,'').includes(q));
   }
   const page=Number(u.searchParams.get('page')||(u.pathname.match(/-page-(\d+)-/)||[])[1]||1);
   if(page>1)list=[...list].reverse();
@@ -54,9 +59,10 @@ function response(raw,detailFetch=false){
   if(u.searchParams.get('s')==='XYZ 888')return doc('<article><h2 class="entry-title"><a href="/late-sheet/">XYZ-888 fixture</a></h2><img src="'+img+'late-cover.jpg"></article>');
   if(u.pathname==='/late-sheet/')return doc('<article><h1>XYZ-888 fixture</h1><div class="sample-gallery"><img data-full="'+img+'late-still.jpg"></div>'+(lateCollage?'<div class="contact-sheet"><img data-full="'+img+'late-sheet.jpg"></div>':'')+'</article>');
   if(u.pathname==='/fixture-blog-originals/')return doc('<article><h1>XYZ-777 fixture</h1><div class="contact-sheet"><a href="'+img+'blog-sheet.jpg"><img src="'+img+'thumb/blog-sheet.jpg"></a></div><div class="sample-gallery"><img data-full="'+img+'blog-still.jpg" src="'+img+'thumb/blog-still.jpg"></div></article>');
-  if(u.searchParams.get('s')==='XYZ 777')return doc('<article><h2 class="entry-title"><a href="/fixture-blog-originals/">XYZ-777 fixture</a></h2><img src="'+img+'blog-cover.jpg"></article>');
+  if(u.searchParams.get('s')==='XYZ 777')return doc('<article><h2 class="entry-title"><a href="/fixture-blog-originals/">XYZ-777 fixture</a></h2></article>');
  }
  if(u.hostname==='avsox.shop'){
+  if(/\/movies?\/abc700$/.test(u.pathname))return doc('<section class="movie-detail"><h1>XYZ-731 Native gallery</h1><img class="video-cover" src="'+img+'original.jpg"><div class="sample-gallery"><a href="'+img+'native-still1.jpg">Original 1</a><a href="'+img+'native-still2.jpg"><img src="'+img+'thumb/native2.jpg"></a></div></section>');
   if(u.pathname.includes('/movies/'))return doc('<section class="movie-detail"><h1>122726001 Caribbeancom detail</h1><img class="video-cover" src="'+img+'original.jpg"></section>');
   if(u.searchParams.get('native'))return doc('<a class="movie-card" href="/cn/movies/abc100"><img src="'+img+'original.jpg"><div class="movie-name">Caribbeancom 122726_001</div></a>');
   return doc('<main></main>');
@@ -70,7 +76,8 @@ function response(raw,detailFetch=false){
   const requests=[],errors=[],imageRequests=[];
   await context.exposeBinding('__gm',async(_,o)=>{
    requests.push(o.url);
-   if(o.url.includes('avsox.shop/javu/data/api/'))return {status:200,url:o.url,text:JSON.stringify({code:200,data:o.url.endsWith('/getMovie')?[...movies,noStills,noProvider,blogOnly,spare,blockedProvider].find(m=>m.movieId===JSON.parse(o.data||'["abc100"]')[0]):[]})};
+   if(o.url.startsWith('https://javstore.net/search')&&new URL(o.url).searchParams.get('q')==='XYZ-777')return {status:503,url:o.url,text:'Unavailable'};
+   if(o.url.includes('avsox.shop/javu/data/api/'))return {status:200,url:o.url,text:JSON.stringify({code:200,data:o.url.endsWith('/getMovie')?[...movies,noStills,noProvider,blogOnly,spare,blockedProvider,nativeGallery,unknownStudio].find(m=>m.movieId===JSON.parse(o.data||'["abc100"]')[0]):[]})};
    if(o.url.startsWith('https://blogjav.net/')&&new URL(o.url).searchParams.get('s')==='XYZ 998'){
     return {status:503,url:o.url,text:'Unavailable'};
    }
@@ -93,6 +100,8 @@ function response(raw,detailFetch=false){
   const noStills={...movies[0],movieId:'abc300',sampleLarge:[],sampleSmall:[img+'thumb/only.jpg']};
   const noProvider={...noStills,movieId:'abc400',movieFanHao:'XYZ-999',title:'XYZ-999 fixture'};
   const blogOnly={...noStills,movieId:'abc500',movieFanHao:'XYZ-777',title:'XYZ-777 fixture'};
+  const nativeGallery={...noStills,movieId:'abc700',movieFanHao:'XYZ-731',title:'XYZ-731 Native gallery'};
+  const unknownStudio={...noStills,movieId:'abc710',movieFanHao:'010125_001',title:'Gentle River Evening Story',from:''};
   const blockedProvider={...noStills,movieId:'abc650',movieFanHao:'XYZ-998',title:'XYZ-998 fixture'};
   const spare={...noStills,movieId:'abc600',movieFanHao:'XYZ-888',title:'XYZ-888 fixture',
     sampleLarge:[img+'spare-1.jpg',img+'spare-2.jpg',img+'spare-3.jpg']};
@@ -148,7 +157,8 @@ function response(raw,detailFetch=false){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.24\b/);
+  assert.match(code,/\/\/ @version\s+2\.0\.25\b/);
+  assert.match(code,/^\/\/ @connect\s+blogjav\.net$/m);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
   await check(row,img+'2-cover.jpg',img+entries[1].collage,'JVS uncensored list cover and collage');
@@ -256,7 +266,13 @@ function response(raw,detailFetch=false){
   await check(page.locator('section.movie-detail'),img+'original.jpg',img+entries[1].collage,'AVSOX detail');
   await open('https://avsox.shop/cn/search/quality');
   await page.waitForTimeout(300);
-  await page.evaluate(m=>__jvsTest.mount(m),[noStills,noProvider,blogOnly]);
+  await page.evaluate(m=>{
+   const k='gxt-jvs2019-collage',cache=GM_getValue(k,{});
+   const code=__jvsTest.jvs2017Code(m[2].movieFanHao);
+   cache['avsox-original223|'+code.key+'|caribbeancom']={at:Date.now(),collage:'',url:''};
+   GM_setValue(k,cache);
+   __jvsTest.mount(m);
+  },[noStills,noProvider,blogOnly]);
   row=await openRow('abc300');
   const enriched=row.locator('[data-gxt229-native]');
   for(const [n,file] of [[2,'sample-2.jpg'],[3,'sample-4.jpg'],[4,entries[1].collage]]){
@@ -276,8 +292,8 @@ function response(raw,detailFetch=false){
    await row.locator('[data-gxt-slot="'+n+'"]').click({timeout:6000});
    await shown(row.locator('[data-gxt229-native]'),img+file);
   }
-  assert.equal(await row.locator('[data-gxt-slot="3"]').getAttribute('data-pic222'),'empty');
-  console.log('PASS AVSOX follows verified Blogjav post and leaves missing third slot empty');
+  assert.equal(await row.locator('[data-gxt-slot="3"]').getAttribute('data-pic222'),'retry');
+  console.log('PASS AVSOX recovers past stale misses and follows a thumbnail-free Blogjav result despite a JAVStore outage');
   async function openSpare(){
    await open('https://avsox.shop/cn/search/spare');
    await page.waitForTimeout(300);
@@ -336,6 +352,43 @@ function response(raw,detailFetch=false){
   await row.locator('[data-gxt-slot="4"][data-pic222="retry"]').waitFor({timeout:7000});
   assert.equal(await row.locator('[data-gxt-slot][data-pic222="retry"]').count(),3);
   console.log('PASS provider access error exposes retry without disturbing the original cover');
+  const singular='https://avsox.shop/cn/movie/abc700';
+  await open(singular);
+  row=page.locator('section.movie-detail');
+  const alias=await page.evaluate(url=>{
+    const t=__jvsTest,plural=url.replace('/movie/','/movies/');
+    return [t.nativeIdentity(url)?.id,t.gxt201PreviewIdentity({url}),t.samePreviewPage(url,plural)];
+  },singular);
+  assert.deepEqual(alias,['avsox:abc700','avsox:abc700',true]);
+  for(const [n,file] of [[2,'native-still1.jpg'],[3,'native-still2.jpg']]){
+   const button=row.locator('[data-gxt-slot="'+n+'"]');
+   await button.evaluate(el=>el.scrollIntoView({block:'center'}));
+   await button.click({timeout:7500});
+   await shown(row.locator('[data-gxt229-native]'),img+file);
+  }
+  console.log('PASS singular AVSOX detail identity and underlying gallery originals despite API large cover');
+
+  await open('https://avsox.shop/cn/search/unknown-studio');
+  await page.waitForTimeout(300);
+  await page.evaluate(m=>__jvsTest.mount([m]),unknownStudio);
+  row=await openRow('abc710');
+  for(const [n,file] of [[2,'framea.jpg'],[3,'frameb.jpg'],[4,'010125-001-carib_s.jpg']]){
+   await row.locator('[data-gxt-slot="'+n+'"]').click({timeout:7500});
+   await shown(row.locator('[data-gxt229-native]'),img+file);
+  }
+  const mismatch=await page.evaluate(()=>__jvsTest.jvs2017Match({code:'010125_001',title:'010125_001'},'Caribbeancom 010125-001 Gentle River Evening Story'));
+  assert.equal(mismatch,false,'a shared date code alone is insufficient');
+  const thirdParty=()=>requests.filter(u=>u.includes('javstore.net')||u.includes('blogjav.net')).length;
+  const prior=thirdParty();
+  await page.waitForTimeout(450);
+  await open('https://avsox.shop/cn/search/unknown-studio');
+  await page.waitForTimeout(300);
+  await page.evaluate(m=>__jvsTest.mount([m]),unknownStudio);
+  row=await openRow('abc710');
+  await row.locator('[data-gxt-slot="3"]').click({timeout:7500});
+  await shown(row.locator('[data-gxt229-native]'),img+'frameb.jpg');
+  assert.equal(thirdParty(),prior);
+  console.log('PASS standalone JAVStore originals, missing studio disambiguation and cached reload');
   assert.deepEqual(errors,[]);
   console.log('PASS JVS 2017 mobile browser regression (simulated sites)');
  }finally{await browser.close();}
