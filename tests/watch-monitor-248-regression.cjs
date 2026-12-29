@@ -26,5 +26,5 @@ test('explicit historical reset retains unverified history and confirmation guar
  const segment=take("      if(action==='coverage-rebase')","      if(action==='stop-scan')");
  assert(segment.includes('if(!confirm('));assert(segment.includes('historicalGap'));assert(segment.includes('snap.ids=[...snap.partialHeadIds]'));assert(!segment.includes('delete state.items'));
 });
-test('all title styles use red resolution and no en-only strip',()=>{assert(src.includes(".gxt-title-res{color:#c62828!important"));assert(!take('function paintListTitles','  function openSharedRow').includes('strip1337TitleColors()'));});
+test('all title styles use red resolution and no en-only strip',()=>{assert(src.includes(".gxt-title-res{color:var(--wm-res)!important"));assert(!take('function paintListTitles','  function openSharedRow').includes('strip1337TitleColors()'));});
 console.log('PASS '+pass+' new 248 regressions');

@@ -147,7 +147,7 @@ with sync_playwright() as pw:
         img=slot.querySelector('img').getBoundingClientRect(),pad=parseFloat(getComputedStyle(title).paddingLeft),
         active=slot.querySelector('button[aria-pressed=true]');
       return Math.abs(img.x-r.x-pad)<1 && Math.abs(img.width-r.width+2*pad)<1 &&
-        getComputedStyle(active).backgroundColor==='rgb(20, 148, 79)' && active.textContent==='4';
+        getComputedStyle(active).backgroundColor==='rgb(54, 125, 220)' && active.textContent==='4';
     }""")
     shot('panel')
     toggle.tap()

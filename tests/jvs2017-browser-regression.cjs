@@ -99,6 +99,8 @@ function response(raw){
    await row.locator('[data-jvs2017-number="4"]').click();await shown(slot,collage);
    await row.locator('[data-jvs2017-mode="single"]').click();await shown(slot,cover);
    if(label.includes('AVSOX plain')){
+     const actions=await row.locator('[data-gxt-115-main]').evaluate(el=>[...el.querySelectorAll('button,a')].map(n=>[n.innerText,n.offsetWidth,n.offsetHeight,n.getBoundingClientRect().top]).filter(x=>x[2]===38));
+     assert(actions.length===4&&new Set(actions.map(a=>a[3])).size===1,JSON.stringify(actions));
      const pic=slot.locator('img').first();
      await pic.scrollIntoViewIfNeeded();
      const top=(await pic.boundingBox()).y;

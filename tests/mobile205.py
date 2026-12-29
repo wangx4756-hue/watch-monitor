@@ -13,7 +13,7 @@ with sync_playwright() as pw:
     assert dock.is_visible()
     assert page.locator('[data-action=browse205][data-key=jp_series]').inner_text().endswith('24')
     assert not page.locator('[data-action=browse205][data-key=en_series]').count()
-    assert page.locator('[data-unread-row]').first.evaluate("e=>getComputedStyle(e).borderTopColor")=='rgb(20, 148, 79)'
+    assert page.locator('[data-unread-row]').first.evaluate("e=>getComputedStyle(e).borderTopColor")=='rgb(220, 239, 226)'
     def scroll(y,visible):
         panel.evaluate('(el,y)=>el.scrollTop=y',y)
         page.wait_for_timeout(220)
