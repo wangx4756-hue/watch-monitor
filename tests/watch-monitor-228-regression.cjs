@@ -472,6 +472,24 @@ if(/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
   assert(call('gxt228Match',item243,{...exact,title:exact.title.replace('_001','–001')},'magnet'));
   assert.equal(call('gxt238Seeds','0'),0);assert.equal(call('gxt238Seeds',''),null);
  });
+ await test('221 multi-person aliases and missing fields, exact hit ahead of review-only large version',async()=>{
+  const aliases=[{name:'Alice Smith',aliases:['Alice Smith','Alice Jones']}];
+  const named=call('gxt243Enrich',{...item243,performers:'Alice Jones、Bella Brown'},aliases);
+  assert(call('gxt239CrossEvidence',named,{performers:['Cathy Stone','Alice Smith']}).samePerson);
+  const uncertain={...candidate243,title:candidate243.title.replace('架空人物名',''),performers:[]};
+  const out=await call('gxt228Lookup',item243,'magnet',()=>true,()=>{},async source=>[{...uncertain,source}],async()=>{throw Error('not auto')});
+  assert.equal(out.status,'uncertain');assert(out.candidateResults.some(x=>x.identityChecked221&&x.state==='review'));
+  const variant={...candidate243,title:'121526_002 '+candidate243.title,size:'15 GB'};
+  const result=await call('gxt228Lookup',item243,'magnet',()=>true,()=>{},async source=>[{...variant,source}],async()=>{throw Error('not auto')});
+  const pending=result.candidateResults.find(x=>x.reissueReview);
+  assert(pending&&pending.identityChecked221&&pending.value);
+  const key=call('gxt228Key',{...item243,url:'https://avsox.shop/cn/movies/221'},'magnet');
+  assert(call('gxt238Lock',key,result,pending).manualLocked);
+  assert.equal(call('gxt228Read',key).value,pending.value);
+  const exact={...variant,title:variant.title.replace('_002','_001'),size:'1 GB',url:'magnet:?xt=urn:btih:'+'7'.repeat(40)};
+  const best=await call('gxt228Lookup',item243,'magnet',()=>true,()=>{},async source=>[{...variant,source},{...exact,source}],async r=>r.url);
+  assert.equal(best.value,exact.url);
+ });
  await test('243 query order: code, variant, full, core, person/date, person/date/code',()=>{
   const id=call('gxt228Identity',item243),q=plain(call('gxt243Queries',item243,id,'magnet'));
   assert.equal(q.length,6);assert.deepEqual(q.slice(0,2),['121526-001','121526_001']);
