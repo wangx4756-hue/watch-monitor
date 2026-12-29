@@ -108,7 +108,7 @@ function response(raw){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.19-grok/);
+  assert.match(code,/\/\/ @version\s+2\.0\.20-grok/);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
   await check(row,img+'2-cover.jpg',img+entries[1].collage,'JVS uncensored list cover and collage');

@@ -4,12 +4,12 @@ const src=fs.readFileSync('watch-monitor.user.js','utf8');
 const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j)};
 let n=0;const test=(name,fn)=>{fn();n++;console.log('PASS',name)};
 
-test('header: name unchanged, version and update URLs on v2.0.19-grok',()=>{
+test('header: name unchanged, version and update URLs on v2.0.20-grok',()=>{
   assert.match(src,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
   assert(!/\/\/ @name\s+.*\(Grok\)/.test(src));
-  assert.match(src,/\/\/ @version\s+2\.0\.19-grok/);
-  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.19-grok\/watch-monitor\.user\.js/);
-  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.19-grok\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @version\s+2\.0\.20-grok/);
+  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.20-grok\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.20-grok\/watch-monitor\.user\.js/);
 });
 
 const gm=new Map();
