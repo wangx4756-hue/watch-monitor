@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         1337x & JAVDB 本地新种监控导航 (Grok)
+// @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
 // @version      2.0.17-grok
 // 2.0.17-grok AVSOX 新增 JAVStore 30 帧拼图及封面/拼图切换；新增 JVS无码、JVS有码扫描源，JAVStore 列表、搜索和详情页沿用 AVSOX 界面及跨站补全。
