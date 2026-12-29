@@ -51,4 +51,24 @@ module.exports=async({context,call,makeState,pageDoc,pageUrl,row,k,sk,entry,prev
  await assert.rejects(fetch(state),/stop/);interrupted=false;hits=[];
  const resumed=await fetch(reload(state));assert.deepEqual(hits,[1,3,4]);assert.equal(resumed.coverage.qualityPages,2);
  console.log('PASS persisted completion, aged gap, incremental adds, manual cursor, empty page, timeout and interruption');
+ const shared=makeState();hits=[];
+ require('node:vm').runInContext('scanPages221=new Map()',context);
+ pages(()=>pageDoc([...old,row(10,'Shared project 720p'),row(11,'Shared project 1080p')],0));
+ const f1=await fetch(shared),f2=await fetch(reload(shared));
+ assert.deepEqual(hits,[1]);assert.equal(f1.results.length,4);assert.equal(f2.results.length,4);
+ require('node:vm').runInContext('scanPages221=null',context);
+ hits=[];state=makeState();
+ pages(i=>pageDoc([row(i)],i+1));
+ const gap=await fetch(state);merge(state,gap);state=reload(state);
+ assert(state.jpScanSnapshots[sk].autoGapPending);
+ hits=[];const auto=await fetch(state);assert(auto.coverage.automatic);
+ assert.deepEqual(hits.slice(0,3),[1,8,9]);merge(state,auto);
+ hits=[];assert((await fetch(reload(state))).coverage.deferred);assert.deepEqual(hits,[1]);
+ assert(!state.jpScanSnapshots[sk].autoGapPending);
+ state=makeState();pages(i=>pageDoc([row(44)],i+1));
+ for(let n=0;n<3;n++){hits=[];merge(state,await fetch(state));state=reload(state);}
+ assert.deepEqual(hits,[1]);assert(state.jpScanSnapshots[sk].gap);
+ state.jobs.en={mode:'coverage'};hits=[];merge(state,await fetch(state));assert.deepEqual(hits,[1,2]);
+ assert.equal(state.jpScanSnapshots[sk].gapStalls,2);
+ console.log('PASS 221 shared multi-resolution list 2 reads -> 1 GET, one automatic continuation, stalls and manual override');
 };
