@@ -108,7 +108,7 @@ function response(raw){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.18-grok/);
+  assert.match(code,/\/\/ @version\s+2\.0\.19-grok/);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
   await check(row,img+'2-cover.jpg',img+entries[1].collage,'JVS uncensored list cover and collage');
@@ -127,7 +127,7 @@ function response(raw){
     const item={source:s,url,title:s==='jvsunc'?'Caribbeancom 122726-001':'PRED-388',code:s==='jvsunc'?'122726-001':'PRED-388',region:'jp'};
     out[s]={choice:t.japanScanChoice(state),template:t.japanScanTemplate(state),home:t.japanScanHome(state),label:t.japanScanLabel(state),on:t.onScanSource('jp',state),
      source:t.sourceFromUrl(url),scope:t.searchScope(s),jump:t.rowSiteJumpHtml(s,url),order:t.gxt228Order(item,'magnet'),key:t.gxt228Key(item,'magnet'),
-     rows:(await t.jvs2017Load(s,'mixed',1)).map(r=>r.id)};
+     rows:(await t.jvs2017Load(s,'',1)).map(r=>r.id),mixed:(await t.jvs2017Load(s,'mixed',1)).map(r=>r.id)};
    }
    out.html=t.japanScanSwitchHtml(t.loadState());
    out.words=t.cleanSourceKeywords({jvsunc:'one',jvscen:'two'},'base');
@@ -141,6 +141,7 @@ function response(raw){
    assert(helpers[s].jump.includes(s));
   }
   assert.deepEqual(helpers.jvsunc.rows.map(String),['1','2','3','5','6']);
+  assert.deepEqual(helpers.jvsunc.mixed.map(String),[],'2.0.19: a search keyword always filters unrelated series');
   assert.deepEqual(helpers.jvscen.rows.map(String),['4']);
   assert(helpers.html.includes('JVS无码')&&helpers.html.includes('JVS有码'));
   assert.deepEqual(helpers.words,{jvsunc:'one',jvscen:'two'});
@@ -158,9 +159,13 @@ function response(raw){
   await open(base+'/398-av-censored-cn.html');
   row=await openRow(4);await check(row,img+'4-cover.jpg',img+entries[3].collage,'JVS censored list');
   for(const [s,ids] of [['jvsunc',['1','2','3','5','6']],['jvscen',['4']]]){
-   await open(base+'/search?q=mixed&gxtjvs='+s);
+   await open(base+'/search?q='+(s==='jvscen'?'PRED-388':'122726')+'&gxtjvs='+s);
    await page.locator('#gxt-avsox-plain .gxt-avsox-row').first().waitFor();
-   assert.deepEqual(await page.locator('#gxt-avsox-plain .gxt-avsox-row').evaluateAll(rs=>rs.map(r=>r.dataset.id)),ids);
+   const got=await page.locator('#gxt-avsox-plain .gxt-avsox-row').evaluateAll(rs=>rs.map(r=>r.dataset.id));
+   assert(got.length&&got.every(id=>ids.includes(id)),'zone kept and keyword matched: '+got);
+   await open(base+'/search?q=mixed&gxtjvs='+s);
+   await page.waitForTimeout(800);
+   assert.equal(await page.locator('#gxt-avsox-plain .gxt-avsox-row').count(),0,'2.0.19: keyword not in any title drops unrelated rows');
   }
   console.log('PASS direct mixed-search filtering');
   await open(link(entries[1]));

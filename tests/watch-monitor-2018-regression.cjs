@@ -4,9 +4,9 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const src=fs.readFileSync('watch-monitor.user.js','utf8');
 const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j)};
 assert.match(src,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-assert.match(src,/\/\/ @version\s+2\.0\.18-grok/);
-assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.18-grok\/watch-monitor\.user\.js/);
-assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.18-grok\/watch-monitor\.user\.js/);
+assert.match(src,/\/\/ @version\s+2\.0\.19-grok/);
+assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.19-grok\/watch-monitor\.user\.js/);
+assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.19-grok\/watch-monitor\.user\.js/);
 assert(!/\/\/ @name\s+.*\(Grok\)/.test(src));
 const gm=new Map();
 class RequestError extends Error{}
@@ -17,9 +17,9 @@ const call=(n,...a)=>{ctx.args=a;return vm.runInContext(n+'(...args)',ctx)};
 let n=0;const test=(name,fn)=>{fn();n++;console.log('PASS',name)};
 const jp=(title,extra={})=>({source:'avsox',region:'jp',title,...extra});
 const mag=(title,extra={})=>({source:'sukebei',title,...extra});
-test('flags 4/5/7 default off',()=>{
+test('flags 4/5 on since 2.0.19, cover replace stays off',()=>{
   const flags=vm.runInContext('JVS2018_FLAGS',ctx);
-  assert.equal(flags.jvs4Slot,false);assert.equal(flags.avsoxExtraStills,false);assert.equal(flags.avsoxCoverReplace,false);
+  assert.equal(flags.jvs4Slot,true);assert.equal(flags.avsoxExtraStills,true);assert.equal(flags.avsoxCoverReplace,false);
 });
 test('minimal uncensored filename passes when studio agrees',()=>{
   assert.equal(call('gxt239MatchEvidence',jp('122726-001 Caribbeancom Example Title Here'),mag('122726-001.mp4'),'magnet').ok,true);
@@ -72,16 +72,16 @@ test('HEYZO pixhost collage host is accepted by detail parser',()=>{
   assert(src.includes('blogjav.net'));
 });
 test('lightbox and master toggle hooks exist',()=>{
-  assert(src.includes('jvs2018Lightbox')||src.includes('japanLightbox'));
-  assert(src.includes('gxt-preview-master2018'));
+  assert(src.includes('japanLightbox'));
+  assert(!src.includes('function jvs2018Lightbox'));
   assert(src.includes('jvs2018LockTitleWidth'));
 });
 test('JVS sources stay on AVSOX magnet pipeline',()=>{
   assert(src.includes("['avsox','jvsunc','jvscen','javdb']"));
 });
 test('JVS pager has first last and jump and pins series',()=>{
-  assert(src.includes("first.textContent='首页'"));
-  assert(src.includes("last.textContent='末页'"));
+  assert(src.includes("mk('首页',1,"));
+  assert(src.includes("mk('末页',total,"));
   assert(src.includes('data-jvs2018-jump')||src.includes('jvs2018Jump'));
   assert(src.includes('gotoAvsoxPlainPage'));
   assert(src.includes('jvs2017PageUrl(page)'));
