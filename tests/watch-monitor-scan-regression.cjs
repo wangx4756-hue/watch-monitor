@@ -62,6 +62,18 @@ test('higher resolution should remain NEW',()=>{let s=base();const a=record(row(
 test('meaningful bracket text, edition and parts are not stripped',()=>{for(const [a,b] of [['Demo [Part A] 2026-12-26 1080p','Demo [Part B] 2026-12-26 2160p'],['Demo Project 2026-12-26 edition A 1080p','Demo Project 2026-12-26 edition B 2160p'],['Demo Project 2026-12-26 Part 1 1080p','Demo Project 2026-12-26 Part 2 2160p']])assert.notEqual(call('qualityTitleKey',{title:a}),call('qualityTitleKey',{title:b}))});
 test('unknown identity and ambiguous resolution are not grouped by title',()=>{assert.equal(call('computeUnreadVersionMeta',{title:'Generic Project 1080p'}).key,'');assert.equal(call('computeUnreadVersionMeta',{title:'Demo Project 2026-12-26 1080p 2160p'}).key,'')});
 test('only the passed fresh IDs can be changed',()=>{let s=base();const a=record(row('old','Demo Project 2026-12-26 2160p'),{seen:true}),b=record(row('new','Demo Project 2026-12-26 1080p'),{isNew:true,addedAt:time});s.items[a.fullId]=a;s.items[b.fullId]=b;s.keywordItems[k].push(a.fullId,b.fullId);call('reconcileUnreadVersions',s,[]);assert(b.isNew);b.monitorUserConfirmed=true;call('reconcileUnreadVersions',s,[b.fullId]);assert(b.isNew);assert(a.seen)});
+test('222 display unifies dated, catalog and exact undated quality variants without deleting history',()=>{
+ const variants=['480p','720p','1080p'].map((q,i)=>({title:['ABC-123','ABC_123','ABC123'][i]+' Test Story '+q,region:'jp',source:['javdb','avsox','sukebei'][i],fullId:'story:'+i,seen:i===0,isNew:i!==0}));
+ const before=JSON.stringify(variants),best=call('keepHighestResolution',variants);
+ assert.equal(best.length,1);assert.equal(best[0].fullId,'story:2');
+ const state={items:Object.fromEntries(variants.map(x=>[x.fullId,x]))};
+ const groups=call('groupedUnreadRecords',state,Object.keys(state.items));assert.equal(groups.length,1);assert.equal(groups[0].primaryId,'story:2');assert.equal(groups[0].ids.length,2);
+ assert.equal(JSON.stringify(variants),before);
+ const distinct=['Part 1','Part 2','Director Cut','Preview'].map(x=>({...variants[0],title:'ABC-123 Test Story '+x+' 720p'}));
+ assert.equal(call('keepHighestResolution',[...variants,...distinct]).length,5);
+ const plain=['480p','720p','1080p'].map((q,i)=>({source:'1337x',region:'en',url:'https://1337x.to/torrent/'+(301+i)+'/fixture/',title:'Unique River Example Story '+q+' x264'}));
+ assert.deepEqual(arr(call('keepHighestResolution',plain)).map(r=>r.title),[plain[2].title]);
+});
 test('display retains distinct editions and selects highest known quality within a safe group',()=>{const rows=[row('1','Demo Project 2026-12-26 1080p'),row('2','Demo Project 2026-12-26 2160p'),row('3','Demo Project 2026-12-26 alternate 1080p')];assert.deepEqual(arr(call('keepHighestResolution',rows)).map(x=>x.id),['2','3'])});
 test('source-specific history does not borrow a different source checkpoint',()=>{const s=base();assert.equal(call('hasScanSourceBaseline',s,entry,'bt4g'),false)});
 test('empty filtered page retains incomplete status and counts rejected rows',()=>{const s=base();let rows=[];rows.filteredRows=12;rows.rawCount=12;const f=complete(s,rows);assert(f.coverage.gap);assert.equal(f.coverage.filteredRows,12)});

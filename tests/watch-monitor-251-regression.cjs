@@ -30,7 +30,7 @@ let count=0;async function test(n,f){await f();count++;console.log('PASS '+n);}
   f.renderMemo=null;s.items.a.isNew=false;assert.equal(f(s,{key:'k'}).fresh,0);assert.equal(n,2);
  });
  await test('version grouping preserves choice and avoids file-size reads when resolution differs',()=>{
-  let calls=0;const ctx=vm.createContext({unreadVersionMeta:it=>({key:'one',resolution:it.res}),itemTime:it=>it.addedAt,gxt245Own:it=>{calls++;return {sizeBytes:it.size};},gxt236RowSize:it=>it.size});
+  let calls=0;const ctx=vm.createContext({displayMeta222:it=>({key:'one',resolution:it.res}),itemTime:it=>it.addedAt,gxt245Own:it=>{calls++;return {sizeBytes:it.size};},gxt236RowSize:it=>it.size});
   vm.runInContext(take('  function groupedUnreadRecords(','  function globalStats('),ctx);
   const f=vm.runInContext('groupedUnreadRecords',ctx),mk=(res,size,addedAt)=>({res,size,addedAt,source:'1337x',isNew:true});
   const st={items:{a:mk(720,9,1),b:mk(1080,1,2),c:mk(1080,2,3),d:mk(1080,1,4)}};
