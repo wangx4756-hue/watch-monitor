@@ -15,7 +15,7 @@ function png(w,h){
  const raw=Buffer.alloc((w*3+1)*h,180);for(let y=0;y<h;y++)raw[y*(w*3+1)]=0;
  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
 }
-const image=png(320,240);
+const image=png(320,240), original=png(960,640);
 const base='https://javstore.net',img='https://img2.javstore.net/images/2026/12/27/';
 const entries=[
  {id:1,title:'1Pondo 122726_001 Studio One',collage:'122726_001-1pon_s.jpg'},
@@ -27,13 +27,13 @@ const entries=[
 ];
 const link=e=>base+'/'+e.id+'-fixture-pn.html';
 const doc=body=>'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fixture</title></head><body>'+body+'</body></html>';
-function response(raw){
+function response(raw,detailFetch=false){
  const u=new URL(raw);
  if(u.hostname==='javstore.net'){
   const detail=u.pathname.match(/^\/(\d+)-fixture-pn\.html$/);
   if(detail){
    const e=entries.find(x=>x.id===Number(detail[1]));
-   if(e)return doc('<article><h1>'+e.title+'</h1><img src="'+img+e.id+'-cover.jpg"><a href="'+img+e.collage+'">Screens</a></article>');
+   if(e)return doc('<article><h1>'+e.title+'</h1><img src="'+img+e.id+'-cover.jpg"><a href="'+img+e.collage+'">Screens</a>'+(e.id===2&&detailFetch?'<div class=sample-gallery><a href="'+img+'sample-2.jpg"><img src="'+img+'thumb/sample-2.jpg"></a><img data-original="'+img+'sample-2.jpg?width=100" src="'+img+'thumb/alias.jpg"><img src="'+img+'thumb/sample-3.jpg"><img data-full="'+img+'sample-4.jpg" src="'+img+'thumb/sample-4.jpg"></div>':'')+'</article>');
   }
   let list=entries;
   if(u.pathname.includes('416-av-uncensored'))list=entries.filter(e=>e.id!==4);
@@ -49,6 +49,10 @@ function response(raw){
   else next.pathname=u.pathname.replace(/(?:-page-\d+)?-cn\.html$/,'-page-'+(page+1)+'-cn.html');
   return doc('<div class="flex-1 min-w-0"><div class="grid">'+list.map(e=>'<a href="'+link(e)+'"><img data-full="'+img+e.id+'-cover.jpg" src="'+img+e.id+'-cover.jpg"><h3>'+e.title+'</h3><p>27/12/2026</p></a>').join('')+'</div></div>'+(page===1?'<a href="'+next.href+'">2</a>':''));
  }
+ if(u.hostname==='blogjav.net'){
+  if(u.pathname==='/fixture-blog-originals/')return doc('<article><h1>XYZ-777 fixture</h1><div class="contact-sheet"><a href="'+img+'blog-sheet.jpg"><img src="'+img+'thumb/blog-sheet.jpg"></a></div><div class="sample-gallery"><img data-full="'+img+'blog-still.jpg" src="'+img+'thumb/blog-still.jpg"></div></article>');
+  if(u.searchParams.get('s')==='XYZ 777')return doc('<article><h2 class="entry-title"><a href="/fixture-blog-originals/">XYZ-777 fixture</a></h2><img src="'+img+'blog-cover.jpg"></article>');
+ }
  if(u.hostname==='avsox.shop'){
   if(u.pathname.includes('/movies/'))return doc('<section class="movie-detail"><h1>122726001 Caribbeancom detail</h1><img class="video-cover" src="'+img+'original.jpg"></section>');
   if(u.searchParams.get('native'))return doc('<a class="movie-card" href="/cn/movies/abc100"><img src="'+img+'original.jpg"><div class="movie-name">Caribbeancom 122726_001</div></a>');
@@ -60,11 +64,11 @@ function response(raw){
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':'/usr/bin/google-chrome'),headless:true,args:['--no-sandbox']});
  try{
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-  const requests=[],errors=[];
+  const requests=[],errors=[],imageRequests=[];
   await context.exposeBinding('__gm',async(_,o)=>{
    requests.push(o.url);
-   if(o.url.includes('avsox.shop/javu/data/api/'))return {status:200,url:o.url,text:JSON.stringify({code:200,data:o.url.endsWith('/getMovie')?movies[0]:[]})};
-   return {status:200,url:o.url,text:response(o.url)};
+   if(o.url.includes('avsox.shop/javu/data/api/'))return {status:200,url:o.url,text:JSON.stringify({code:200,data:o.url.endsWith('/getMovie')?[...movies,noStills,noProvider,blogOnly].find(m=>m.movieId===JSON.parse(o.data||'["abc100"]')[0]):[]})};
+   return {status:200,url:o.url,text:response(o.url,true)};
   });
   await context.addInitScript(()=>{
    const cache=window.localStorage;
@@ -74,15 +78,21 @@ function response(raw){
    window.GM_listValues=()=>Object.keys(cache).filter(k=>k.startsWith('gm:')).map(k=>k.slice(3));
    window.GM_registerMenuCommand=()=>{};window.GM_addValueChangeListener=()=>1;window.GM_removeValueChangeListener=()=>{};
    window.GM_openInTab=()=>({close(){}});window.GM_setClipboard=()=>{};
-   window.GM_xmlhttpRequest=o=>{let aborted=false;window.__gm({url:o.url}).then(r=>{if(!aborted)o.onload?.({status:r.status,responseText:r.text,response:r.text,responseHeaders:'',finalUrl:r.url});});return {abort(){aborted=true;}};};
+   window.GM_xmlhttpRequest=o=>{let aborted=false;window.__gm({url:o.url,data:o.data}).then(r=>{if(!aborted)o.onload?.({status:r.status,responseText:r.text,response:r.text,responseHeaders:'',finalUrl:r.url});});return {abort(){aborted=true;}};};
   });
   const movies=[
-   {movieId:'abc100',movieFanHao:'122726_001',from:'caribbeancom',title:'Caribbeancom fixture',cover:img+'original.jpg'},
+   {movieId:'abc100',movieFanHao:'122726_001',from:'caribbeancom',title:'Caribbeancom fixture',posterSmall:img+'thumb/poster.jpg',posterLarge:img+'original.jpg',sampleSmall:[img+'thumb/sample-1.jpg'],sampleLarge:[img+'sample-1.jpg']},
    {movieId:'abc200',movieFanHao:'122726001',from:'pacopacomama',title:'Pacopacomama fixture',cover:img+'original.jpg'}
   ];
+  const noStills={...movies[0],movieId:'abc300',sampleLarge:[],sampleSmall:[img+'thumb/only.jpg']};
+  const noProvider={...noStills,movieId:'abc400',movieFanHao:'XYZ-999',title:'XYZ-999 fixture'};
+  const blogOnly={...noStills,movieId:'abc500',movieFanHao:'XYZ-777',title:'XYZ-777 fixture'};
   await context.route('**/*',async route=>{
    const u=route.request().url();
-   if(route.request().resourceType()==='image'||/\.(jpg|png|webp)(\?|$)/.test(u))return route.fulfill({status:200,contentType:'image/png',body:image});
+   if(route.request().resourceType()==='image'||/\.(jpg|png|webp)(\?|$)/.test(u)){
+    imageRequests.push(u);
+    return route.fulfill({status:200,contentType:'image/png',body:u.endsWith('/original.jpg')||u.endsWith('/sample-1.jpg')||u.endsWith('/sample-2.jpg')?original:image});
+   }
    if(route.request().resourceType()==='document')return route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:response(u)});
    if(['fetch','xhr'].includes(route.request().resourceType())){requests.push(u);return route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:response(u),headers:{'access-control-allow-origin':'*'}});}
    return route.abort();
@@ -91,13 +101,19 @@ function response(raw){
   async function open(url){await page.goto(url,{waitUntil:'domcontentloaded'});await page.addScriptTag({content:code});}
   async function shown(row,src){await page.waitForFunction(({el,src})=>el.querySelector('img')?.getAttribute('src')===src, {el:await row.elementHandle(),src},{timeout:10000});}
   async function check(row,cover,collage,label){
+   // Preserve the real click while centering the control away from the fixed back button.
+   const click=async locator=>{
+    await locator.waitFor({state:'visible'});
+    await locator.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await locator.click({timeout:6000});
+   };
    await row.locator('[data-jvs2017-mode="full"]').waitFor({state:'visible',timeout:12000});
    const slot=row.locator('[data-gxt229-native],[data-jvs2017-native]').first();
    await shown(slot,cover);
-   await row.locator('[data-jvs2017-mode="full"]').click();await shown(slot,collage);
-   await row.locator('[data-jvs2017-number="1"]').click();await shown(slot,cover);
-   await row.locator('[data-jvs2017-number="4"]').click();await shown(slot,collage);
-   await row.locator('[data-jvs2017-mode="single"]').click();await shown(slot,cover);
+   await click(row.locator('[data-jvs2017-mode="full"]'));await shown(slot,collage);
+   await click(row.locator('[data-jvs2017-number="1"]'));await shown(slot,cover);
+   await click(row.locator('[data-jvs2017-number="4"]'));await shown(slot,collage);
+   await click(row.locator('[data-jvs2017-mode="single"]'));await shown(slot,cover);
    if(label.includes('AVSOX plain')){
      const actions=await row.locator('[data-gxt-115-main]').evaluate(el=>[...el.querySelectorAll('button,a')].map(n=>[n.innerText,n.offsetWidth,n.offsetHeight,n.getBoundingClientRect().top]).filter(x=>x[2]===38));
      assert(actions.length===4&&new Set(actions.map(a=>a[3])).size===1,JSON.stringify(actions));
@@ -123,7 +139,7 @@ function response(raw){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.22\b/);
+  assert.match(code,/\/\/ @version\s+2\.0\.23\b/);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
   await check(row,img+'2-cover.jpg',img+entries[1].collage,'JVS uncensored list cover and collage');
@@ -190,23 +206,37 @@ function response(raw){
   await open('https://avsox.shop/cn/search/122726_001');
   await page.waitForTimeout(300);
   await page.evaluate(m=>__jvsTest.mount(m),movies);
+  imageRequests.length=0;
   row=await openRow('abc100');
+  const box=row.locator('[data-gxt229-native]');
+  await shown(box,img+'original.jpg');
+  assert.equal(await box.locator('img').first().evaluate(im=>im.naturalWidth),960);
+  const num=n=>row.locator('[data-jvs2017-number="'+n+'"]');
+  await num(4).waitFor();
+  await page.waitForFunction(()=>!document.querySelector('#gxt-avsox-plain .gxt-open [data-jvs2017-number="3"]')?.disabled);
+  assert(!imageRequests.some(u=>u.endsWith('/sample-1.jpg')||u.endsWith('/sample-2.jpg')),'AVSOX samples must load on demand');
+  for(const [n,file] of [[2,'sample-1.jpg'],[3,'sample-2.jpg'],[4,entries[1].collage],[1,'original.jpg']]){
+   await num(n).click();
+   await shown(box,img+file);
+  }
+  assert(!imageRequests.some(u=>/\/thumb\/sample|sample-2\.jpg\?width=100/.test(u)));
+  console.log('PASS AVSOX API original poster, provider sample, no thumb requests and fixed slot order');
   await check(row,img+'original.jpg',img+entries[1].collage,'AVSOX plain list preserves original cover');
   const none=await page.evaluate(async m=>__jvsTest.jvs2017Resolve({source:'avsox',region:'jp',url:'https://avsox.shop/cn/movies/'+m.movieId,code:m.movieFanHao,title:m.movieFanHao+' '+m.title}),movies[1]);
   assert(!none?.collage,'must not use another studio with the same date');
-  const before=requests.filter(u=>u.includes('javstore.net')).length;
+  const before=requests.filter(u=>u.includes('javstore.net')||u.endsWith('/getMovie')).length;
   await page.reload({waitUntil:'domcontentloaded'});await page.addScriptTag({content:code});
   await page.waitForTimeout(300);
   await page.evaluate(m=>__jvsTest.mount(m),movies);
   row=await openRow('abc100');await check(row,img+'original.jpg',img+entries[1].collage,'AVSOX cached collage after reload');
-  assert.equal(requests.slice(0).filter(u=>u.includes('javstore.net')).length,before,'persistent cache should prevent repeat requests');
+  assert.equal(requests.filter(u=>u.includes('javstore.net')||u.endsWith('/getMovie')).length,before,'persistent cache should prevent repeat requests');
   console.log('PASS AVSOX studio separation and persistent cache');
 
   await open('https://avsox.shop/cn');
   await page.waitForTimeout(300);
   await page.evaluate(m=>__jvsTest.owned(m),movies);
   row=page.locator('#gxt-avsox-own .gxt-avsox-row').first();
-  await row.locator('.gxt-avsox-title').click();
+  if(!await row.evaluate(el=>el.classList.contains('gxt-row-open')))await row.locator('.gxt-avsox-title').click();
   await check(row,img+'original.jpg',img+entries[1].collage,'AVSOX owned list');
 
   await open('https://avsox.shop/cn?native=1');
@@ -215,6 +245,30 @@ function response(raw){
 
   await open('https://avsox.shop/cn/movies/abc100');
   await check(page.locator('section.movie-detail'),img+'original.jpg',img+entries[1].collage,'AVSOX detail');
+  await open('https://avsox.shop/cn/search/quality');
+  await page.waitForTimeout(300);
+  await page.evaluate(m=>__jvsTest.mount(m),[noStills,noProvider,blogOnly]);
+  row=await openRow('abc300');
+  const enriched=row.locator('[data-gxt229-native]');
+  for(const [n,file] of [[2,'sample-2.jpg'],[3,'sample-4.jpg'],[4,entries[1].collage]]){
+   await row.locator('[data-gxt-slot="'+n+'"]').click({timeout:6000});
+   await shown(enriched,img+file);
+  }
+  await row.locator('.gxt-avsox-title').click();
+  row=await openRow('abc400');
+  await shown(row.locator('[data-gxt229-native]'),img+'original.jpg');
+  await row.locator('[data-gxt-slot="4"][data-pic222="empty"]').waitFor({timeout:6000});
+  assert.equal(await row.locator('[data-gxt-slot][data-pic222="empty"]').count(),3);
+  assert(!imageRequests.some(u=>u===img+'thumb/only.jpg'));
+  console.log('PASS AVSOX fills both missing originals from sheet provider, and leaves absent slots empty');
+  await row.locator('.gxt-avsox-title').click();
+  row=await openRow('abc500');
+  for(const [n,file] of [[2,'blog-still.jpg'],[4,'blog-sheet.jpg']]){
+   await row.locator('[data-gxt-slot="'+n+'"]').click({timeout:6000});
+   await shown(row.locator('[data-gxt229-native]'),img+file);
+  }
+  assert.equal(await row.locator('[data-gxt-slot="3"]').getAttribute('data-pic222'),'empty');
+  console.log('PASS AVSOX follows verified Blogjav post and leaves missing third slot empty');
   assert.deepEqual(errors,[]);
   console.log('PASS JVS 2017 mobile browser regression (simulated sites)');
  }finally{await browser.close();}
