@@ -27,6 +27,7 @@ const entries=[
 ];
 const link=e=>base+'/'+e.id+'-fixture-pn.html';
 const doc=body=>'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fixture</title></head><body>'+body+'</body></html>';
+let lateCollage=false;
 function response(raw,detailFetch=false){
  const u=new URL(raw);
  if(u.hostname==='javstore.net'){
@@ -50,6 +51,8 @@ function response(raw,detailFetch=false){
   return doc('<div class="flex-1 min-w-0"><div class="grid">'+list.map(e=>'<a href="'+link(e)+'"><img data-full="'+img+e.id+'-cover.jpg" src="'+img+e.id+'-cover.jpg"><h3>'+e.title+'</h3><p>27/12/2026</p></a>').join('')+'</div></div>'+(page===1?'<a href="'+next.href+'">2</a>':''));
  }
  if(u.hostname==='blogjav.net'){
+  if(u.searchParams.get('s')==='XYZ 888')return doc('<article><h2 class="entry-title"><a href="/late-sheet/">XYZ-888 fixture</a></h2><img src="'+img+'late-cover.jpg"></article>');
+  if(u.pathname==='/late-sheet/')return doc('<article><h1>XYZ-888 fixture</h1><div class="sample-gallery"><img data-full="'+img+'late-still.jpg"></div>'+(lateCollage?'<div class="contact-sheet"><img data-full="'+img+'late-sheet.jpg"></div>':'')+'</article>');
   if(u.pathname==='/fixture-blog-originals/')return doc('<article><h1>XYZ-777 fixture</h1><div class="contact-sheet"><a href="'+img+'blog-sheet.jpg"><img src="'+img+'thumb/blog-sheet.jpg"></a></div><div class="sample-gallery"><img data-full="'+img+'blog-still.jpg" src="'+img+'thumb/blog-still.jpg"></div></article>');
   if(u.searchParams.get('s')==='XYZ 777')return doc('<article><h2 class="entry-title"><a href="/fixture-blog-originals/">XYZ-777 fixture</a></h2><img src="'+img+'blog-cover.jpg"></article>');
  }
@@ -67,7 +70,10 @@ function response(raw,detailFetch=false){
   const requests=[],errors=[],imageRequests=[];
   await context.exposeBinding('__gm',async(_,o)=>{
    requests.push(o.url);
-   if(o.url.includes('avsox.shop/javu/data/api/'))return {status:200,url:o.url,text:JSON.stringify({code:200,data:o.url.endsWith('/getMovie')?[...movies,noStills,noProvider,blogOnly].find(m=>m.movieId===JSON.parse(o.data||'["abc100"]')[0]):[]})};
+   if(o.url.includes('avsox.shop/javu/data/api/'))return {status:200,url:o.url,text:JSON.stringify({code:200,data:o.url.endsWith('/getMovie')?[...movies,noStills,noProvider,blogOnly,spare,blockedProvider].find(m=>m.movieId===JSON.parse(o.data||'["abc100"]')[0]):[]})};
+   if(o.url.startsWith('https://blogjav.net/')&&new URL(o.url).searchParams.get('s')==='XYZ 998'){
+    return {status:503,url:o.url,text:'Unavailable'};
+   }
    return {status:200,url:o.url,text:response(o.url,true)};
   });
   await context.addInitScript(()=>{
@@ -87,6 +93,9 @@ function response(raw,detailFetch=false){
   const noStills={...movies[0],movieId:'abc300',sampleLarge:[],sampleSmall:[img+'thumb/only.jpg']};
   const noProvider={...noStills,movieId:'abc400',movieFanHao:'XYZ-999',title:'XYZ-999 fixture'};
   const blogOnly={...noStills,movieId:'abc500',movieFanHao:'XYZ-777',title:'XYZ-777 fixture'};
+  const blockedProvider={...noStills,movieId:'abc650',movieFanHao:'XYZ-998',title:'XYZ-998 fixture'};
+  const spare={...noStills,movieId:'abc600',movieFanHao:'XYZ-888',title:'XYZ-888 fixture',
+    sampleLarge:[img+'spare-1.jpg',img+'spare-2.jpg',img+'spare-3.jpg']};
   await context.route('**/*',async route=>{
    const u=route.request().url();
    if(route.request().resourceType()==='image'||/\.(jpg|png|webp)(\?|$)/.test(u)){
@@ -139,7 +148,7 @@ function response(raw,detailFetch=false){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.23\b/);
+  assert.match(code,/\/\/ @version\s+2\.0\.24\b/);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
   await check(row,img+'2-cover.jpg',img+entries[1].collage,'JVS uncensored list cover and collage');
@@ -269,6 +278,64 @@ function response(raw,detailFetch=false){
   }
   assert.equal(await row.locator('[data-gxt-slot="3"]').getAttribute('data-pic222'),'empty');
   console.log('PASS AVSOX follows verified Blogjav post and leaves missing third slot empty');
+  async function openSpare(){
+   await open('https://avsox.shop/cn/search/spare');
+   await page.waitForTimeout(300);
+   await page.evaluate(m=>__jvsTest.mount([m]),spare);
+   const card=await openRow('abc600');
+   await shown(card.locator('[data-gxt229-native]'),img+'original.jpg');
+   return card;
+  }
+  row=await openSpare();
+  let fourth=row.locator('[data-gxt-slot="4"]');
+  await fourth.click({timeout:6000});
+  await shown(row.locator('[data-gxt229-native]'),img+'spare-3.jpg');
+  assert.equal(await fourth.getAttribute('data-gxt-fourth-type'),'sample');
+  await row.getByText('校准预览图',{exact:true}).click();
+  const label=page.locator('#gxt-221-modal label').filter({has:page.locator('img[src="'+img+'spare-3.jpg"]')});
+  await label.locator('input').check();
+  await page.locator('#gxt-221-modal').getByText('保存首图',{exact:false}).click();
+  await page.locator('#gxt-221-modal').waitFor({state:'detached'});
+  const savedLock=await page.evaluate(()=>{
+   const key='gxt201-preview:avsox:abc600',data=GM_getValue(key,{});
+   GM_setValue(key,{...data,preferred:'',fourth224:''});
+   return data.fourth224;
+  });
+  assert.equal(savedLock,img+'spare-3.jpg');
+  await page.waitForTimeout(450);
+  async function ageMissingProvider(){
+   await page.evaluate(()=>{
+    const key='gxt-jvs2019-collage',cache=GM_getValue(key,{});
+    for(const [k,v] of Object.entries(cache))if(k.includes('xyz888')||k.includes('xyz:888')||v.url?.includes('late-sheet'))v.at=1;
+    GM_setValue(key,cache);
+   });
+  }
+  await ageMissingProvider();
+  lateCollage=true;
+  row=await openSpare();
+  fourth=row.locator('[data-gxt-slot="4"]');
+  await page.waitForFunction(()=>document.querySelector('[data-id="abc600"] [data-gxt-slot="4"]')?.dataset.gxtFourthType==='full');
+  await fourth.click();
+  await shown(row.locator('[data-gxt229-native]'),img+'late-sheet.jpg');
+  await page.evaluate(url=>{
+   const key='gxt201-preview:avsox:abc600',cache=GM_getValue(key,{});
+   GM_setValue(key,{...cache,preferred:url,fourth224:url});
+  },savedLock);
+  await open('https://avsox.shop/cn/search/spare');
+  await page.waitForTimeout(300);
+  await page.evaluate(m=>__jvsTest.mount([m]),spare);
+  row=await openRow('abc600');
+  await shown(row.locator('[data-gxt229-native]'),img+'spare-3.jpg');
+  assert.equal(await row.locator('[data-gxt-slot="4"]').getAttribute('data-gxt-fourth-type'),'sample');
+  console.log('PASS slot 4 official reserve, late sheet replacement and calibrated slot lock');
+  await open('https://avsox.shop/cn/search/blocked');
+  await page.waitForTimeout(300);
+  await page.evaluate(m=>__jvsTest.mount([m]),blockedProvider);
+  row=await openRow('abc650');
+  await shown(row.locator('[data-gxt229-native]'),img+'original.jpg');
+  await row.locator('[data-gxt-slot="4"][data-pic222="retry"]').waitFor({timeout:7000});
+  assert.equal(await row.locator('[data-gxt-slot][data-pic222="retry"]').count(),3);
+  console.log('PASS provider access error exposes retry without disturbing the original cover');
   assert.deepEqual(errors,[]);
   console.log('PASS JVS 2017 mobile browser regression (simulated sites)');
  }finally{await browser.close();}
