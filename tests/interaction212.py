@@ -137,6 +137,13 @@ with sync_playwright() as pw:
     p.evaluate("""()=>{document.querySelector('#gxt-body').innerHTML=wm212.siteFeedCard({source:'sukebei',title:'Offline story',url:'https://sukebei.nyaa.si/view/555'})}""")
     p.locator('#gxt-body .gxt-item-title').tap()
     p.wait_for_function("wm212.recent()[0].id==='sukebei:555'")
+    save=p.locator('[data-action=feed-save221]')
+    save.tap()
+    p.wait_for_function("Object.values(wm212.loadCollection().items).some(x=>x.sourceId==='sukebei:555')")
+    assert '已收藏' in save.inner_text()
+    save.tap()
+    assert p.evaluate("Object.keys(wm212.loadCollection().items).length")==1
+    print('PASS save and remove a non-library feed item without creating a scan record')
     p=reopen(p,'https://avsox.shop/cn/movies/test333')
     assert p.evaluate("wm212.recent()[0].id")=='avsox:test333'
     p=reopen(p,'https://fc2db.com/video/1234567')

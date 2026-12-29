@@ -8,6 +8,7 @@ code=Path('watch-monitor.user.js').read_text()
 start='https://javstore.net/search?q=1Pondo+Aurora&gxtjvs=jvsunc&order=desc&filter=hd'
 hits=[]
 errors=[]
+broken=False
 def respond(route):
     url=urlsplit(route.request.url)
     if url.path!='/search':
@@ -22,6 +23,7 @@ def respond(route):
         serial=n*10+i
         date=f'202{n}-01-{i+1:02d}' if i else ''
         rows.append(f'<a href="/{serial}-test-pn.html" data-series="Aurora" data-release-date="{date}"><h3>一本道 Aurora {serial}</h3><p>28/01/2030</p></a>')
+    if broken:rows.append('<a href="/39-test-pn.html"><h3></h3></a>')
     rows.append('<a href="/800-extra-pn.html" data-series="Ocean"><h3>1Pondo Aurora Ocean</h3></a>')
     rows.append('<a href="/801-extra-pn.html"><h3>1Pondo Ocean</h3></a>')
     nxt=f'<a href="?q=1Pondo+Aurora&page={n+1}">Next</a>' if n<3 else ''
@@ -63,4 +65,10 @@ with sync_playwright() as pw:
     assert hits==[1] and ids()==first,(hits,ids())
     assert not errors,errors
     print('PASS JVS 3-page global sort, unknown dates last, same-studio exclusion, resumed pages [1,3], hot [1], jump with filters')
+    broken=True
+    open_list(saved)
+    p.wait_for_function("document.body.innerText.includes('索引暂停')")
+    assert p.evaluate(idx)==next(v for k,v in saved.items() if k.startswith('gxt-jvs-series221:'))
+    assert ids()==first and not errors,errors
+    print('PASS malformed refreshed head keeps prior series and cursor')
     b.close()

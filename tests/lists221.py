@@ -44,4 +44,19 @@ with sync_playwright() as pw:
     pager.get_by_text('跳转',exact=True).tap()
     p.wait_for_url('https://1337x.to/sort-search/one/time/desc/9/?filter=hd')
     print('PASS native page 7 window 5..9, jump preserves search + sort + filter, sparse preview permutations')
+    p.unroute('**/*')
+    seen=[]
+    def pages(route):
+        url=route.request.url
+        seen.append(url)
+        link='<a href="?q=name&amp;page=4">4</a>' if 'page=2' in url else '<a href="?q=name&amp;page=7" rel="last">7</a>'
+        route.fulfill(content_type='text/html',body='<meta name="viewport" content="width=device-width"><div class="pagination">'+link+'</div>')
+    p.route('**/*',pages)
+    p.goto('https://javdb.com/search?q=name&sb=1&f=all&page=2')
+    p.evaluate(SETUP,0)
+    p.add_script_tag(content=code)
+    pager.get_by_text('末页',exact=True).tap()
+    p.wait_for_url('https://javdb.com/search?q=name&sb=1&f=all&page=7')
+    assert [u.split('page=')[-1] for u in seen if 'page=' in u]==['2','4','7'],seen
+    print('PASS sliding native pager resolves real end on tap only')
     b.close()
