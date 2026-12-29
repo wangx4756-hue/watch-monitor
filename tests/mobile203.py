@@ -38,9 +38,9 @@ with sync_playwright() as pw:
     p.get_by_text('校准预览图',exact=True).tap()
     p.locator('#gxt-221-modal input').nth(1).check()
     p.get_by_text('保存首图',exact=False).tap()
-    p.wait_for_function("document.querySelector('.gxt-229-image')?.src.endsWith('/b.jpg') && document.body.innerText.includes('1 / 3')")
+    p.wait_for_function("document.querySelector('.gxt-229-image')?.src.endsWith('/b.jpg') && document.body.innerText.includes('2 / 3')")
     next_button.tap()
-    p.wait_for_function("document.body.innerText.includes('2 / 3')")
+    p.wait_for_function("document.body.innerText.includes('3 / 3')")
     assert hits.count('/v/test1')==1
     p.tap('#gxt-title-mode')
     assert not next_button.is_visible()

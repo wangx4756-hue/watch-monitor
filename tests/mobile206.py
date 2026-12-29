@@ -120,7 +120,7 @@ with sync_playwright() as pw:
     source(1,'sheet')
     portrait=images.first.bounding_box()
     assert abs(portrait['width']*3-portrait['height'])<2 and portrait['height']<=609,portrait
-    p.get_by_text('看单图',exact=True).first.tap()
+    p.locator('[data-jvs2017-mode=single]').first.tap()
     source(0,'normal')
     source(1,'sheet')
     wide=images.first.bounding_box()
@@ -131,7 +131,7 @@ with sync_playwright() as pw:
     mode('single')
     source(0,'normal')
     source(1,'normal')
-    p.get_by_text('看全片',exact=True).first.tap()
+    p.locator('[data-jvs2017-mode=full]').first.tap()
     source(0,'sheet')
     source(1,'normal')
     assert not errors,errors

@@ -83,9 +83,9 @@ with sync_playwright() as pw:
     pics.tap()
     actual(singles)
     dockcheck(['隐藏图','单图','导航'])
-    assert not any(x.endswith('.jpg') and not x.endswith('-1.jpg') for x in hits),hits
+    assert all(hits.index(f'/{i}-1.jpg')<=hits.index(x) for i in counts for x in hits if x.startswith(f'/{i}-') and x.endswith('.jpg')),hits
     for k,n in enumerate(counts.values()):
-        assert g.nth(k).locator('button[aria-pressed]').all_inner_texts()==['1','2','3','4']
+        assert g.nth(k).locator('button[data-gxt-slot][aria-pressed]').all_inner_texts()==['1','2','3','4']
         assert g.nth(k).locator('button[data-gxt-slot]:disabled').count()==4-n
     assert not g.get_by_text('上一张',exact=True).count() and not g.get_by_text('下一张',exact=True).count()
     shot('one')

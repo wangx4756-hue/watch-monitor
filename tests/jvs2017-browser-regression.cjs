@@ -98,6 +98,19 @@ function response(raw){
    await row.locator('[data-jvs2017-number="1"]').click();await shown(slot,cover);
    await row.locator('[data-jvs2017-number="4"]').click();await shown(slot,collage);
    await row.locator('[data-jvs2017-mode="single"]').click();await shown(slot,cover);
+   if(label.includes('AVSOX plain')){
+     const pic=slot.locator('img').first();
+     await pic.scrollIntoViewIfNeeded();
+     const top=(await pic.boundingBox()).y;
+     await pic.click();
+     const light=page.locator('#gxt-221-viewer img');
+     await light.waitFor({state:'visible',timeout:3000});
+     assert.equal(await light.getAttribute('src'),cover);
+     await page.locator('[data-jvs2018-close]').click();
+     assert(Math.abs((await pic.boundingBox()).y-top)<2);
+     assert.equal(await slot.locator('[data-gxt-slot="1"]').getAttribute('aria-pressed'),'true');
+     console.log('PASS AVSOX viewer visibility, source and close position');
+   }
    console.log('PASS '+label);
   }
   async function openRow(id){
@@ -108,7 +121,7 @@ function response(raw){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.21-review/);
+  assert.match(code,/\/\/ @version\s+2\.0\.22\b/);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
   await check(row,img+'2-cover.jpg',img+entries[1].collage,'JVS uncensored list cover and collage');

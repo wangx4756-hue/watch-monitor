@@ -4,12 +4,12 @@ const src=fs.readFileSync('watch-monitor.user.js','utf8');
 const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j)};
 let n=0;const test=(name,fn)=>{fn();n++;console.log('PASS',name)};
 
-test('header: name unchanged, version and update URLs on v2.0.21-review',()=>{
+test('header: name unchanged, version and update URLs on v2.0.22-review',()=>{
   assert.match(src,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
   assert(!/\/\/ @name\s+.*\(Grok\)/.test(src));
-  assert.match(src,/\/\/ @version\s+2\.0\.21-review/);
-  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.21-review\/watch-monitor\.user\.js/);
-  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.21-review\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @version\s+2\.0\.22\b/);
+  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.22-review\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.22-review\/watch-monitor\.user\.js/);
 });
 
 const gm=new Map();
@@ -96,7 +96,7 @@ test('7: middle button reuses #gxt-1337-mode and switches every bar',()=>{
   assert(set.includes('[data-gxt1337-numbers],[data-jvs2017-numbers],[data-gxt200-preview-controls]'));
   assert(set.includes('bar.selectDefault(mode)'));
   assert(src.includes('mode.hidden&&!button.hidden&&japan2019'));
-  const jvsBar=take('      bar.dataset.jvs2017Numbers','    }else if(list.length>1){');
+  const jvsBar=take('    if(numbered2017)bar.dataset.jvs2017Numbers','    // Extra source images');
   assert(jvsBar.includes('bar.selectDefault=mode=>'));
 });
 
@@ -107,7 +107,7 @@ test('8: duplicate lightbox removed; Japan images use unified viewer',()=>{
   for(const s of ['#gxt-avsox-plain img','#gxt-avsox-own img','[data-jvs2017-native] img','a.movie-card img','.gxt-jp-card img'])assert(sel.includes(s),s);
 });
 
-test('13: viewport / pinch zoom untouched',()=>{
+test('13: panel viewport allows pinch zoom',()=>{
   assert(src.includes("meta.content='width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover'"));
 });
 console.log('FOCUSED',n);
