@@ -308,7 +308,7 @@
       u.pathname=u.pathname.replace(/(?:-page-\d+)?-cn\.html$/i,(n>1?'-page-'+n:'')+'-cn.html');
       u.searchParams.delete('page');
     }else if(n>1)u.searchParams.set('page',String(n));else u.searchParams.delete('page');
-    const keyword=jvs2018KeywordOf(u)||jvs2018SeriesQ;
+    const keyword=jvs2018KeywordOf(u);
     return jvs2018PinSeries(u.href,keyword,jvs2017BrowseSource());
   }
   function jvs2017CurrentPage(){
@@ -380,8 +380,12 @@
       const im=a.querySelector('img');
       const cover=im?previewSafeUrl(im.getAttribute('data-full')||im.getAttribute('data-src')||im.getAttribute('src')||'',u.href):'';
       const dm=String(a.querySelector('p')?.textContent||'').match(/(\d{2})\/(\d{2})\/(\d{4})/);
-      const date=dm?dm[3]+'-'+dm[2]+'-'+dm[1]:'';
-      out.push({source:effective,region:'jp',id,code:jvs2017Code(title)?.code||'',title,url:u.href,date,cover,size:'',seeds:''});
+      const listedDate=dm?dm[3]+'-'+dm[2]+'-'+dm[1]:'';
+      const series=a.getAttribute('data-series')||a.querySelector('[data-series],.series')?.textContent?.trim()||'';
+      const releaseDate=a.getAttribute('data-release-date')||a.querySelector('[itemprop="datePublished"],time.release-date')?.getAttribute('datetime')||'';
+      const release=jvs2019ReleaseTime({title,releaseDate});
+      const date=release?new Date(release).toISOString().slice(0,10):'';
+      out.push({source:effective,region:'jp',id,code:jvs2017Code(title)?.code||'',title,url:u.href,date,listedDate,series,releaseDate,cover,size:'',seeds:''});
     }
     const b=new URL(base);
     const page=Number(b.searchParams.get('page'))||Number((b.pathname.match(/-page-(\d+)-cn\.html/)||[])[1])||1;
@@ -389,24 +393,28 @@
     for(const a of doc.querySelectorAll('a[href]')){
       try{
         const u=new URL(a.getAttribute('href'),base);
-        if(!jvs2017Host(u.hostname))continue;
+        if(!jvs2017Host(u.hostname)||u.pathname.replace(/-page-\d+-cn/,'-cn')!==b.pathname.replace(/-page-\d+-cn/,'-cn'))continue;
+        if(jvs2018KeywordOf(u)&&jvs2018KeywordOf(u)!==jvs2018KeywordOf(b))continue;
         const n=Number(u.searchParams.get('page'))||Number((u.pathname.match(/-page-(\d+)-cn\.html/)||[])[1])||0;
         if(n>totalPages)totalPages=n;
         if(n>page)hasNext=true;
       }catch{}
     }
     if(totalPages<page)totalPages=page;
-    out.rawCount=seen.size;out.filteredRows=filtered;out.unparsedRows=0;out.hasNext=hasNext;out.totalPages=totalPages;
+    out.rawIds=[...seen];out.rawCount=seen.size;out.filteredRows=filtered;out.unparsedRows=0;out.hasNext=hasNext;out.totalPages=totalPages;
     return jvs2018SortDateDesc(out);
   }
-  async function jvs2017Load(source,keyword,page=1,scanRequest=false,base=''){
+  async function jvs2017Load(source,keyword,page=1,scanRequest=false,base='',signal=null){
     const url=jvs2018PinSeries(base||jvs2017ListUrl(source,keyword,page),keyword,source);
-    const res=await fetchHtml(url,scanRequest);
+    const res=await fetchHtml(url,scanRequest,false,signal);
     let actual;try{actual=new URL(res.url);}catch{throw new RequestError('JVS 页面地址无效',url,'PARSE');}
     if(!jvs2017Host(actual.hostname))throw new RequestError('JVS 页面地址发生变化',url,'SEARCH_REDIRECT');
+    const expected=new URL(url);
+    if(expected.pathname!==actual.pathname||Number(expected.searchParams.get('page')||1)!==Number(actual.searchParams.get('page')||1)||
+       (jvs2018KeywordOf(actual)&&jvs2018KeywordOf(actual)!==jvs2018KeywordOf(expected)))throw new RequestError('JVS 系列或页码变化，保留原进度',url,'SEARCH_REDIRECT');
     let rows=jvs2017Parse(res.doc,res.url,source,/^\/search\/?$/.test(actual.pathname));
     if(/^\/search\/?$/.test(actual.pathname)){
-      const word=keyword||jvs2018KeywordOf(url)||jvs2018SeriesQ;
+      const word=keyword||jvs2018KeywordOf(url);
       // 2.0.19: JAVStore keeps q= on later pages but mixes in unrelated fuzzy results, so always filter.
       if(word)rows=jvs2018KeepKeyword(rows,word);
     }
@@ -428,10 +436,121 @@
     });
   }
   let jvs2017InitialDoc=typeof location!=='undefined'?location.href:'';
+  // One background reader per active series. Store the cursor together with the rows it covers.
+  const seriesTasks221=new Map();
+  function seriesStatus221(idx){
+    return idx.done?'':(idx.error?'索引暂停，重新进入继续':'正在建立发行日期索引')+' · 已读 '+Math.max(0,idx.next-1)+' 页 · '+idx.rows.length+' 条';
+  }
+  function seriesPage221(idx,page){
+    const sorted=jvs2018SortDateDesc(idx.rows);
+    const pages=Math.max(1,Math.ceil(sorted.length/AVSOX_PAGE_SIZE));
+    const cur=Math.min(pages,Math.max(1,page));
+    const rows=sorted.slice((cur-1)*AVSOX_PAGE_SIZE,cur*AVSOX_PAGE_SIZE);
+    for(const row of rows)if(row.cover)avsoxCovers.set(row.id,row.cover);
+    return Object.assign(rows,{totalPages:pages,hasNext:cur<pages,indexPage:cur,indexNote:seriesStatus221(idx)});
+  }
+  async function seriesIndex221(url,keyword,initial,alive,notify){
+    const base=new URL(jvs2018PinSeries(url.href,keyword,'jvsunc'));
+    base.searchParams.delete('page');base.searchParams.sort();base.hash='';
+    const key='gxt-jvs-series221:'+base.href;
+    const active=seriesTasks221.get(key);
+    if(active){active.alive=alive;active.notify=notify;return active.ready;}
+    const ctrl=new AbortController();
+    const task={alive,notify,ctrl};
+    seriesTasks221.set(key,task);
+    const saved=GM_getValue(key,null);
+    const idx=saved&&Array.isArray(saved.rows)&&Number.isSafeInteger(saved.next)?saved:{next:1,rows:[],done:false};
+    const works=new Map(idx.rows.map(row=>[row.id,row]));
+    const started=Date.now();
+    const valid=()=>task.alive()&&!ctrl.signal.aborted;
+    const load=n=>{
+      const u=new URL(base);if(n>1)u.searchParams.set('page',n);
+      return jvs2017Load('jvsunc',keyword,n,false,u.href,ctrl.signal);
+    };
+    function commit(n,rows){
+      const ids=rows.rawIds||rows.map(x=>x.id),signature=ids.join(',');
+      if(!ids.length&&(rows.hasNext||idx.rows.length)||n>1&&idx.last===signature)throw Error('JVS 返回空页或重复页');
+      if(n===1){
+        const prior=idx.head||[];
+        if(idx.done&&prior.length&&ids.some(x=>prior.includes(x))){
+          idx.checked=Date.now();
+        }else if(!idx.done&&prior.length&&ids.some(x=>prior.includes(x))){
+          // Keep the deep cursor on head inserts. Re-read its boundary if positions shifted.
+          if(prior.join(',')!==signature){idx.next=Math.max(2,idx.next-1);idx.last='';}
+        }else{
+          idx.until=idx.done?prior:[];
+          idx.done=!rows.hasNext;idx.next=2;idx.last=signature;
+        }
+        idx.head=ids;idx.checked=Date.now();
+      }else{
+        idx.next=n+1;idx.last=signature;
+        idx.done=!rows.hasNext||ids.some(id=>idx.until?.includes(id));
+      }
+      for(const row of rows)works.set(row.id,row);
+      idx.rows=[...works.values()];delete idx.error;
+      const latest=GM_getValue(key,null);
+      if(latest?.at>started&&latest.at!==idx.at&&latest.next>=idx.next)throw Error('另一个页面已推进索引');
+      idx.at=Date.now();GM_setValue(key,idx);
+    }
+    task.ready=(async()=>{
+      if(initial||idx.next===1||Date.now()-(idx.checked||0)>300000){
+        const head=initial||await load(1);
+        if(valid())commit(1,head);
+      }
+      return idx;
+    })();
+    void (async()=>{
+      try{
+        await task.ready;
+        const visited=new Set([idx.last]);
+        while(valid()&&!idx.done){
+          await new Promise(resolve=>setTimeout(resolve,350));
+          if(!valid())break;
+          if(document.hidden){
+            await new Promise(resolve=>{
+              const resume=()=>{ctrl.signal.removeEventListener('abort',resume);resolve();};
+              ctrl.signal.addEventListener('abort',resume,{once:true});
+              document.addEventListener('visibilitychange',resume,{once:true,signal:ctrl.signal});
+            });
+            continue;
+          }
+          if(scanning||gxt242Foreground||gxt201PictureTasks){await new Promise(resolve=>setTimeout(resolve,1000));continue;}
+          const n=idx.next,rows=await load(n);
+          if(!valid())break;
+          const sig=rows.rawIds?.join(',');
+          if(sig&&visited.has(sig))throw Error('重复分页');
+          visited.add(sig);commit(n,rows);
+          if(idx.done||n%3===0)task.notify(idx);
+        }
+      }catch(err){
+        if(valid()&&idx.next>1){idx.error=true;task.notify(idx);}
+      }finally{seriesTasks221.delete(key);}
+    })();
+    return task.ready;
+  }
+  async function browseSeries221(u,keyword,page){
+    const href=u.href,alive=()=>location.href===href&&avsoxPlainWanted();
+    const initial=page===1&&jvs2017InitialDoc===href?jvs2018KeepKeyword(jvs2017Parse(document,href,'jvsunc',true),keyword):null;
+    const idx=await seriesIndex221(u,keyword,initial,alive,updated=>{
+      const box=document.getElementById('gxt-avsox-plain');
+      if(!alive()||!box)return;
+      const rows=seriesPage221(updated,page);
+      if(!box.querySelector('.gxt-open')&&box.scrollTop<40&&!box.contains(document.activeElement)){
+        paintAvsoxPlainRows(rows,rows.indexPage,keyword);
+      }else{
+        const status=box.querySelector('[data-series-progress]');
+        if(status)status.textContent=rows.indexNote||'索引已更新 · '+updated.rows.length+' 条';
+        box.querySelector('.gxt-avsox-pager')?.replaceWith(gxt2019BuildPager({page:rows.indexPage,totalPages:rows.totalPages,hasNext:rows.hasNext,onGo:gotoAvsoxPlainPage}));
+      }
+    });
+    return seriesPage221(idx,page);
+  }
   function jvs2017BrowseRows(page){
     const source=jvs2017BrowseSource(),u=new URL(location.href);
-    const keyword=u.searchParams.get('q')||u.searchParams.get('query')||jvs2018SeriesQ||'';
-    if(keyword)jvs2018SeriesQ=keyword;
+    const keyword=jvs2018KeywordOf(u);
+    if(source==='jvsunc'&&keyword&&jvs2017Route()==='search'){
+      return browseSeries221(u,keyword,page);
+    }
     const finish=rows=>{
       for(const row of rows)if(row.cover)avsoxCovers.set(row.id,row.cover);
       rows.rawCount=rows.hasNext?AVSOX_PAGE_SIZE:1;
@@ -470,11 +589,14 @@
     watchAvsoxPlainNav();mountAvsoxPlain();
   }
 
-  let jvs2018SeriesQ='';
+
   function jvs2019ReleaseTime(row){
-    const title=jvs2017Norm(String(row?.title||'')+' '+String(row?.code||''));
+    const title=jvs2017Norm([row?.releaseDate,row?.title,row?.code].filter(Boolean).join(' '));
     const iso=title.match(/(?:^|[^0-9])(20[0-9]{2})[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12][0-9]|3[01])(?![0-9])/);
-    if(iso)return Date.UTC(Number(iso[1]),Number(iso[2])-1,Number(iso[3]));
+    if(iso){
+      const t=Date.UTC(+iso[1],+iso[2]-1,+iso[3]);
+      if(new Date(t).getUTCMonth()===+iso[2]-1)return t;
+    }
     const m=title.match(/(?:^|[^0-9])((?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{2})[-_][0-9]{2,3}(?![0-9])/);
     if(m){
       const mm=Number(m[1].slice(0,2)),dd=Number(m[1].slice(2,4)),yy=Number(m[1].slice(4,6));
@@ -488,12 +610,11 @@
     const list=[...(rows||[])];
     const keyed=list.map((row,i)=>{
       const release=jvs2019ReleaseTime(row);
-      const card=Date.parse(String(row?.date||''))||0;
-      return {row,i,t:release||card};
+      return {row,i,t:release};
     });
     keyed.sort((a,b)=>(b.t-a.t)||(a.i-b.i));
     const out=keyed.map(x=>x.row);
-    for(const k of ['rawCount','filteredRows','unparsedRows','hasNext','duplicateRows','totalPages'])if(rows&&k in rows)out[k]=rows[k];
+    for(const k of ['rawIds','rawCount','filteredRows','unparsedRows','hasNext','duplicateRows','totalPages'])if(rows&&k in rows)out[k]=rows[k];
     return out;
   }
   function jvs2018KeywordOf(u){
@@ -501,11 +622,10 @@
   }
   function jvs2018PinSeries(url,keyword,source){
     const u=new URL(url,typeof location!=='undefined'?location.href:'https://javstore.net/');
-    const word=keyword||jvs2018KeywordOf(u)||jvs2018SeriesQ;
+    const word=keyword||jvs2018KeywordOf(u);
     if(word&&/^\/search\/?$/i.test(u.pathname)){
       u.searchParams.set('q',word);
-      if(!u.searchParams.get('query'))u.searchParams.set('query',word);
-      jvs2018SeriesQ=word;
+      u.searchParams.set('query',word);
     }
     if(jvs2017Is(source)&&!u.searchParams.get('gxtjvs'))u.searchParams.set('gxtjvs',source);
     return u.href;
@@ -513,15 +633,22 @@
   function jvs2018KeepKeyword(rows,keyword){
     const word=String(keyword||'').trim();
     if(!word||!rows)return rows;
-    const wantStudio=jvs2017Studio(word);
+    const canonical=value=>jvs2017Norm(value).toLowerCase()
+      .replace(/caribbean[\s_-]*com[\s_-]*(?:premium|pr)|carib[\s_-]*(?:premium|pr)|カリビアンコムプレミアム/g,'caribbeancompr')
+      .replace(/カリビアンコム|加勒比|\bcarib(?:bean)?\b/g,'caribbeancom')
+      .replace(/一本道|\b(?:ippondo|1pon|1[\s_-]*pondo)\b/g,'1pondo')
+      .replace(/天然むすめ|天然娘|\b10mu(?:sume)?\b/g,'10musume')
+      .replace(/パコパコママ|\bpaco(?:paco)?\b/g,'pacopacomama')
+      .replace(/[._\s-]+/g,' ').trim();
+    const want=canonical(word),studio=jvs2017Studio(word);
     const kept=rows.filter(row=>{
-      if(seriesTitleHit(row.title,word)||jvs2017Norm(row.title).toLowerCase().includes(jvs2017Norm(word).toLowerCase()))return true;
-      if(wantStudio&&wantStudio!=='conflict'){
-        const got=jvs2017Studio(row.title)||jvs2017Studio(String(row.code||''));
-        if(got===wantStudio)return true;
-      }
-      return false;
+      const title=canonical(row.title),series=canonical(row.series);
+      if(studio&&jvs2017Studio(row.title)&&studio!==jvs2017Studio(row.title))return false;
+      if(series&&want!==studio)return series===want||!!studio&&jvs2017Studio(row.title)===studio&&canonical(studio+' '+series)===want;
+      if(seriesTitleHit(title,want))return true;
+      return /^\d{5,}$/.test(want)&&title.includes(want);
     });
+    kept.rawIds=rows.rawIds;
     kept.rawCount=rows.rawCount;kept.hasNext=rows.hasNext;kept.unparsedRows=rows.unparsedRows;kept.totalPages=rows.totalPages;
     kept.filteredRows=Number(rows.filteredRows||0)+Math.max(0,rows.length-kept.length);
     return kept;
@@ -1855,7 +1982,7 @@
     return null;
   }
   function avsoxWordOf(){
-    if(isJvs2017Site())return new URL(location.href).searchParams.get('q')||'';
+    if(isJvs2017Site())return jvs2018KeywordOf(location.href);
     const parts=location.pathname.split('/').filter(Boolean);
     const at=parts.findIndex(part=>part.toLowerCase()==='search');
     if(at<0||!parts[at+1])return '';
@@ -2304,6 +2431,10 @@
       
       box.appendChild(article);
     }
+    if(rows.indexNote){
+      const status=document.createElement('div');status.className='gxt-avsox-status';status.dataset.seriesProgress='1';
+      status.textContent=rows.indexNote;box.append(status);
+    }
     if(word||page>1||rows.hasNext||Number(rows.totalPages)>1){
       const total=Number(rows.totalPages)||0;
       const hasNext=typeof rows.hasNext==='boolean'?rows.hasNext:(Number(rows.rawCount)||rows.length)>=AVSOX_PAGE_SIZE;
@@ -2338,7 +2469,7 @@
     const word=avsoxWordOf();
     const filter=avsoxFilterOf();
     const page=avsoxPageOf();
-    const key=(isJvs2017Site()?jvs2017BrowseSource()+'|'+location.pathname+'|'+word:filter?filter.type+':'+filter.id:(word||location.pathname))+'|'+page;
+    const key=(isJvs2017Site()?jvs2017BrowseSource()+'|'+location.pathname+location.search+'|'+word:filter?filter.type+':'+filter.id:(word||location.pathname))+'|'+page;
     if(key===avsoxPlainKey&&(avsoxPlainBusy===key||document.querySelector('#gxt-avsox-plain .gxt-avsox-row')))return;
     avsoxPlainKey=key;
     if(!isJvs2017Site()&&!word&&!filter){
@@ -2352,7 +2483,7 @@
     job.then(rows=>{
       if(token!==avsoxPlainToken)return;
       avsoxPlainBusy='';
-      paintAvsoxPlainRows(rows,page,word||(filter&&filter.id)||(isJvs2017Site()?location.pathname:''));
+      paintAvsoxPlainRows(rows,rows.indexPage||page,word||(filter&&filter.id)||(isJvs2017Site()?location.pathname:''));
     }).catch(err=>{
       if(token!==avsoxPlainToken)return;
       avsoxPlainBusy='';
@@ -11007,7 +11138,14 @@ function paintListTitles(candidates,region){
     const parserKind=kind==='1337'?'1337':kind;
     return {name:japanScanLabel(state),source,kind:parserKind==='open'?'open':parserKind,url:fetchUrl,open,key:choice+':'+open,keyword,seriesName};
   }
-  async function collectFeed(feed,need){
+  async function collectFeed(feed,need,currentEntry221){
+    if(feed.kind==='jvsunc'&&feed.keyword&&new URL(feed.url).pathname==='/search'){
+      const seq=siteFeedToken,alive=()=>seq===siteFeedToken&&!!bodyEl?.querySelector('#gxt-site-feeds');
+      const index=await seriesIndex221(new URL(feed.url),feed.keyword,null,alive,()=>{
+        if(currentEntry221&&alive()&&!bodyEl.querySelector('.gxt-row-open')&&bodyEl.scrollTop<60)void fillSiteFeeds(currentEntry221);
+      });
+      return {rows:jvs2018SortDateDesc(index.rows),done:true,indexNote:seriesStatus221(index)};
+    }
     let bag=siteFeedCache.get(feed.key);
     if(!bag||!Array.isArray(bag.rows)){
       bag=recallFeed(feed)||{rows:[],next:feed.url,done:!feed.url,error:'',pages:0};
@@ -11236,7 +11374,7 @@ function paintListTitles(candidates,region){
       if(loading)loading.innerHTML=`<div class="gxt-source-note">第 ${page+1} 页 · 正在读取…</div>`;
     }
     let bag;
-    try{bag=await collectFeed(feed,last?Infinity:(page+1)*pageSize);}
+    try{bag=await collectFeed(feed,last?Infinity:(page+1)*pageSize,entry);}
     catch(err){
       if(token!==siteFeedToken||!box.isConnected)return;
       const target=feed.open||feed.url||'';
@@ -11261,7 +11399,7 @@ function paintListTitles(candidates,region){
     const top=bodyEl?.querySelector('#gxt-feed-pager');
     if(top)top.innerHTML=pager;
     const cards=rows.length?rows.map(siteFeedCard).join(''):`<div class="gxt-empty">${esc(entry.region==='jp'&&isFc2(entry)&&mode==='censored'?'FC2 是无码系列，当前选的是有码':uniqueAll.length&&!unique.length?'这一页没有符合当前分类的条目':bag.error||'没有结果')}</div>`;
-    const note=bag.capped?'<div class="gxt-source-note">这次先读到 40 个网站页。</div>':'';
+    const note=bag.indexNote?'<div class="gxt-source-note">'+esc(bag.indexNote)+'</div>':bag.capped?'<div class="gxt-source-note">这次先读到 40 个网站页。</div>':'';
     box.innerHTML=`<section data-site-feed="${esc(feed.source)}">${cards}${note}${pager}</section>`;gxt242AttachNav(loadState());
     restoreShownPictures(box,heldPictures);
     bindDirectPreviews(bodyEl);
@@ -19462,6 +19600,8 @@ html.gxt-ui-219 form:has(:is(input[type="search"],input[name="q"]:not([type="hid
   window.addEventListener('popstate',()=>{if(gxt230HandleBack())return;if(!gxt222RestoreRead(true)&&!restoreListReturn())restoreSingleUnread();});
   setTimeout(injectFab,500);setTimeout(ensureTitleMode,500);setTimeout(()=>{try{watchJavdbMagnet();}catch{}},500);
   window.addEventListener('pagehide',()=>{
+    for(const task of seriesTasks221.values())task.ctrl.abort();
+    for(const bar of document.querySelectorAll('[data-gxt200-preview-controls]'))bar.cancelPreview?.();
     gxt249DrainPaint();
     if(!gxt222Leaving)gxt227FlushScrollPass();
     if(!gxt222Leaving){gxt222UpdateHistory(true);gxt226SavePanel(true);}

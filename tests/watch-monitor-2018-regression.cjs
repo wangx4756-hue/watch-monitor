@@ -52,10 +52,10 @@ test('MASSAGE 18歳 is not a second catalog code',()=>{
 test('disc conflict stays rejected',()=>{
   assert.equal(call('gxt239MatchEvidence',jp('ABC-123 Disc 1'),mag('ABC-123 Disc 2'),'magnet').ok,false);
 });
-test('JVS date descending stable sort',()=>{
+test('JVS unknown release preserves order despite listing dates',()=>{
   const rows=[{id:'a',date:'2020-01-01'},{id:'b',date:'2026-12-01'},{id:'c',date:'2026-12-01'},{id:'d',date:''}];
   const out=call('jvs2018SortDateDesc',rows).map(r=>r.id);
-  assert.equal(out.join(','),'b,c,a,d');
+  assert.equal(out.join(','),'a,b,c,d');
 });
 test('JVS page urls pin series query on pages 1-5',()=>{
   for(let p=1;p<=5;p++){

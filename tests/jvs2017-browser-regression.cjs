@@ -140,7 +140,7 @@ function response(raw){
    assert.equal(helpers[s].template,base+'/search?q={keyword}');assert(helpers[s].order.includes('btsow'));assert(helpers[s].key);
    assert(helpers[s].jump.includes(s));
   }
-  assert.deepEqual(helpers.jvsunc.rows.map(String),['1','2','3','5','6']);
+  assert.deepEqual(helpers.jvsunc.rows.map(String),['1','2','5','3','6']);
   assert.deepEqual(helpers.jvsunc.mixed.map(String),[],'2.0.19: a search keyword always filters unrelated series');
   assert.deepEqual(helpers.jvscen.rows.map(String),['4']);
   assert(helpers.html.includes('JVS无码')&&helpers.html.includes('JVS有码'));
@@ -153,7 +153,7 @@ function response(raw){
   assert.equal(await page.locator('#gxt-avsox-plain .gxt-open').count(),0);
   await page.locator('.gxt-avsox-pager').getByText('末页',{exact:true}).click();
   await page.waitForURL(/416-av-uncensored-page-2-cn\.html/);
-  await page.waitForFunction(()=>document.querySelector('#gxt-avsox-plain .gxt-avsox-row')?.dataset.id==='6');
+  await page.waitForFunction(()=>document.querySelector('#gxt-avsox-plain .gxt-avsox-row')?.dataset.id==='5');
   console.log('PASS floating toggle and category pagination');
 
   await open(base+'/398-av-censored-cn.html');

@@ -53,7 +53,7 @@ test('3: sort prefers release date from catalog code, newest first, stable',()=>
     {id:'iso',title:'ABC-1 2025-01-02',date:''},
     {id:'tie',title:'HEYZO 4001',date:'2024-05-05'}
   ];
-  assert.equal(call('jvs2018SortDateDesc(args[0])',rows).map(r=>r.id).join(','),'new,iso,mid,tie,old');
+  assert.equal(call('jvs2018SortDateDesc(args[0])',rows).map(r=>r.id).join(','),'new,iso,old,mid,tie');
 });
 
 test('4: four slots = cover, up to 2 stills, collage marked full',()=>{
