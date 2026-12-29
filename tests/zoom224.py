@@ -53,12 +53,17 @@ with sync_playwright() as pw:
         pinch(320,[155,118,65,20])
         page.wait_for_function('visualViewport.scale<1.08')
         print('PASS native pinch, diagonal pan in both directions and pinch reset',label)
-    page.goto('https://1337x.to/sort-search/demo/time/desc/1/')
-    page.evaluate(SETUP,0)
-    page.add_script_tag(content=script)
-    page.wait_for_timeout(650)
+    def load_1337():
+        page.goto('https://1337x.to/sort-search/demo/time/desc/1/')
+        page.evaluate(SETUP,0)
+        page.add_script_tag(content=script)
+        page.wait_for_timeout(650)
+    load_1337()
     native_zoom('1337x')
-    page.evaluate('window.scrollTo(0,0)')
+    # Start viewer checks with a fresh page so compositor pinch-settle timing
+    # cannot intercept the test tap that opens the inline preview.
+    load_1337()
+    page.wait_for_function('Math.abs(visualViewport.scale-1)<0.02')
     page.locator('td.name a').first.tap()
     image=page.locator('.gxt-preview-gallery img').first
     image.wait_for()
