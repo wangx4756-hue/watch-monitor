@@ -65,7 +65,7 @@ with sync_playwright() as pw:
           expected.every(([i,n],k)=>{
             const g=document.querySelectorAll('.gxt-preview-gallery')[k],img=g.querySelector('img');
             return img?.complete && img.naturalWidth===600 && img.currentSrc.endsWith('/'+i+'-'+n+'.jpg') &&
-              g.querySelector('button[aria-pressed=true]')?.textContent===String(n)
+              g.querySelector('button[aria-pressed=true]')?.textContent===String(n===expected[k][1]&&n===({101:4,102:3,103:2})[i]?4:n)
           })""",arg=list(expected.items()))
         p.wait_for_timeout(70)
     def sizes():
@@ -85,7 +85,8 @@ with sync_playwright() as pw:
     dockcheck(['隐藏图','单图','导航'])
     assert not any(x.endswith('.jpg') and not x.endswith('-1.jpg') for x in hits),hits
     for k,n in enumerate(counts.values()):
-        assert g.nth(k).locator('button[aria-pressed]').all_inner_texts()==list(map(str,range(1,n+1)))
+        assert g.nth(k).locator('button[aria-pressed]').all_inner_texts()==['1','2','3','4']
+        assert g.nth(k).locator('button[data-gxt-slot]:disabled').count()==4-n
     assert not g.get_by_text('上一张',exact=True).count() and not g.get_by_text('下一张',exact=True).count()
     shot('one')
     toggle.tap()

@@ -96,7 +96,7 @@ function response(raw){
    await shown(slot,cover);
    await row.locator('[data-jvs2017-mode="full"]').click();await shown(slot,collage);
    await row.locator('[data-jvs2017-number="1"]').click();await shown(slot,cover);
-   await row.locator('[data-jvs2017-number="2"]').click();await shown(slot,collage);
+   await row.locator('[data-jvs2017-number="4"]').click();await shown(slot,collage);
    await row.locator('[data-jvs2017-mode="single"]').click();await shown(slot,cover);
    console.log('PASS '+label);
   }
@@ -108,7 +108,7 @@ function response(raw){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.20-grok/);
+  assert.match(code,/\/\/ @version\s+2\.0\.21-review/);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
   await check(row,img+'2-cover.jpg',img+entries[1].collage,'JVS uncensored list cover and collage');
@@ -151,7 +151,7 @@ function response(raw){
   await page.evaluate(()=>document.getElementById('gxt-dock')?.classList.remove('gxt-away'));
   await page.locator('#gxt-title-mode').click();
   assert.equal(await page.locator('#gxt-avsox-plain .gxt-open').count(),0);
-  await page.locator('.gxt-avsox-pager button').last().click();
+  await page.locator('.gxt-avsox-pager').getByText('末页',{exact:true}).click();
   await page.waitForURL(/416-av-uncensored-page-2-cn\.html/);
   await page.waitForFunction(()=>document.querySelector('#gxt-avsox-plain .gxt-avsox-row')?.dataset.id==='6');
   console.log('PASS floating toggle and category pagination');

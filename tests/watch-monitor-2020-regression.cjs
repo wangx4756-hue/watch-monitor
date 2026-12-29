@@ -5,11 +5,11 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 let n=0;const test=(name,fn)=>Promise.resolve().then(fn).then(()=>{n++;console.log('PASS',name)});
 
 (async()=>{
-await test('header stays original name and points at v2.0.20-grok',()=>{
+await test('header stays original name and points at v2.0.21-review',()=>{
   assert.match(src,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(src,/\/\/ @version\s+2\.0\.20-grok/);
-  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.20-grok\/watch-monitor\.user\.js/);
-  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.20-grok\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @version\s+2\.0\.21-review/);
+  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.21-review\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.21-review\/watch-monitor\.user\.js/);
 });
 
 await test('lookups return slot 1 without awaiting four-slot enrichment',()=>{

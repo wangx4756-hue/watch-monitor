@@ -74,7 +74,7 @@ with sync_playwright() as pw:
             p.wait_for_function('s=>document.querySelector("#gxt-title-mode").textContent!==s',arg=before)
             if not av and area=='body':
                 gallery=p.locator('.gxt-preview-gallery').first
-                gallery.locator('button[aria-pressed=true]:text-is("2")').wait_for(timeout=8000)
+                gallery.locator('button[aria-pressed=true]:text-is("4")').wait_for(timeout=8000)
                 assert gallery.locator('img').get_attribute('src').endswith('/original1.jpg')
                 gallery.get_by_text('1',exact=True).tap()
                 gallery.locator('button[aria-pressed=true]:text-is("1")').wait_for()
