@@ -783,7 +783,7 @@
     });
   }
   function jvs2017Detail(url,originals=false){
-    if(isJvs2017Site()&&jvs2017Route()==='detail'){
+    if(!originals&&isJvs2017Site()&&jvs2017Route()==='detail'){
       try{if(new URL(url).pathname===location.pathname)return Promise.resolve(jvs2017DetailInfo(document,url));}catch{}
     }
     return jvs2017Bounded(jvs2017Details,(originals?'original223|':'')+url,async()=>{
@@ -4912,7 +4912,11 @@
         if(actual&&samePreviewPage(url,actual.url)){
           const smaller=new Set((Array.isArray(movie?.sampleSmall)?movie.sampleSmall:[])
             .map(raw=>previewSafeUrl(raw,url)).filter(Boolean));
-          parsed.push(...avsoxMediaEntries(actual.doc,actual.url,source).filter(entry=>!smaller.has(entry.src)));
+          const smallPoster=previewSafeUrl(movie?.posterSmall,url);
+          for(const entry of avsoxMediaEntries(actual.doc,actual.url,source)){
+            if(smaller.has(entry.src))continue;
+            parsed.push(entry.src===smallPoster?{...entry,thumbnail:true,original223:false}:entry);
+          }
         }
       }
       if(!alive())return [];
