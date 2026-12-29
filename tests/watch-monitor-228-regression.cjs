@@ -15,6 +15,7 @@ const is230=/@version\s+(?:1\.9\.(?:23[0123456789]|(?:24[0123456789]|250|251|252
 const is229=is230||/@version\s+1\.9\.229\b/.test(src);
 class RequestError extends Error{constructor(message,url,code){super(message);this.url=url;this.code=code}}
 const ctx=vm.createContext({URL,Date:Clock,console,RequestError,GM_getValue:(k,v)=>gm.get(k)??v,GM_setValue:(k,v)=>{gm.set(k,v);writes++},sourceFromUrl:u=>{try{const h=new URL(u).hostname;return h==='javdb.com'?'javdb':h==='sukebei.nyaa.si'?'sukebei':h==='avsox.shop'?'avsox':h==='bt4gprx.com'?'bt4g':''}catch{return ''}},resolutionValues:t=>new Set([...String(t).matchAll(/\b(480|720|1080|1440|2160|4320)p\b/g)].map(m=>Number(m[1]))),btsowPageUrl:q=>'https://example.invalid/search?q='+encodeURIComponent(q)});
+if(src.includes('  // JVS2017_START'))vm.runInContext(take('  // JVS2017_START','  // JVS2017_END'),ctx);
 vm.runInContext(take('  function partMarker(title)','  function duplicateTitleKey')+take('  function validMagnetUri(value){','  function downloadAvailability(')+(src.includes('function gxt244EnTitle')?take('  function gxt244EnTitle','  function qualityTitleKey'):'')+take('  // 1.9.228: a supplemental lookup','  function gxt228Visible(node){'),ctx);
 const call=(n,...a)=>{ctx.args=a;return vm.runInContext(n+'(...args)',ctx)};
 const item={source:'sukebei',region:'jp',url:'https://sukebei.nyaa.si/view/123',title:'ABC-123 Example title'};
