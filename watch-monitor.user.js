@@ -1,7 +1,11 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.12
+// @version      2.0.16
+// 2.0.16 JetM.TV 补图提速：先查缓存和已保存的 xx0day 标签索引，再优先用 jacquieetmicheltv.net 官方封面（约 0.5 秒，直接返回图片）；官方站没有把握时才退回 xx0day，xx0day 先用列表缩略图，缩略图失效时才读帖子页；官方站和标签页最多 6 路并发，xx0day 搜索和帖子页最多 4 路，每个标题最多搜 2 次；屏幕内的行优先补图；补图缓存换新键。
+// 2.0.15 JetM.TV 补图：只有年份或没有日期的标题先读 1337x 详情页的「Date de publication」「Acteurs」和文件名日期，再按准确日期找 xx0day；日期里有空格也能识别；法语标题开头的「A 27ans,」「Vidéo choc :」「Les gros seins de」等不再被当成女优名；只有年份时只认同系列帖子，同年同名多部且分不出时不补；没有日期的同名多部用标题关键词区分；同一天多部时优先含女优名的帖子；xx0day 没有时改用 jacquieetmicheltv.net 官方封面；补图缓存换新键。
+// 2.0.14 JetM.TV 只有年份的法语标题（如 (2025)）也能补图：去掉重音字母，按年份 + 女优名 + 年龄/地名/关键词在 xx0day 标签索引和搜索里挑最吻合的帖子，同年同名多部时不再放弃；补图缓存换新键，旧的空结果不再沿用。
+// 2.0.13 加入 JetM.TV 备用预览图：原详情页无图或图片加载失败时，按系列别名（JetM.TV→JacquieEtMichelTV）与日期（支持 DD.MM.YYYY、YY MM DD、无日期按人名）从 xx0day.com 标签索引或搜索补图；命中缓存或索引时直接显示，不等详情页；标签索引持久保存并按需翻页；imagetwist 图片经后台抓取避免防盗链错误图，失败后本次会话改用缩略图；快速补图最多 6 路并发，慢搜索最多 3 路，不阻塞其他 1337x 行。
 // 2.0.12 综合核对标题、编号与发行信息，支持锁定当前结果，补齐实际浏览记录。
 // 2.0.11 稳定性复查，保留逐条匹配证据、近期增量与历史补查分离。
 // 2.0.10 保留标题查询中疑似重编号的候选，单独标记且不自动采用；原精确规则不变。
@@ -107,6 +111,11 @@
 // @connect      javdb.com
 // @connect      api.github.com
 // @connect      *
+// @connect      xx0day.com
+// @connect      jacquieetmicheltv.net
+// @connect      *.jacquieetmicheltv.net
+// @connect      pixhost.cc
+// @connect      imagetwist.com
 // @match        *://bt4gprx.com/*
 // @match        *://*.bt4gprx.com/*
 // @match        *://bt4g.org/*
@@ -7679,6 +7688,12 @@ function paintListTitles(candidates,region){
     const detail=previewDetail(host);
     if(!detail?.cell)return;
     const fullId='1337x:'+detail.id;
+    // 2.0.15：JetM.TV 行先试快速通道，命中就先显示备用图，详情页继续在后台读取磁力链接。
+    let fb2015FastShown=false;
+    try{
+      const fastItem=Object.assign({},detail,{scope:'en',fullId});
+      if(fb2012Eligible(fastItem))fb2015FastShown=await fb2015FastRender(fastItem,previewRules('en').revision);
+    }catch{fb2015FastShown=false;}
     const paint=magnet=>{
       if(!host.isConnected)return;
       existingMagnetControl({row:host,cell:detail.cell,title:detail.title,url:detail.url,id:detail.id,fullId,source:'1337x',magnet:magnet||''});
@@ -7704,12 +7719,19 @@ function paintListTitles(candidates,region){
         }
       }
       if(!host.classList.contains('gxt-func-open'))return;
-      await drawPreview(Object.assign(detail,{scope,fullId}),images||[],revision);
+      const oneItem=Object.assign(detail,{scope,fullId});
+      if(fb2015FastShown&&detail.cell?.dataset?.gxtFb2015Fast==='1'&&fb2015Shown(oneItem)){arrangeNativeLayout(detail.cell,detail.title);park115(detail.cell);return;}
+      const oneOutcome=await drawPreview(oneItem,images||[],revision);
+      await fb2012AfterDraw(oneItem,images||[],oneOutcome,revision,null);
       arrangeNativeLayout(detail.cell,detail.title);
       park115(detail.cell);
     }catch(err){
       const note=host.querySelector('.gxt-magnet-state');
       if(note&&!known){note.className='gxt-magnet-state is-none';note.textContent=err?.code==='VERIFY'?'要验证':'没打开';}
+      try{
+        const fbItem=Object.assign({},detail,{scope:'en',fullId});
+        if(host.isConnected&&host.classList.contains('gxt-func-open')&&fb2012Eligible(fbItem))await fb2012AfterDraw(fbItem,[],'unmatched',previewRules('en').revision,null);
+      }catch{}
     }
   }
   function showRowImage(node,doc){
@@ -12775,6 +12797,8 @@ function paintListTitles(candidates,region){
     slot.dataset.gxt201Busy='1';
     try{return await gxt201PictureTask(async()=>{
       let images=await gxt201ImageCandidates(item,alive,seed);
+      let fb2012Tried=false;
+      if(!fb2012Usable(images).length&&fb2012Eligible(item)){fb2012Tried=true;const extra=await fb2012Lookup(item);if(extra.length)images=extra;}
       if(!is1337Media(item)&&slot.dataset.gxt201SavedPreview&&item.cover&&!gxt201PreviewData(item).preferred){
         images=gxt200PreviewList([{src:item.cover},...images]);
       }
@@ -12788,6 +12812,18 @@ function paintListTitles(candidates,region){
         const x=images[index];loaded=await loadDisplayedImage(img,x.src,x.thumb||'',null);if(loaded.ok)break;
       }
       if(!alive()||!slot.isConnected)return false;
+      if((!loaded?.ok||fb2012TinyImage(img))&&!fb2012Tried&&fb2012Eligible(item)){
+        fb2012Tried=true;
+        const extra=await fb2012Lookup(item);
+        if(extra.length&&alive()&&slot.isConnected){
+          images=extra;loaded=null;
+          for(let step=0;step<images.length&&alive();step++){
+            index=step;const x=images[index];loaded=await loadDisplayedImage(img,x.src,x.thumb&&x.thumb!==x.src?x.thumb:'',null);
+            if(loaded.ok&&!fb2012TinyImage(img))break;
+            loaded={ok:false};
+          }
+        }
+      }
       if(!loaded?.ok){slot.textContent='图片未能加载';return false;}
       img.className='gxt-229-image';
       slot.replaceChildren(img);
@@ -12862,7 +12898,7 @@ function paintListTitles(candidates,region){
       const job=numbered?{target,controller:new AbortController()}:null;
       request=job;busy=true;
       try{
-        const probe=document.createElement('img');
+        const probe=document.createElement('img');probe.referrerPolicy='no-referrer';
         const load=await gxt201PictureTask(()=>loadDisplayedImage(probe,data.src,data.thumb&&data.thumb!==data.src?[data.thumb]:[],job?.controller.signal,[data.viewer,item.url].filter(Boolean)));
         if(request!==job||!host.isConnected||!current()||!bar.isConnected)return;
         if(!load.ok)return toast('此图加载失败');
@@ -12935,7 +12971,7 @@ function paintListTitles(candidates,region){
           return toast('已保存校准图，编号顺序保持不变');
         }
         if(item.slot){item.slot.querySelector('[data-gxt200-preview-controls]')?.remove();await gxt201MountPreview(item.slot,item,current,selected);}
-        else if(scope==='en'||scope==='sukebei'){item.cell?.querySelector('[data-gxt-inline-preview]')?.remove();item.cell?.querySelector('[data-gxt200-preview-controls]')?.remove();await drawPreview(item,selected,revision);}
+        else if(scope==='en'||scope==='sukebei'){item.cell?.querySelector('[data-gxt-inline-preview]')?.remove();item.cell?.querySelector('[data-gxt200-preview-controls]')?.remove();const calOutcome=await drawPreview(item,selected,revision);if(scope==='en')await fb2012AfterDraw(item,selected,calOutcome,revision,null);}
         else{item.row.querySelector('[data-gxt200-preview-controls]')?.remove();item.row.removeAttribute('data-gxt-jp-preview');await drawJpPreview(item,selected,revision);}
         toast('已保存首图，所有图片继续保留');
       });
@@ -14553,6 +14589,92 @@ function paintListTitles(candidates,region){
     }catch{}
     return '';
   }
+
+  // ---- 2.0.14 imagetwist 防盗链处理 ----
+  const fb2014BlobCache=new Map(),fb2014BlobFlights=new Map();
+  function fb2014IsImagetwist(url){
+    try{const u=new URL(url,location.href);return u.protocol==='https:'&&/(?:^|\.)imagetwist\.com$/i.test(u.hostname)&&/^\/(?:i|th)\/\d+\//i.test(u.pathname);}catch{return false;}
+  }
+  function fb2014BlobDims(blob){
+    return new Promise(resolve=>{
+      let u='';
+      try{u=URL.createObjectURL(blob);}catch{resolve(null);return;}
+      const im=new Image();
+      const done=v=>{try{URL.revokeObjectURL(u);}catch{}resolve(v);};
+      im.onload=()=>done({w:im.naturalWidth,h:im.naturalHeight});
+      im.onerror=()=>done(null);
+      im.src=u;
+    });
+  }
+  function fb2014GmBlob(url,referer){
+    return new Promise((resolve,reject)=>{
+      if(typeof GM_xmlhttpRequest!=='function'){reject(new Error('no-gm'));return;}
+      const headers={Accept:'image/avif,image/webp,image/*,*/*;q=0.8'};
+      if(referer)headers.Referer=referer;
+      GM_xmlhttpRequest({method:'GET',url,responseType:'blob',timeout:15000,headers,
+        onload:r=>{
+          const blob=r.response;
+          if(/error\.jpg/i.test(String(r.finalUrl||''))){reject(new Error('hotlink'));return;}
+          if(r.status>=200&&r.status<300&&blob&&blob.size>=80)resolve(blob);else reject(new Error('not-image'));
+        },
+        onerror:()=>reject(new Error('network')),ontimeout:()=>reject(new Error('timeout')),onabort:()=>reject(new Error('abort'))});
+    });
+  }
+  // 返回可用的 blob: 地址；防盗链错误图（8346 字节 / 177×142 PNG）一律视为失败。失败返回 ''。
+  // 2.0.15：本次会话里 /i/ 大图两种方式都拿到防盗链错误图后，后续直接用 /th/ 缩略图，不再重复失败的 /i/ 请求。
+  let fb2012ImagetwistDirectThumb=false,fb2015TwistProbe=null;
+  function fb2014TwistBlobUrl(url){
+    const full=imagetwistFullUrl(url)||url;
+    if(fb2014BlobCache.has(full))return Promise.resolve(fb2014BlobCache.get(full));
+    if(fb2012ImagetwistDirectThumb)return Promise.resolve('');
+    if(fb2014BlobFlights.has(full))return fb2014BlobFlights.get(full);
+    const job=(async()=>{
+      // 同一时刻只让第一张图去试 /i/，其他图等它得出结论，避免并发时重复失败请求。
+      while(fb2015TwistProbe&&!fb2012ImagetwistDirectThumb){try{await fb2015TwistProbe;}catch{}}
+      if(fb2012ImagetwistDirectThumb)return '';
+      let releaseProbe=null;
+      fb2015TwistProbe=new Promise(r=>{releaseProbe=r;});
+      try{return await fb2015TwistFetch(full);}finally{fb2015TwistProbe=null;releaseProbe?.();}
+    })();
+    fb2014BlobFlights.set(full,job);
+    return job.finally(()=>fb2014BlobFlights.delete(full));
+  }
+  async function fb2016ThumbAlive(full){
+    try{
+      const th=imagetwistThumbUrl(full);
+      if(!th)return true;
+      const blob=await fb2014GmBlob(th,'');
+      if(blob.size===8346)return false;
+      const d=await fb2014BlobDims(blob);
+      if(!d)return true;
+      return !(d.w===177&&d.h===142)&&d.w>200;
+    }catch{return true;}
+  }
+  async function fb2015TwistFetch(full){
+    {
+      const tries=[[full,'https://imagetwist.com/'],[full,'']];
+      let blocked=0;
+      for(const [target,ref] of tries){
+        let blob;
+        try{blob=await fb2014GmBlob(target,ref);}catch(err){if(String(err?.message||'')==='hotlink')blocked++;continue;}
+        if(blob.size===8346){blocked++;continue;}
+        const d=await fb2014BlobDims(blob);
+        if(d&&d.w===177&&d.h===142){blocked++;continue;}
+        if(!d||d.w<=16||d.h<=16)continue;
+        const obj=URL.createObjectURL(blob);
+        fb2014BlobCache.set(full,obj);
+        while(fb2014BlobCache.size>60){
+          const oldest=fb2014BlobCache.keys().next().value;
+          const stale=fb2014BlobCache.get(oldest);fb2014BlobCache.delete(oldest);
+          try{if(![...document.images].some(img=>img.src===stale))URL.revokeObjectURL(stale);}catch{}
+        }
+        return obj;
+      }
+      // 2.0.14：/i/ 返回 177×142 也可能是图片本身已删除（此时 /th/ 同样是错误图），不能据此认定本会话被防盗链拦截。
+      if(blocked>=2&&await fb2016ThumbAlive(full))fb2012ImagetwistDirectThumb=true;
+      return '';
+    }
+  }
   function loadDisplayedImage(img,url,fallback='',signal=null,referers=[]){
     const list=[];
     const push=value=>{
@@ -14579,15 +14701,40 @@ function paintListTitles(candidates,region){
         let ended=false;
         const end=ok=>{if(ended)return;ended=true;img.onload=null;img.onerror=null;clearTimeout(timer);done(ok);};
         const timer=setTimeout(()=>end(false),ms);
-        img.onload=()=>end(img.naturalWidth>16&&img.naturalHeight>16);
+        img.onload=()=>end(img.naturalWidth>16&&img.naturalHeight>16&&!(img.naturalWidth===177&&img.naturalHeight===142));
         img.onerror=()=>end(false);
         const stop=()=>end(false);
         signal?.addEventListener('abort',stop,{once:true});
         img.src=src;
       });
       void (async()=>{
+        // 2.0.14：imagetwist /i/ 在带 1337x Referer 时会 302 到 error.jpg（177×142 防盗链图）。
+        // 先用脚本后台请求（Referer: https://imagetwist.com/）取回真实图片，再以 blob: 地址显示。
+        const twist=list.filter(fb2014IsImagetwist);
+        if(fb2012ImagetwistDirectThumb&&twist.length){
+          // 已知本会话拿不到 /i/ 大图：直接用浏览器原生加载 /th/ 缩略图。
+          for(const t of twist){
+            if(signal?.aborted){finish(false,false,true);return;}
+            const th=imagetwistThumbUrl(imagetwistFullUrl(t)||t)||'';
+            if(th&&await once(th,8000)){finish(true,true,false);return;}
+          }
+        }
+        for(let i=0;i<twist.length&&!fb2012ImagetwistDirectThumb;i++){
+          if(signal?.aborted){finish(false,false,true);return;}
+          let blobUrl='';
+          try{blobUrl=await fb2014TwistBlobUrl(twist[i]);}catch{blobUrl='';}
+          if(blobUrl&&await once(blobUrl,8000)){finish(true,twist[i]!==list[0],false);return;}
+        }
+        if(fb2012ImagetwistDirectThumb&&twist.length){
+          for(const t of twist){
+            if(signal?.aborted){finish(false,false,true);return;}
+            const th=imagetwistThumbUrl(imagetwistFullUrl(t)||t)||'';
+            if(th&&await once(th,8000)){finish(true,true,false);return;}
+          }
+        }
         for(let i=0;i<list.length;i++){
           if(signal?.aborted){finish(false,false,true);return;}
+          if(fb2012ImagetwistDirectThumb&&fb2014IsImagetwist(list[i])&&/\/i\//.test(list[i]))continue;
           if(await once(list[i],8000)){finish(true,i>0,false);return;}
         }
         if(signal?.aborted){finish(false,false,true);return;}
@@ -14598,6 +14745,1374 @@ function paintListTitles(candidates,region){
       })();
     });
   }
+  // FB2012_START
+  // 2.0.12 预览图失效回退（Fallback Image Provider）：仅当 1337x 详情页没有可用预览图、或原图加载失败/为失效占位图时，
+  // 才按「系列别名 + 日期」去外部备用源（默认 xx0day.com）找同一部作品的帖子，只取帖子正文里的图片（不取任何视频流）。
+  // 以后要加系列或换备用源，只改下面这块配置。
+  const FB2012_CONFIG={
+    enabled:true,
+    providers:[
+      {id:'xx0day',base:'https://xx0day.com',search:'/?s={query}',hosts:['xx0day.com']}
+    ],
+    // 1337x 标题里的系列写法 -> 备用源使用的标准系列名
+    aliases:[
+      {match:/\b(?:jetm\.?\s*tv|jacquie[\s._-]*(?:et|&|and)?[\s._-]*michel(?:[\s._-]*tv)?|jm\.?tv)\b/i,series:'JacquieEtMichelTV',exclude:/\b(?:elite|airlines)\b/i}
+    ],
+    noise:/^(?:xxx|mp4|mkv|avi|wmv|x264|x265|h264|h265|hevc|avc|p2p|wrb|kleenex|kTR|web|webrip|dl|hd|sd|fhd|uhd|\d{3,4}p|\d{1,2}k|repack|proper|internal)$/i,
+    maxWords:3,
+    maxPosts:2,
+    concurrency:4,
+    fastConcurrency:6,
+    indexPageCap:20,
+    timeout:25000,
+    hitTtl:7*86400000,
+    missTtl:6*3600000,
+    errorTtl:20*60000,
+    cacheLimit:200
+  };
+  const FB2012_STORE='gxt-preview-fallback-2016';
+  const fb2012Memory=new Map(),fb2012Flights=new Map();
+  let fb2012Active=0;const fb2012Waiting=[];
+  function fb2012Slot(){
+    if(fb2012Active<FB2012_CONFIG.concurrency){fb2012Active++;return Promise.resolve();}
+    return new Promise(resolve=>fb2012Waiting.push(resolve));
+  }
+  function fb2012Release(){
+    const next=fb2012Waiting.shift();
+    if(next)next();else fb2012Active=Math.max(0,fb2012Active-1);
+  }
+  function fb2012TitleText(item){
+    const t=item?.title;
+    if(typeof t==='string')return t.replace(/\s+/g,' ').trim();
+    if(t&&typeof t.textContent==='string')return t.textContent.replace(/\s+/g,' ').trim();
+    return String(item?.name||'').replace(/\s+/g,' ').trim();
+  }
+  function fb2012Compact(text){return String(text||'').toLowerCase().replace(/[^a-z0-9]+/g,'');}
+  // 返回 {series, yy, mm, dd, words, resolution, key}；标题不属于已配置系列时返回 null（零开销）。
+  function fb2016Fold(s){try{return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'');}catch{return String(s||'');}}
+  function fb2012Normalize(title){
+    // 2.0.14：先去掉法语重音（Angèle→Angele、Fréjus→Frejus），再做原有解析。
+    const text=fb2016Fold(title).replace(/[._]+(?=\d)/g,' ').replace(/\s+/g,' ').trim();
+    if(!text)return null;
+    const alias=FB2012_CONFIG.aliases.find(a=>a.match.test(text)&&!(a.exclude&&a.exclude.test(text)));
+    if(!alias)return null;
+    let yy='',mm='',dd='',dateText='';
+    const ok=(y,m,d)=>Number(m)>=1&&Number(m)<=12&&Number(d)>=1&&Number(d)<=31;
+    const sep='[\\s.\\-\\/_]+';
+    let m=text.match(new RegExp('\\b(20\\d{2})'+sep+'(\\d{1,2})'+sep+'(\\d{1,2})\\b'));
+    if(m&&ok(m[1],m[2],m[3])){yy=m[1].slice(2);mm=m[2];dd=m[3];dateText=m[0];}
+    if(!yy){
+      // (19.02.2026) / 19-02-2026：日.月.年
+      m=text.match(new RegExp('\\b(\\d{1,2})'+sep+'(\\d{1,2})'+sep+'(20\\d{2})\\b'));
+      if(m){
+        if(ok(m[3],m[2],m[1])){yy=m[3].slice(2);mm=m[2];dd=m[1];dateText=m[0];}
+        else if(ok(m[3],m[1],m[2])){yy=m[3].slice(2);mm=m[1];dd=m[2];dateText=m[0];}
+      }
+    }
+    if(!yy){
+      m=text.match(new RegExp('\\b(\\d{2})'+sep+'(\\d{1,2})'+sep+'(\\d{1,2})\\b'));
+      if(m){
+        const a=m[1],b=m[2],c=m[3];
+        // 26 12 15 / 26.12.15：年.月.日；否则按 日.月.年（15.12.26）；再否则 月.日.年（12.15.26）
+        if(ok(a,b,c)&&(Number(a)>=15||Number(c)>12||Number(a)>Number(c))){yy=a;mm=b;dd=c;}
+        else if(ok(c,b,a)){yy=c;mm=b;dd=a;}
+        else if(ok(c,a,b)){yy=c;mm=a;dd=b;}
+        if(yy)dateText=m[0];
+      }
+    }
+    if(yy){mm=mm.padStart(2,'0');dd=dd.padStart(2,'0');}
+    const resolution=(text.match(/\b(2160p|1080p|720p|480p|4k)\b/i)?.[1]||'').toLowerCase();
+    let rest=text.replace(alias.match,' ');
+    if(dateText)rest=rest.replace(dateText,' ');
+    const words=[];
+    const filler=/^(?:the|a|an|and|of|to|in|on|for|with|from|is|was|her|his|she|he|de|du|la|le|les|des|et|une|un|years?|ans|old|yo)$/i;
+    const pool=[];
+    for(const raw of rest.split(/[\s._\-\[\]()!,]+/)){
+      const w=raw.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9']+$/g,'');
+      if(!w||FB2012_CONFIG.noise.test(w)||/^\d+$/.test(w))continue;
+      if(alias.exclude&&alias.exclude.test(w))continue;
+      pool.push(w);
+    }
+    for(const w of pool.filter(w=>!filler.test(w)).concat(pool.filter(w=>filler.test(w)))){
+      if(words.length>=FB2012_CONFIG.maxWords)break;
+      words.push(w);
+    }
+    const names=pool.filter(w=>!filler.test(w)&&w.length>=3&&!/^\d/.test(w));
+    const date=yy?yy+' '+mm+' '+dd:'';
+    const extra=fb2016Clues(text,alias,yy);
+    return {series:alias.series,yy,mm,dd,date,words,resolution,rawTitle:text,...extra,
+      fullQuery:[alias.series,...(date?[date]:[]),...words].join(' '),
+      dateQuery:[alias.series,...(date?[date]:[])].join(' '),
+      nameQuery:names.length?[alias.series,names[0]].join(' '):'',
+      names,
+      key:fb2012Compact(alias.series)+'|'+(yy?yy+mm+dd:(extra.yearOnly?'y'+extra.yearOnly:''))+'|'+words.map(w=>w.toLowerCase()).join('-')+'|v16'};
+  }
+  function fb2012DecodeEntities(s){return String(s||'').replace(/&amp;/g,'&').replace(/&#0?38;/g,'&').replace(/\\\//g,'/');}
+  // 从搜索结果页找出同系列、同日期的帖子，按匹配度排序。
+  function fb2012MatchPosts(html,info,provider=FB2012_CONFIG.providers[0]){
+    const text=fb2012DecodeEntities(html),found=new Map();
+    const re=/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m;
+    while((m=re.exec(text))){
+      let u;try{u=new URL(m[1],provider.base);}catch{continue;}
+      const host=u.hostname.toLowerCase().replace(/^www\./,'');
+      if(!provider.hosts.includes(host))continue;
+      const slug=decodeURIComponent(u.pathname).replace(/^\/|\/$/g,'');
+      if(!slug||slug.includes('/')||/^(?:page|category|tag|author|search|feed)/i.test(slug))continue;
+      const label=m[2].replace(/<[^>]+>/g,' ');
+      const hay=fb2012Compact(slug+' '+label);
+      if(!hay.includes(fb2012Compact(info.series)))continue;
+      if(info.yy){
+        const dates=[...slug.matchAll(/(?:^|[^0-9])(\d{2})[-_. ](\d{2})[-_. ](\d{2})(?:[^0-9]|$)/g)];
+        if(!dates.some(d=>d[1]===info.yy&&d[2]===info.mm&&d[3]===info.dd))continue;
+      }else{
+        const names=(info.names&&info.names.length?info.names:info.words).map(fb2012Compact).filter(Boolean);
+        if(names.length&&!names.some(w=>hay.includes(w)))continue;
+      }
+      const url=u.origin+'/'+slug+'/';
+      let score=0;
+      for(const w of info.words)if(hay.includes(fb2012Compact(w)))score+=3;
+      if(info.resolution&&slug.toLowerCase().includes(info.resolution))score+=2;
+      const prev=found.get(url);
+      if(!prev||score>prev.score)found.set(url,{url,slug,score});
+    }
+    const list=[...found.values()].sort((a,b)=>b.score-a.score);
+    if(!info.yy&&list.length){
+      // 没有日期时，只接受名字吻合度最高的那一部作品；若最高分横跨不同日期（同名不同片），宁可不补也不补错。
+      const best=list[0].score;
+      if(best<=0)return [];
+      const top=list.filter(p=>p.score===best);
+      const dates=new Set(top.map(p=>(p.slug.match(/(?:^|[^0-9])(\d{2}[-_.]\d{2}[-_.]\d{2})(?:[^0-9]|$)/)||[])[1]||p.slug));
+      // 2.0.15：跨多个日期时仍返回候选，由 fb2012Search 用标题关键词区分；区分不出仍不补。
+      if(dates.size>1)return list.map(p=>({...p,ambiguous2015:true}));
+    }
+    return list;
+  }
+  function fb2012EntryHtml(html){
+    const text=String(html||'');
+    const start=text.search(/class\s*=\s*["'][^"']*\b(?:entry-content|video-description|post-content)\b/i);
+    if(start<0)return '';
+    let end=text.length;
+    for(const marker of [/under-video-block/i,/related[-_ ]?(?:videos|posts)/i,/class\s*=\s*["'][^"']*\bhappy-sidebar\b/i,/id\s*=\s*["']comments["']/i]){
+      const i=text.slice(start).search(marker);
+      if(i>=0)end=Math.min(end,start+i);
+    }
+    return text.slice(start,end);
+  }
+  // 只解析图片地址；返回现有渲染器使用的 {src,thumb,link} 结构。
+  function fb2012ExtractImages(html){
+    const scoped=fb2012EntryHtml(html);
+    const text=fb2012DecodeEntities(scoped||String(html||''));
+    const out=[],seen=new Set();
+    const serverByFile=new Map();
+    for(const m of text.matchAll(/https?:\/\/t(\d+)\.pixhost\.(?:cc|to)\/thumbs\/(\d+)\/([^\s"'<>\\)]+)/gi))serverByFile.set(m[2]+'/'+m[3].toLowerCase(),{n:m[1],thumb:m[0]});
+    const push=(src,thumb,link)=>{
+      const clean=previewSafeUrl(src,'https://xx0day.com/');
+      if(!clean||seen.has(clean))return;
+      seen.add(clean);out.push({src:clean,thumb:previewSafeUrl(thumb||'',clean)||clean,link:previewSafeUrl(link||'',clean)||clean,fallback2012:true});
+    };
+    const pixDone=new Set();
+    const pix=(gallery,file,server,link)=>{
+      const key=gallery+'/'+file.toLowerCase();
+      if(pixDone.has(key))return;pixDone.add(key);
+      const known=serverByFile.get(key);
+      const n=server||known?.n||'';
+      const thumb=known?.thumb||'';
+      if(n)push('https://img'+n+'.pixhost.cc/images/'+gallery+'/'+file,thumb,link||thumb);
+      else if(thumb)push(thumb,thumb,link||thumb);
+    };
+    const order=[...text.matchAll(/https?:\/\/(?:(t|img)(\d+)\.)?pixhost\.(?:cc|to)\/(thumbs|images|show)\/(\d+)\/([^\s"'<>\\)]+?\.(?:jpe?g|png|webp|gif))/gi)];
+    for(const m of order){
+      const kind=m[3].toLowerCase(),prefix=(m[1]||'').toLowerCase();
+      if(kind==='show')pix(m[4],m[5],'',m[0]);
+      else if(kind==='thumbs')pix(m[4],m[5],m[2]||'','');
+      else if(prefix==='img'||!prefix)pix(m[4],m[5],m[2]||'','');
+    }
+    for(const m of text.matchAll(/https?:\/\/(?:[a-z0-9-]+\.)?imagetwist\.com\/(th|i)\/(\d+)\/([^\s"'<>\\)]+?\.(?:jpe?g|png|webp))/gi)){
+      const full=imagetwistFullUrl(m[0])||m[0];
+      const thumb=m[1].toLowerCase()==='th'?m[0]:'';
+      push(full,thumb,m[0]);
+    }
+    return out.slice(0,PREVIEW_MAX_IMAGES);
+  }
+  function fb2012CacheRead(key){
+    const now=Date.now();
+    let x=fb2012Memory.get(key);
+    if(!x){try{x=record(GM_getValue(FB2012_STORE,{}))[key];}catch{x=null;}}
+    if(!x||!Number.isFinite(x.at))return null;
+    const ttl=x.error?FB2012_CONFIG.errorTtl:x.images?.length?FB2012_CONFIG.hitTtl:FB2012_CONFIG.missTtl;
+    if(now-x.at>ttl)return null;
+    return Array.isArray(x.images)?x.images:[];
+  }
+  function fb2012CacheWrite(key,images,error=false){
+    const value={at:Date.now(),images:images||[],error:!!error};
+    fb2012Memory.set(key,value);
+    try{
+      const all=record(GM_getValue(FB2012_STORE,{}));all[key]=value;
+      const keys=Object.keys(all).sort((a,b)=>Number(all[b]?.at||0)-Number(all[a]?.at||0));
+      for(const k of keys.slice(FB2012_CONFIG.cacheLimit))delete all[k];
+      GM_setValue(FB2012_STORE,all);
+    }catch{}
+  }
+  async function fb2013FetchHtml(url){
+    // 与 fetchHtml 相同的校验，但给 xx0day 更长的超时（搜索页实测约 6~11 秒）。
+    const res=await fetchWithTimeout(url,FB2012_CONFIG.timeout,false,true);
+    const doc=new DOMParser().parseFromString(res.text,'text/html');
+    if(/Just a moment|Checking your browser|Attention Required/i.test(doc.title||'')||res.status===401||res.status===403||res.status===429)throw new RequestError('备用源暂时不可用',url,'VERIFY');
+    if(!res.ok)throw new RequestError('HTTP '+res.status,res.url||url,'HTTP');
+    if(!res.text.trim())throw new RequestError('返回空网页',url,'PARSE');
+    return {doc,url:res.url||url,text:res.text||''};
+  }
+  async function fb2012Get(url){
+    const page=await fb2013FetchHtml(url);
+    return page.text||page.doc?.documentElement?.outerHTML||'';
+  }
+
+  // ---- 2.0.14 系列标签页共享索引：xx0day 的 /?s= 搜索和帖子页实测约 9 秒，标签页约 0.3~1 秒且带每帖缩略图 ----
+  const fb2014Index=new Map(); // series -> {pages:Map, flights:Map, last:number, at:number}
+  const FB2014_INDEX_TTL=30*60000;
+  function fb2014State(series){
+    let st=fb2014Index.get(series);
+    if(!st||Date.now()-st.at>FB2014_INDEX_TTL){st={pages:new Map(),flights:new Map(),last:0,at:Date.now()};fb2014Index.set(series,st);}
+    return st;
+  }
+  function fb2014Day(yymmdd){
+    const y=2000+Number(yymmdd.slice(0,2)),m=Number(yymmdd.slice(2,4)),d=Number(yymmdd.slice(4,6));
+    return Math.floor(Date.UTC(y,m-1,d)/86400000);
+  }
+  function fb2014ParseTag(html,provider){
+    const text=fb2012DecodeEntities(html),posts=[];
+    for(const m of text.matchAll(/<article\b[\s\S]*?<\/article>/gi)){
+      const block=m[0];
+      const href=(block.match(/<a\b[^>]*?href\s*=\s*["']([^"']+)["']/i)||[])[1];
+      if(!href)continue;
+      let u;try{u=new URL(href,provider.base);}catch{continue;}
+      if(!provider.hosts.includes(u.hostname.toLowerCase().replace(/^www\./,'')))continue;
+      const slug=decodeURIComponent(u.pathname).replace(/^\/|\/$/g,'');
+      if(!slug||slug.includes('/'))continue;
+      const thumb=(block.match(/data-main-thumb\s*=\s*["']([^"']+)["']/i)||block.match(/<img\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
+      const label=(block.match(/<header\b[^>]*>([\s\S]*?)<\/header>/i)?.[1]||'').replace(/<[^>]+>/g,' ');
+      const d=slug.match(/(?:^|[^0-9])(\d{2})-(\d{2})-(\d{2})(?:[^0-9]|$)/);
+      posts.push({url:u.origin+'/'+slug+'/',slug,thumb,label,date:d?d[1]+d[2]+d[3]:''});
+    }
+    const pages=[...text.matchAll(/\/page\/(\d+)\//g)].map(x=>Number(x[1])).filter(n=>n>0&&n<5000);
+    return {posts,last:pages.length?Math.max(...pages):1};
+  }
+  function fb2014Page(st,provider,series,n){
+    if(st.pages.has(n))return Promise.resolve(st.pages.get(n));
+    if(st.flights.has(n))return st.flights.get(n);
+    const tag=series.toLowerCase();
+    const url=provider.base+'/tag/'+tag+'/'+(n>1?'page/'+n+'/':'');
+    const job=(async()=>{
+      const html=await fb2012Get(url);
+      const parsed=fb2014ParseTag(html,provider);
+      if(!parsed.posts.length)throw new Error('empty-tag');
+      const dates=parsed.posts.map(p=>p.date).filter(Boolean).sort();
+      const page={n,posts:parsed.posts,newest:dates[dates.length-1]||'',oldest:dates[0]||''};
+      st.pages.set(n,page);
+      if(n===1)st.last=Math.max(st.last,parsed.last);
+      return page;
+    })();
+    st.flights.set(n,job);
+    return job.finally(()=>st.flights.delete(n));
+  }
+  // 在标签页里定位日期所在页：先按日期线性估计，再向两侧走，最后二分兜底。返回覆盖该日期的页（含相邻页）。
+  async function fb2014Locate(st,provider,series,target){
+    const first=await fb2014Page(st,provider,series,1);
+    const last=Math.max(1,st.last||1);
+    const hit=p=>p.newest&&p.oldest&&p.newest>=target&&p.oldest<=target;
+    let found=null;
+    if(hit(first))found=first;
+    else if(first.oldest&&target>first.newest)return [];
+    else if(last>1){
+      const tail=await fb2014Page(st,provider,series,last);
+      if(hit(tail))found=tail;
+      else if(tail.oldest&&target<tail.oldest)return [];
+      else{
+        let guess=2;
+        if(first.newest&&tail.oldest){
+          const a=fb2014Day(first.newest),b=fb2014Day(tail.oldest),t=fb2014Day(target);
+          if(a>b)guess=Math.round(1+(a-t)/(a-b)*(last-1));
+        }
+        guess=Math.min(last,Math.max(1,guess));
+        let page=await fb2014Page(st,provider,series,guess);
+        for(let step=0;step<8&&!hit(page);step++){
+          const next=page.oldest&&target<page.oldest?page.n+1:page.n-1;
+          if(next<1||next>last||next===page.n)break;
+          page=await fb2014Page(st,provider,series,next);
+        }
+        if(hit(page))found=page;
+        else{
+          let lo=1,hi=last;
+          while(lo<=hi){
+            const mid=(lo+hi)>>1;
+            const p=await fb2014Page(st,provider,series,mid);
+            if(hit(p)){found=p;break;}
+            if(p.oldest&&target<p.oldest)lo=mid+1;else hi=mid-1;
+          }
+        }
+      }
+    }
+    if(!found)return [];
+    const out=[found];
+    for(const n of [found.n-1,found.n+1]){
+      if(n<1||n>last)continue;
+      try{const p=await fb2014Page(st,provider,series,n);if(p.posts.some(x=>x.date===target))out.push(p);}catch{}
+    }
+    return out;
+  }
+  function fb2014ThumbToImage(post){
+    const thumb=String(post.thumb||'');
+    let src='';
+    let m=thumb.match(/^(https?:\/\/[^/]*imagetwist\.com)\/th\/(\d+)\/([^/?#]+\.(?:jpe?g|png|webp))$/i);
+    if(m)src=m[1]+'/i/'+m[2]+'/'+m[3];
+    if(!m){
+      m=thumb.match(/^https?:\/\/t(\d+)\.pixhost\.(?:cc|to)\/thumbs\/(\d+)\/([^/?#]+)$/i);
+      if(m)src='https://img'+m[1]+'.pixhost.cc/images/'+m[2]+'/'+m[3];
+    }
+    if(!src&&/^https?:\/\//i.test(thumb)&&!/imagetwist|pixhost/i.test(thumb))src=thumb;
+    const clean=previewSafeUrl(src,'https://xx0day.com/');
+    if(!clean)return null;
+    return {src:clean,thumb:previewSafeUrl(thumb,clean)||clean,link:post.url,fallback2012:true};
+  }
+  async function fb2014IndexLookup(info){
+    if(!info.yy)return null; // 无日期时仍走原来的搜索
+    const target=info.yy+info.mm+info.dd;
+    let networkError=false,sawIndex=false;
+    for(const provider of FB2012_CONFIG.providers){
+      let pages=[];
+      try{pages=await fb2014Locate(fb2014State(provider.id+':'+info.series),provider,info.series,target);sawIndex=true;}
+      catch{networkError=true;continue;}
+      if(!pages.length)continue;
+      const html=pages.map(p=>p.posts.map(x=>'<a href="'+x.url+'">'+x.label.replace(/</g,' ')+'</a>').join('\n')).join('\n');
+      const matched=fb2015PreferPerformer(fb2012MatchPosts(html,info,provider),info);
+      if(!matched.length)continue;
+      const byUrl=new Map();
+      for(const p of pages)for(const x of p.posts)if(!byUrl.has(x.url))byUrl.set(x.url,x);
+      const images=[],seen=new Set(),noThumb=[];
+      for(const post of matched){
+        const entry=byUrl.get(post.url);
+        const img=entry?fb2014ThumbToImage(entry):null;
+        if(img&&!seen.has(img.src)){seen.add(img.src);images.push(img);}
+        else if(!img)noThumb.push(post);
+        if(images.length>=4)break;
+      }
+      if(images.length)return {images,networkError:false,indexed:true};
+      for(const post of noThumb.slice(0,FB2012_CONFIG.maxPosts)){
+        try{const imgs=fb2012ExtractImages(await fb2012Get(post.url));if(imgs.length)return {images:imgs,networkError:false,indexed:true};}
+        catch{networkError=true;}
+      }
+    }
+    return {images:[],networkError,indexed:sawIndex};
+  }
+
+  // ---- 2.0.15 持久标签索引 + 按需向后翻页 ----
+  const FB2015_INDEX_STORE='gxt-tag-index-2015';
+  const FB2015_ENTRY_TTL=7*86400000,FB2015_REFRESH=6*3600000,FB2015_MAX_ENTRIES=500;
+  let fb2015SessionPages=0;
+  const fb2015Stores=new Map();
+  function fb2015Store(key){
+    if(fb2015Stores.has(key))return fb2015Stores.get(key);
+    let raw=null;try{raw=GM_getValue(FB2015_INDEX_STORE,{})[key];}catch{}
+    const now=Date.now();
+    const st={entries:new Map(),maxPage:0,last:0,refreshedAt:0,flights:new Map()};
+    if(raw&&Array.isArray(raw.e)){
+      st.maxPage=Number(raw.m)||0;st.last=Number(raw.l)||0;st.refreshedAt=Number(raw.r)||0;
+      for(const e of raw.e){
+        if(!Array.isArray(e)||!e[1]||!Number.isFinite(e[4])||now-e[4]>FB2015_ENTRY_TTL)continue;
+        st.entries.set(e[1],{date:String(e[0]||''),url:e[1],thumb:String(e[2]||''),label:String(e[3]||''),at:e[4],slug:String(e[1]).replace(/^https?:\/\/[^/]+\//,'').replace(/\/$/,'')});
+      }
+      if(!st.entries.size){st.maxPage=0;st.refreshedAt=0;}
+    }
+    fb2015Stores.set(key,st);
+    return st;
+  }
+  function fb2015Save(key,st){
+    try{
+      let list=[...st.entries.values()].sort((a,b)=>b.date.localeCompare(a.date));
+      if(list.length>FB2015_MAX_ENTRIES){
+        list=list.slice(0,FB2015_MAX_ENTRIES);
+        st.entries=new Map(list.map(e=>[e.url,e]));
+      }
+      const all=record(GM_getValue(FB2015_INDEX_STORE,{}));
+      all[key]={m:st.maxPage,l:st.last,r:st.refreshedAt,e:list.map(e=>[e.date,e.url,e.thumb,e.label,e.at])};
+      GM_setValue(FB2015_INDEX_STORE,all);
+    }catch{}
+  }
+  function fb2015FetchPage(key,st,provider,series,n){
+    if(st.flights.has(n))return st.flights.get(n);
+    const url=provider.base+'/tag/'+series.toLowerCase()+'/'+(n>1?'page/'+n+'/':'');
+    const job=(async()=>{
+      fb2015SessionPages++;
+      const parsed=fb2014ParseTag(await fb2012Get(url),provider);
+      const now=Date.now();
+      for(const p of parsed.posts)st.entries.set(p.url,{date:p.date,url:p.url,thumb:p.thumb,label:p.label,at:now,slug:p.slug});
+      if(n===1){st.last=Math.max(parsed.last,1);st.refreshedAt=now;if(st.maxPage<1)st.maxPage=1;}
+      else st.maxPage=Math.max(st.maxPage,n);
+      fb2015Save(key,st);
+      return parsed;
+    })();
+    st.flights.set(n,job);
+    return job.finally(()=>st.flights.delete(n));
+  }
+  function fb2015Dates(st){
+    let newest='',oldest='';
+    for(const e of st.entries.values()){
+      if(!e.date)continue;
+      if(!newest||e.date>newest)newest=e.date;
+      if(!oldest||e.date<oldest)oldest=e.date;
+    }
+    return {newest,oldest};
+  }
+  // 确保索引覆盖 target（YYMMDD）。返回 true 表示索引里有该日期。
+  async function fb2015EnsureDate(provider,series,target){
+    const key=provider.id+':'+series;
+    const st=fb2015Store(key);
+    if(!st.entries.size||!st.maxPage||Date.now()-st.refreshedAt>FB2015_REFRESH){
+      try{await fb2015FetchPage(key,st,provider,series,1);}catch{if(!st.entries.size)throw new Error('tag-unavailable');}
+    }
+    const has=()=>{for(const e of st.entries.values())if(e.date===target)return true;return false;};
+    if(has())return true;
+    let {newest,oldest}=fb2015Dates(st);
+    if(newest&&target>newest)return false;
+    if(oldest&&target>=oldest)return false; // 在已索引范围内但没有这一天
+    // 日期比已索引的最旧日期还早：按需向后翻页。
+    while(fb2015SessionPages<FB2015_CONFIG_CAP()){
+      const next=st.maxPage+1;
+      if(st.last&&next>st.last)break;
+      let parsed;
+      try{parsed=await fb2015FetchPage(key,st,provider,series,next);}catch{break;}
+      if(!parsed.posts.length)break;
+      if(has()){
+        // 同一天可能跨页：下一页若还有这一天也收进来（计入上限）。
+        const after=st.maxPage+1;
+        if((!st.last||after<=st.last)&&fb2015SessionPages<FB2015_CONFIG_CAP()){
+          try{const np=await fb2015FetchPage(key,st,provider,series,after);if(!np.posts.some(p=>p.date===target)){} }catch{}
+        }
+        return true;
+      }
+      const dates=parsed.posts.map(p=>p.date).filter(Boolean).sort();
+      if(dates.length&&dates[dates.length-1]<target)return false; // 这一页已经全部早于目标日期
+    }
+    return has();
+  }
+  function FB2015_CONFIG_CAP(){return FB2012_CONFIG.indexPageCap||20;}
+  async function fb2015IndexImages(info,{deep=true}={}){
+    if(!info.yy)return null;
+    const target=info.yy+info.mm+info.dd;
+    let networkError=false;
+    for(const provider of FB2012_CONFIG.providers){
+      try{
+        if(deep)await fb2015EnsureDate(provider,info.series,target);
+        else{
+          // 2.0.16：浅查只看已保存的索引；索引为空时最多取第 1 页，不向更早的日期连翻多页。
+          const key=provider.id+':'+info.series;
+          const st=fb2015Store(key);
+          if(!st.entries.size){try{await fb2015FetchPage(key,st,provider,info.series,1);}catch{networkError=true;continue;}}
+        }
+      }catch{networkError=true;continue;}
+      const st=fb2015Store(provider.id+':'+info.series);
+      const posts=[...st.entries.values()].filter(e=>e.date===target);
+      if(!posts.length)continue;
+      const html=posts.map(x=>'<a href="'+x.url+'">'+String(x.label||'').replace(/</g,' ')+'</a>').join('\n');
+      const matched=fb2015PreferPerformer(fb2012MatchPosts(html,info,provider),info);
+      const byUrl=new Map(posts.map(x=>[x.url,x]));
+      const images=[],seen=new Set();
+      for(const post of matched){
+        const img=fb2014ThumbToImage(byUrl.get(post.url)||{});
+        if(img&&!seen.has(img.src)){seen.add(img.src);images.push({...img,lazyPost:post.url,fb2016Source:'xx0day-index'});}
+        if(images.length>=4)break;
+      }
+      if(images.length)return {images,networkError:false};
+    }
+    return {images:[],networkError};
+  }
+  // 只查缓存和标签索引，不做慢搜索。
+  async function fb2015FastLookup(item){
+    if(!FB2012_CONFIG.enabled||!item)return [];
+    let info=fb2012Normalize(fb2012TitleText(item));
+    if(!info)return [];
+    if(fb2016IsPack(info))return [];
+    const cached0=fb2012CacheRead(info.key);
+    if(cached0&&cached0.length)return cached0.map(x=>({...x}));
+    const local0=fb2016LocalIndex(info);
+    if(local0.length)return local0;
+    // 2.0.16：官方站搜索和详情页同时进行；官方站有把握就先用，详情页日期用于之后的确认。
+    const officialP=fb2016OfficialFast(info).catch(()=>({images:[]}));
+    const enrichP=info.yy?Promise.resolve(info):fb2015Enrich(item,info).catch(()=>info);
+    const off=await officialP;
+    if(off.images.length){
+      if(!info.yy){
+        const enriched=await Promise.race([enrichP,new Promise(r=>setTimeout(()=>r(null),1500))]);
+        if(enriched&&enriched.yy&&enriched.fromDetail){
+          const want='20'+enriched.yy+'-'+enriched.mm+'-'+enriched.dd;
+          if(off.images[0].fb2016Date&&off.images[0].fb2016Date!==want){
+            const off2=await fb2016OfficialFast(enriched).catch(()=>({images:[]}));
+            if(off2.images.length){fb2012CacheWrite(enriched.key,off2.images,false);return off2.images;}
+            off.images=[];
+          }
+        }
+      }
+      if(off.images.length){
+      fb2012CacheWrite(info.key,off.images,false);
+      return off.images.map(x=>({...x}));
+      }
+    }
+    info=await enrichP;
+    if(!info)return [];
+    if(!info.yy){
+      const off2=await fb2016OfficialFast(info).catch(()=>({images:[]}));
+      if(off2.images.length){fb2012CacheWrite(info.key,off2.images,false);return off2.images;}
+    }
+    if(!info.yy&&!info.yearOnly)return [];
+    const cached=fb2012CacheRead(info.key);
+    if(cached&&cached.length)return cached.map(x=>({...x}));
+    if(fb2015FastFlights.has(info.key))return (await fb2015FastFlights.get(info.key)).map(x=>({...x}));
+    const job=(async()=>{
+      await fb2015FastSlot();
+      try{
+        const again=fb2012CacheRead(info.key);
+        if(again&&again.length)return again;
+        const local=fb2016LocalIndex(info);
+        if(local.length)return local;
+        const r=info.yy?await fb2015IndexImages(info,{deep:false}):await fb2016Lookup(info,{search:false});
+        if(r&&r.images.length){fb2012CacheWrite(info.key,r.images,false);return r.images;}
+        return [];
+      }catch{return [];}
+      finally{fb2015FastRelease();}
+    })();
+    fb2015FastFlights.set(info.key,job);
+    try{return (await job).map(x=>({...x}));}finally{fb2015FastFlights.delete(info.key);}
+  }
+  const fb2015FastFlights=new Map();
+  let fb2015FastActive=0;const fb2015FastWaiting=[];
+  function fb2015FastSlot(){
+    if(fb2015FastActive<(FB2012_CONFIG.fastConcurrency||6)){fb2015FastActive++;return Promise.resolve();}
+    return new Promise(resolve=>fb2015FastWaiting.push(resolve));
+  }
+  function fb2015FastRelease(){
+    const next=fb2015FastWaiting.shift();
+    if(next)next();else fb2015FastActive=Math.max(0,fb2015FastActive-1);
+  }
+  function fb2015Shown(item){
+    const g=item?.cell?.querySelector?.('[data-gxt-inline-preview]');
+    return !!g&&['loaded','fallback'].includes(g.dataset.gxtLoadState)&&!!g.querySelector('img');
+  }
+  // 快速通道：命中缓存或索引就直接画备用图。返回是否已显示。
+  async function fb2015FastRender(item,revision){
+    try{
+      if(!fb2012Eligible(item)||!item.cell)return false;
+      if(fb2015Shown(item)&&item.cell.dataset.gxtFb2015Fast==='1')return true;
+      const extra=await fb2015FastLookup(item);
+      if(!extra.length||!previewItemCurrent(item)||!item.cell)return false;
+      if(fb2015Shown(item)&&item.cell.dataset.gxtFb2015Fast==='1')return true;
+      item.cell.querySelector('[data-gxt-inline-preview]')?.remove();
+      item.cell.querySelector('[data-gxt200-preview-controls]')?.remove();
+      let next='failed',rest=extra;
+      for(let attempt=0;attempt<4&&rest.length;attempt++){
+        item.cell.querySelector('[data-gxt-inline-preview]')?.remove();
+        item.cell.querySelector('[data-gxt200-preview-controls]')?.remove();
+        next=await drawPreview(item,rest,revision,null);
+        fb2013NoReferrer(item.cell);
+        if(next==='cancelled'||!previewItemCurrent(item))break;
+        const g=item.cell.querySelector('[data-gxt-inline-preview]');
+        const bad=next==='failed'||((next==='shown'||next==='fallback')&&fb2012TinyImage(g?.querySelector('img')));
+        if(!bad)break;
+        const firstImg=fb2012Usable(rest)[is1337Media(item)?index1337(fb2012Usable(rest)):0];
+        const first=firstImg?.src;
+        if(firstImg&&firstImg.lazyPost&&!firstImg.lazyDone){
+          const more=await fb2016LazyImages([firstImg]);
+          if(more.length)rest=rest.filter(x=>x.src!==first).concat(more);
+        }
+        const before=rest.length;rest=rest.filter(x=>x.src!==first);
+        if(rest.length===before)break;
+      }
+      if(next==='shown'||next==='fallback'){
+        item.cell.dataset.gxtFb2015Fast='1';
+        const label=item.cell.querySelector('[data-gxt-inline-preview] .gxt-preview-label');
+        if(label&&next==='shown')label.textContent='备用源预览图 · 点击查看原图';
+        return true;
+      }
+      return false;
+    }catch{return false;}
+  }
+  function fb2016SearchThumbs(html,provider){
+    const map=new Map();
+    try{for(const p of (fb2014ParseTag(html,provider).posts||[]))if(p.thumb&&!map.has(p.url))map.set(p.url,p.thumb);}catch{}
+    return map;
+  }
+  async function fb2012Search(info){
+    // 2.0.16：合集标题（Pack / N videos）不是单部作品，不猜。
+    if(fb2016IsPack(info))return {images:[],post:'',query:'',networkError:false};
+    let networkError=false;
+    for(const provider of FB2012_CONFIG.providers){
+      const queries=[info.fullQuery];
+      if(info.date&&info.dateQuery!==info.fullQuery)queries.push(info.dateQuery);
+      if(info.nameQuery&&!queries.includes(info.nameQuery))queries.push(info.nameQuery);
+      const perf=fb2015PerformerTokens(info);
+      if(!info.yy&&perf.length){const q=[info.series,perf[0]].join(' ');if(!queries.includes(q))queries.push(q);}
+      const limited=queries.slice(0,2); // 2.0.16：每个标题最多搜 2 次
+      const pool=new Map();
+      const thumbs=new Map();
+      const thumbImages=posts=>{
+        const out=[];
+        for(const post of posts.slice(0,4)){
+          const img=fb2014ThumbToImage({url:post.url,thumb:thumbs.get(post.url)||post.thumb||''});
+          if(img)out.push({...img,lazyPost:post.url,fb2016Source:'xx0day-search'});
+        }
+        return out;
+      };
+      for(const q of limited){
+        let html='';
+        try{html=await fb2012Get(provider.base+provider.search.replace('{query}',encodeURIComponent(q).replace(/%20/g,'+')));}
+        catch{networkError=true;continue;}
+        for(const [u,t] of fb2016SearchThumbs(html,provider))if(!thumbs.has(u))thumbs.set(u,t);
+        let posts=fb2012MatchPosts(html,info,provider);
+        if(info.yy)posts=fb2015PreferPerformer(posts,info);
+        for(const p of posts)if(!pool.has(p.url))pool.set(p.url,{...p,q});
+        const direct=posts.some(p=>p.ambiguous2015)?[]:posts;
+        const quick=thumbImages(direct);
+        if(quick.length)return {images:quick,post:direct[0].url,query:q,networkError:false};
+        for(const post of direct.slice(0,FB2012_CONFIG.maxPosts)){
+          try{
+            const images=fb2012ExtractImages(await fb2012Get(post.url));
+            if(images.length)return {images,post:post.url,query:q,networkError:false};
+          }catch{networkError=true;}
+        }
+      }
+      if(!info.yy&&pool.size){
+        const picked=fb2015DatelessPick([...pool.values()],info);
+        const quick=thumbImages(picked);
+        if(quick.length)return {images:quick,post:picked[0].url,query:picked[0].q||'',networkError:false};
+        for(const post of picked.slice(0,FB2012_CONFIG.maxPosts)){
+          try{
+            const images=fb2012ExtractImages(await fb2012Get(post.url));
+            if(images.length)return {images,post:post.url,query:post.q||'',networkError:false};
+          }catch{networkError=true;}
+        }
+      }
+    }
+    return {images:[],post:'',query:'',networkError};
+  }
+  function fb2015DatelessPick(posts,info){
+    const series=fb2012Compact(info.series);
+    const perf=fb2015PerformerTokens(info).map(fb2012Compact).filter(Boolean);
+    const list=posts.filter(p=>String(p.slug||'').toLowerCase().startsWith(series+'-')&&(!perf.length||fb2015SlugText(p).includes('-'+perf[0]+'-')));
+    if(!list.length)return [];
+    const dateOf=p=>(String(p.slug).match(/(?:^|[^0-9])(\d{2}-\d{2}-\d{2})(?:[^0-9]|$)/)||[])[1]||p.slug;
+    const groups=new Map();
+    for(const p of list){const d=dateOf(p);if(!groups.has(d))groups.set(d,[]);groups.get(d).push(p);}
+    const scored=[...groups.entries()].map(([d,g])=>({d,g,kw:Math.max(...g.map(p=>fb2015KeywordScore(p,info)))})).sort((a,b)=>b.kw-a.kw||b.d.localeCompare(a.d));
+    if(scored.length===1)return scored[0].kw>0||!perf.length?scored[0].g:scored[0].g;
+    if(scored[0].kw>=2&&scored[0].kw>scored[1].kw)return scored[0].g;
+    return [];
+  }
+
+  // ---- 2.0.15 详情页日期/演员、法语女优名、防错配、官方站备用 ----
+  const FB2015_META_STORE='gxt-detail-meta-2015';
+  const fb2015MetaMem=new Map(),fb2015MetaFlights=new Map();
+  const FB2015_MONTHS={janvier:1,fevrier:2,mars:3,avril:4,mai:5,juin:6,juillet:7,aout:8,septembre:9,octobre:10,novembre:11,decembre:12,january:1,february:2,march:3,april:4,may:5,june:6,july:7,august:8,september:9,october:10,november:11,december:12};
+  const FB2015_STOP=/^(?:le|la|les|l|un|une|des|du|de|d|a|au|aux|et|en|deux|video|choc|pour|moment|folie|gros|seins|hommes|homme|the|and|of|to|in|on|with|from|son|sa|ses|ce|cette|qui|que|est|elle|il|se|s|ne|pas|plus|tout|tous|toute|toutes|jeune|femme|hard|premiere|fois|envie|couple|mecs|mec|xxx|ans|years?|old|miss)$/i;
+  const FB2015_FR_EN=[
+    [/\bgracieu(?:se|x)\b/i,['graceful']],[/\bdemonte/i,['taken-apart','taken']],[/\bcoquine?\b/i,['naughty','mischievous']],
+    [/\bdepanneur\b/i,['repairman']],[/\barguments?\b/i,['arguments']],[/\bexo?auce/i,['granted','wish']],[/\bseduct(?:rice|eur)\b/i,['seductive','seductress']],
+    [/\baguicheuse\b/i,['seductress']],[/\binfirme?re\b/i,['nurse']],[/\bsecretaire\b/i,['secretary']],[/\bprof\b/i,['teacher']],[/\betudiante?\b/i,['student']],
+    [/\bsodomie\b/i,['sodomy']],[/\bgang[\s-]?bang\b/i,['gangbang']],[/\bfantasmes?\b/i,['fantasy','fantasies']],[/\bperversion\b/i,['perversion']],
+    [/\bmasseuse\b/i,['masseuse']],[/\bagente?\b/i,['agent']],[/\bcoloc(?:ataire)?\b/i,['roommate']],[/\bcoach\b/i,['coach']],[/\bvoisin/i,['neighbor']],
+    [/\bjouissance\b/i,['pleasure']],[/\bluxure\b/i,['lust']],[/\bplaisir\b/i,['pleasure']],[/\bmedicament\b/i,['medicine']],[/\bsuis+e\b/i,['swiss']],
+    [/\bpole\s*dance\b/i,['pole']],[/\blesbien/i,['lesbian']],[/\btrio\b/i,['threesome','trio']],[/\bpremier\s+soir\b/i,['first-night']],
+    [/\b(?:deux|2)\s+(?:mecs|hommes|bites|queues)\b/i,['two-guys','two-men','two']],[/\bplusieurs\b/i,['group']],[/\bmariee?\b/i,['married']],
+    [/\bcommerc(?:ial|iale)\b/i,['commercial']],[/\brepairman\b/i,['repairman']],[/\barguments?\s+to\s+make\b/i,['arguments']],
+    [/\blimites?\b/i,['bounds','limits']],[/\bhard\b/i,['hardcore','hard']],[/\bbombes\b/i,['bombshells']],[/\bsubitement\b/i,['suddenly']]
+  ];
+  function fb2015DetailUrl(item){
+    const raw=item&&typeof item.url==='string'?item.url:'';
+    if(!raw)return '';
+    try{
+      const u=new URL(raw,location.href);
+      if(u.origin!==location.origin||!/^\/torrent\/\d+\//.test(u.pathname))return '';
+      return u.href;
+    }catch{return '';}
+  }
+  function fb2015ParseDetail(html){
+    const out={yy:'',mm:'',dd:'',actors:[],city:''};
+    let text='';
+    try{const doc=new DOMParser().parseFromString(String(html||''),'text/html');const d=doc.querySelector('#description,.torrent-description')||doc.body;if(d)for(const br of d.querySelectorAll('br,p,div,li,tr,td,dt,dd,h1,h2,h3,span'))br.after(doc.createTextNode(' '));text=(d&&d.textContent)||'';}catch{text=String(html||'').replace(/<[^>]+>/g,' ');}
+    text=fb2016Fold(text).replace(/\u00a0/g,' ').replace(/\s+/g,' ');
+    const ok=(y,m,d)=>Number(m)>=1&&Number(m)<=12&&Number(d)>=1&&Number(d)<=31;
+    const set=(y,m,d)=>{if(!ok(y,m,d))return false;out.yy=String(y).slice(-2);out.mm=String(m).padStart(2,'0');out.dd=String(d).padStart(2,'0');return true;};
+    let m=text.match(/Date\s+de\s+publication\s*:?\s*(\d{1,2})(?:er)?\s+([A-Za-z]+)\s+(20\d{2})/i);
+    if(m){const mo=FB2015_MONTHS[m[2].toLowerCase()];if(mo)set(m[3],mo,m[1]);}
+    if(!m||!out.yy){
+      m=text.match(/Publication\s+date\s*:?\s*([A-Za-z]+)\s+(\d{1,2}),?\s+(20\d{2})/i);
+      if(m){const mo=FB2015_MONTHS[m[1].toLowerCase()];if(mo)set(m[3],mo,m[2]);}
+    }
+    const raw=String(html||'');
+    if(!out.yy){
+      // 文件名：JetM.tv.25.08.27.Julia... / JacquieEtMichelTV.25.08.27...
+      const f=raw.match(/(?:jetm|jacquie[\s._-]*et[\s._-]*michel)[\s._-]*(?:tv)?[\s._-]*(\d{2})[.\s_-]+(\d{2})[.\s_-]+(\d{2})(?=[.\s_-])/i);
+      if(f)set(f[1],f[2],f[3]);
+    }
+    if(!out.yy){
+      const f=raw.match(/(?:jetm|jacquieetmichel)[^"'<>]{0,20}?(20\d{2})[.\s_-]+(\d{2})[.\s_-]+(\d{2})(?=[.\s_-])/i);
+      if(f)set(f[1],f[2],f[3]);
+    }
+    const a=text.match(/\b(?:Acteurs|Actrices|Actors|Cast)\s*:\s*(.{2,200}?)(?=(?:\s+)?(?:Duree|Duration|Date\s*de\s*publication|Publication\s*date|Realisateur|Director|Categorie|Category)\b|$)/i);
+    if(a){
+      const parts=a[1].split(/\s*,\s*/).map(x=>x.trim()).filter(Boolean);
+      if(parts.length){
+        let first=parts[0];
+        const c=first.match(/^(.+?)\s+(?:de|d'|from)\s+([A-Za-z][A-Za-z' -]{1,40})$/i);
+        if(c){first=c[1];out.city=c[2].trim().toLowerCase().replace(/[^a-z]+/g,'-').replace(/^-|-$/g,'');}
+        out.actors=first.split(/\s+/).map(w=>w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9']+$/g,'')).filter(w=>w&&/^[A-Za-z]/.test(w)&&!FB2015_STOP.test(w)).slice(0,3);
+      }
+    }
+    return out;
+  }
+  async function fb2015DetailMeta(item){
+    const url=fb2015DetailUrl(item);
+    if(!url)return null;
+    if(fb2015MetaMem.has(url))return fb2015MetaMem.get(url);
+    try{const all=record(GM_getValue(FB2015_META_STORE,{}));const x=all[url];if(x&&Date.now()-x.at<30*86400000){fb2015MetaMem.set(url,x.meta);return x.meta;}}catch{}
+    if(fb2015MetaFlights.has(url))return fb2015MetaFlights.get(url);
+    const job=(async()=>{
+      try{
+        const page=await fetchDetailShared(url);
+        const meta=fb2015ParseDetail(page.text||page.doc?.documentElement?.outerHTML||'');
+        fb2015MetaMem.set(url,meta);
+        try{const all=record(GM_getValue(FB2015_META_STORE,{}));all[url]={at:Date.now(),meta};const ks=Object.keys(all);if(ks.length>300)for(const k of ks.sort((a,b)=>all[a].at-all[b].at).slice(0,ks.length-300))delete all[k];GM_setValue(FB2015_META_STORE,all);}catch{}
+        return meta;
+      }catch{return null;}
+    })();
+    fb2015MetaFlights.set(url,job);
+    try{return await job;}finally{fb2015MetaFlights.delete(url);}
+  }
+  function fb2015Key(info){
+    return fb2012Compact(info.series)+'|'+(info.yy?info.yy+info.mm+info.dd:(info.yearOnly?'y'+info.yearOnly:''))+'|'+(info.words||[]).map(w=>w.toLowerCase()).join('-')+'|v16';
+  }
+  // 只有年份或没有日期时，用 1337x 详情页里的准确日期和演员补全。
+  async function fb2015Enrich(item,info){
+    if(!info||info.yy)return info;
+    const meta=await fb2015DetailMeta(item);
+    if(!meta)return info;
+    const next={...info,detailTried:true};
+    if(meta.actors&&meta.actors.length){next.performer=meta.actors.slice();next.performerFromDetail=true;}
+    if(meta.city&&!next.city)next.city=meta.city;
+    if(meta.yy){
+      next.yy=meta.yy;next.mm=meta.mm;next.dd=meta.dd;next.date=meta.yy+' '+meta.mm+' '+meta.dd;next.yearOnly='';next.fromDetail=true;
+      const perf=(next.performer||[]).filter(w=>!FB2015_STOP.test(w));
+      next.dateQuery=[next.series,next.date].join(' ');
+      next.fullQuery=[next.series,next.date,...(perf.length?perf.slice(0,2):(next.words||[]).slice(0,2))].join(' ');
+    }
+    next.key=fb2015Key(next)+(meta.yy?'':'|d');
+    return next;
+  }
+  function fb2015SlugText(p){return '-'+fb2016Fold(String(p.slug||'')+' '+String(p.label||'')).toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-';}
+  function fb2015PerformerTokens(info){
+    let perf=(info.performer||[]).map(w=>fb2016Fold(w)).filter(w=>w&&!FB2015_STOP.test(w)&&!/^\d/.test(w)&&!/^(?:seins|gros|jeune|femme|tres|avec|dans|pour|comme)$/i.test(w));
+    if(!perf.length)perf=(info.names||[]).map(w=>fb2016Fold(w)).filter(w=>w&&w.length>=3&&!FB2015_STOP.test(w)&&!/^\d/.test(w)).slice(0,1);
+    return perf;
+  }
+  // 同一天多部作品：优先保留含女优名的帖子；若一个都不含，保持原顺序。
+  function fb2015PreferPerformer(posts,info){
+    if(!posts||posts.length<2)return posts;
+    const perf=fb2015PerformerTokens(info).map(fb2012Compact).filter(Boolean);
+    if(!perf.length)return posts;
+    const hit=posts.filter(p=>fb2015SlugText(p).includes('-'+perf[0]+'-'));
+    return hit.length?hit:posts;
+  }
+  function fb2015TitleHints(info){
+    const text=fb2016Fold(info.rawTitle||'').toLowerCase();
+    const out=[];
+    for(const [re,list] of FB2015_FR_EN)if(re.test(text))for(const h of list)if(!out.includes(h))out.push(h);
+    for(const h of info.hints||[])if(!out.includes(h))out.push(h);
+    return out;
+  }
+  // 法语/英语描述词在帖子 slug 里的吻合数（不含女优名本身）。
+  function fb2015KeywordScore(p,info){
+    const hay=fb2015SlugText(p);
+    let s=0;
+    for(const h of fb2015TitleHints(info))if(hay.includes('-'+h.replace(/[^a-z0-9]+/g,'-')+'-'))s+=2;
+    const perf=new Set(fb2015PerformerTokens(info).map(w=>w.toLowerCase()));
+    for(const w of info.names||[]){
+      const c=fb2012Compact(fb2016Fold(w));
+      if(!c||c.length<4||perf.has(c)||FB2015_STOP.test(c)||/^(?:avec|dans|pour|comme|leur|elle|mais|sont|cette|with|that|this|from|have|been|their)$/.test(c))continue;
+      if(hay.includes('-'+c+'-'))s+=1;
+    }
+    return s;
+  }
+  // 只有年份：同年同名多部时，用关键词/年龄/地名区分；区分不出来就不补。
+  function fb2015YearOnlyPick(ranked,info){
+    if(!ranked.length)return [];
+    // 2.0.15：标题写了地名时，候选帖子必须含该地名，否则宁可继续搜索/不补。
+    if(info.city){
+      const c='-'+String(info.city).toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-';
+      const withCity=ranked.filter(p=>fb2015SlugText(p).includes(c));
+      if(!withCity.length)return [];
+      ranked=withCity;
+    }
+    const dateOf=p=>String(fb2016SlugYear(p.slug)?.date||p.slug);
+    const groups=new Map();
+    for(const p of ranked){const d=dateOf(p);if(!groups.has(d))groups.set(d,[]);groups.get(d).push(p);}
+    if(groups.size<=1)return ranked;
+    const scored=[...groups.entries()].map(([d,list])=>{
+      const kw=Math.max(...list.map(p=>fb2015KeywordScore(p,info)));
+      const hay=list.map(fb2015SlugText).join(' ');
+      const ageHit=!!info.age&&hay.includes('-'+info.age+'-');
+      const cityHit=!!info.city&&hay.includes('-'+String(info.city).replace(/[^a-z0-9]+/g,'-')+'-');
+      return {d,list,kw,ageHit,cityHit,base:Math.max(...list.map(p=>p.score)),total:Math.max(...list.map(p=>p.score))+kw};
+    }).sort((a,b)=>b.total-a.total||b.d.localeCompare(a.d));
+    const best=scored[0],second=scored[1];
+    if(info.city&&!best.cityHit&&scored.some(g=>g.cityHit))return [];
+    if(best.total>second.total)return best.list;
+    return [];
+  }
+
+  // ---- 2.0.14 只有年份的法语标题：年份 + 女优名 + 年龄/地名/跨语言关键词 ----
+  const FB2016_CITY_STOP=/^(?:sexe|plusieurs|groupe|group|plus|tout|tous|toute|toutes|sa|son|ses|leur|leurs|la|le|les|une|un|des|du|lui|elle|moi|nous|vous|nouveau|nouvelle|folie|envie|couple|mecs|mec|hommes|homme|femmes|femme|filles|fille|copine|copain|mari|maison|bureau|voiture|lit|douche|plaisir|chaud|chaude|fete|soiree|the|her|his|two|a|an|and|xxx|years?|year|old|deux|merveille|etre|student|commercial|world|double|anal|plusieurs|prix|facon|maniere|pas|limites|anal|hard|sexe|cul)$/i;
+  const FB2016_HINTS=[
+    [/\bgang[\s-]?bang\b/i,['gangbang']],
+    [/\bplusieurs\b|\bgroupe\b|\bgroup\b/i,['group','threesome','two-guys','gangbang']],
+    [/\b(?:deux|2)\s+mecs\b|\bdeux\s+hommes\b/i,['two-guys','threesome']],
+    [/\bsodomie\b|\banale?\b/i,['anal']],
+    [/\bmassage\b/i,['massage']],
+    [/\bprof(?:esseur|esseure)?\b/i,['teacher']],
+    [/\bespagnol[e]?\b|\bspanish\b/i,['spanish']],
+    [/\betudiant[e]?\b/i,['student']],
+    [/\bsecretaire\b/i,['secretary']],
+    [/\bagente?\b/i,['agent']],
+    [/\binfirmiere\b/i,['nurse']],
+    [/\bbimbo\b/i,['bimbo']],
+    [/\bmilf\b/i,['milf']],
+    [/\b(?:cocu|cocue|cuckold)\b/i,['cuckold']]
+  ];
+  function fb2016Clues(text,alias,yy){
+    let yearOnly='';
+    if(!yy){
+      const m=text.match(/\((20[0-3]\d)\)/)||text.match(/\b(20[0-3]\d)\b/);
+      if(m)yearOnly=m[1].slice(2);
+    }
+    // 女优名：系列名之后，到第一个逗号、破折号、冒号或括号为止。
+    // 2.0.15：先去掉不是人名的法语开头（A 27ans, / Vidéo choc : / Les gros seins de / La folie … d'Angie / Deux hommes, … de Sandra / Le moment … d'AJ / Pour …, / Doubler … de）。
+    let performer=[];
+    const at=text.search(alias.match);
+    if(at>=0){
+      let tail=text.slice(at).replace(alias.match,' ').replace(/^[\s\]\)\}:：\-–—]+/,'');
+      const leadins=[
+        /^a\s+\d{2}\s*ans\s*,\s*/i,
+        /^vid[e]?o\s+choc\s*:\s*/i,
+        /^les\s+gros\s+seins\s+de\s+/i,
+        /^la\s+folie\b.*?\bd['’]\s*/i,
+        /^deux\s+(?:hommes|mecs)\s*,.*?\bde\s+/i,
+        /^le\s+moment\b.*?\bd['’]\s*/i,
+        /^pour\b[^,]*?,\s*/i,
+        /^doubler\b.*?\bde\s+/i
+      ];
+      for(const re of leadins){if(re.test(tail)){tail=tail.replace(re,'');break;}}
+      tail=tail.split(/[,:\(\)\[\]!?]|\s[-–—]\s|\s[-–—]|[-–—]\s/)[0]||'';
+      performer=tail.split(/\s+/).map(w=>w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9']+$/g,'')).filter(w=>w&&/^[A-Za-z]/.test(w)&&!FB2012_CONFIG.noise.test(w));
+      while(performer.length&&FB2015_STOP.test(performer[0]))performer.shift();
+      const cut=performer.findIndex((w,i)=>i>0&&(/^(?:qui|est|se|s|avec|dans|pour|comme|et|sont|voulait|veut|change|assume|a|ont|fait|aime|realise|recolte|partage|croque|sait|va|n)$/i.test(w)||/'/.test(w))&&!(w.toLowerCase()==='et'&&i===1&&performer.length>2));
+      if(cut>0)performer=performer.slice(0,cut);
+      performer=performer.filter(w=>!/^et$/i.test(w)).slice(0,3);
+    }
+    let age='';
+    const am=text.match(/\b(\d{2})\s*(?:ans|years?|yo)\b/i);
+    if(am)age=am[1];
+    let city='';
+    for(const cm of text.matchAll(/(?:\bde\s+|\bd'\s*|\bfrom\s+|\bin\s+|\ba\s+)([A-Za-z][A-Za-z'-]{2,})/gi)){
+      const c=cm[1].toLowerCase().replace(/^[lds]'/,'').replace(/'+$/,'');
+      if(!c||FB2016_CITY_STOP.test(c)||FB2015_STOP.test(c)||performer.some(p=>p.toLowerCase()===c))continue;
+      city=c;break;
+    }
+    const hints=[];
+    for(const [re,list] of FB2016_HINTS)if(re.test(text))for(const h of list)if(!hints.includes(h))hints.push(h);
+    return {yearOnly,performer,age,city,hints};
+  }
+  function fb2016SlugYear(slug){
+    const m=String(slug||'').match(/^[a-z0-9]+-(\d{2})-(\d{2})-(\d{2})(?:-|$)/i);
+    return m?{yy:m[1],date:m[1]+m[2]+m[3]}:null;
+  }
+  // 给候选帖子打分；不同年份或女优名对不上返回 -1。
+  function fb2016Score(post,info){
+    const slug=String(post.slug||'').toLowerCase();
+    const sy=fb2016SlugYear(slug);
+    if(info.yearOnly&&(!sy||sy.yy!==info.yearOnly))return -1;
+    // 2.0.15：只认同系列的帖子，避免配到 analvids 等其他系列。
+    if(!slug.startsWith(fb2012Compact(info.series)+'-'))return -1;
+    const hay='-'+slug.replace(/^[a-z0-9]+-\d{2}-\d{2}-\d{2}-/i,'').replace(/[^a-z0-9]+/g,'-')+'-';
+    const label='-'+fb2016Fold(post.label||'').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-';
+    const has=w=>{const c=String(w||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');return !!c&&(hay.includes('-'+c+'-')||label.includes('-'+c+'-'));};
+    let score=info.yearOnly?10:0;
+    const perf=fb2015PerformerTokens(info).map(fb2012Compact).filter(Boolean);
+    if(perf.length){
+      if(perf.length>1&&has(perf.join('-')))score+=14;
+      else if(has(perf[0]))score+=8;
+      else return -1;
+      // 名字紧跟在日期后面（主角）比只在描述里出现更可信。
+      if(hay.startsWith('-'+perf[0]+'-')||hay.startsWith('-miss-'+perf[0]+'-'))score+=3;
+    }else{
+      const names=(info.names||[]).map(fb2012Compact).filter(Boolean);
+      if(!names.length||!names.some(has))return -1;
+      score+=4;
+    }
+    if(info.age&&has(info.age))score+=8;
+    if(info.city&&has(info.city))score+=8;
+    const hints=info.hints||[];
+    // 同组近义词只算一次
+    let hintScore=0;
+    for(const h of hints)if(hay.includes('-'+h.replace(/[^a-z0-9]+/g,'-')+'-'))hintScore=Math.max(hintScore,5);
+    score+=hintScore;
+    if(info.resolution&&slug.includes(info.resolution))score+=2;
+    if(/-xx0day\/?$/.test(slug))score+=1;
+    return score;
+  }
+  function fb2016Rank(posts,info){
+    const best=new Map();
+    for(const p of posts){
+      const score=fb2016Score(p,info);
+      if(score<0)continue;
+      const prev=best.get(p.url);
+      if(!prev||score>prev.score)best.set(p.url,{...p,score});
+    }
+    const ranked=[...best.values()].sort((a,b)=>b.score-a.score||String(fb2016SlugYear(b.slug)?.date||'').localeCompare(String(fb2016SlugYear(a.slug)?.date||'')));
+    return info.yearOnly?fb2015YearOnlyPick(ranked,info):ranked;
+  }
+  function fb2016PostsFromHtml(html,provider){
+    const parsed=fb2014ParseTag(html,provider);
+    if(parsed.posts.length)return parsed.posts;
+    // 兜底：页面没有 article 结构时，从链接收集。
+    const out=[],text=fb2012DecodeEntities(html);
+    for(const m of text.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+      let u;try{u=new URL(m[1],provider.base);}catch{continue;}
+      if(!provider.hosts.includes(u.hostname.toLowerCase().replace(/^www\./,'')))continue;
+      const slug=decodeURIComponent(u.pathname).replace(/^\/|\/$/g,'');
+      if(!slug||slug.includes('/'))continue;
+      out.push({url:u.origin+'/'+slug+'/',slug,thumb:'',label:m[2].replace(/<[^>]+>/g,' '),date:''});
+    }
+    return out;
+  }
+  async function fb2016ImagesFor(ranked){
+    // 2.0.16：先返回列表缩略图，立刻显示；缩略图失效时再由 fb2016LazyImages 读帖子页。
+    const images=[],seen=new Set();
+    for(const post of ranked.slice(0,4)){
+      const img=fb2014ThumbToImage(post);
+      if(img&&!seen.has(img.src)){seen.add(img.src);images.push({...img,lazyPost:post.url,fb2016Source:post.thumb?'xx0day-index':'xx0day-search'});}
+    }
+    if(images.length)return {images,networkError:false};
+    let networkError=false;
+    for(const post of ranked.slice(0,FB2012_CONFIG.maxPosts)){
+      try{
+        for(const img of fb2012ExtractImages(await fb2012Get(post.url))){
+          if(img&&!seen.has(img.src)){seen.add(img.src);images.push({...img,link:post.url});}
+        }
+      }catch{networkError=true;}
+      if(images.length)break;
+    }
+    return {images:images.slice(0,PREVIEW_MAX_IMAGES),networkError};
+  }
+  // 只查已保存的标签索引，不为只有年份的标题额外翻页。
+  function fb2016IndexRanked(info){
+    const out=[];
+    for(const provider of FB2012_CONFIG.providers){
+      const st=fb2015Store(provider.id+':'+info.series);
+      out.push(...fb2016Rank([...st.entries.values()],info));
+    }
+    return out.sort((a,b)=>b.score-a.score);
+  }
+  function fb2016Queries(info){
+    const perf=fb2015PerformerTokens(info);
+    const base=[info.series,info.yearOnly||'',...perf].filter(Boolean);
+    const qs=[];
+    const clue=info.city||info.age;
+    if(clue)qs.push([...base,clue].join(' '));
+    qs.push(base.join(' '));
+    if(perf.length>1)qs.push([info.series,info.yearOnly||'',perf[0]].filter(Boolean).join(' '));
+    return [...new Set(qs)].slice(0,2);
+  }
+  async function fb2016Lookup(info,{search=true}={}){
+    if(fb2016IsPack(info))return {images:[],networkError:false};
+    let ranked=fb2016IndexRanked(info);
+    if(ranked.length){
+      const r=await fb2016ImagesFor(ranked);
+      if(r.images.length)return {...r,post:ranked[0].url,source:'index'};
+    }
+    if(!search)return {images:[],networkError:false};
+    let networkError=false;
+    for(const provider of FB2012_CONFIG.providers){
+      const pool=new Map();
+      for(const q of fb2016Queries(info)){
+        let html='';
+        try{html=await fb2012Get(provider.base+provider.search.replace('{query}',encodeURIComponent(q).replace(/%20/g,'+')));}
+        catch{networkError=true;continue;}
+        for(const p of fb2016PostsFromHtml(html,provider))if(!pool.has(p.url))pool.set(p.url,p);
+        ranked=fb2016Rank([...pool.values()],info);
+        // 已经找到同年、同名且有线索吻合的帖子就不再多搜。
+        if(ranked.length&&(ranked[0].score>=18||q===fb2016Queries(info).slice(-1)[0]))break;
+      }
+      if(!ranked.length)continue;
+      const r=await fb2016ImagesFor(ranked);
+      if(r.images.length)return {...r,post:ranked[0].url,source:'search'};
+      networkError=networkError||r.networkError;
+    }
+    return {images:[],networkError};
+  }
+
+  // 对外入口：返回可直接交给现有预览渲染器的图片列表（可能为空）。
+  async function fb2012Lookup(item){
+    if(!FB2012_CONFIG.enabled||!item)return [];
+    let info=fb2012Normalize(fb2012TitleText(item));
+    if(!info)return [];
+    if(fb2016IsPack(info))return [];
+    const cached=fb2012CacheRead(info.key);
+    if(cached)return cached.map(x=>({...x}));
+    if(fb2012Flights.has(info.key))return (await fb2012Flights.get(info.key)).map(x=>({...x}));
+    const job=(async()=>{
+      try{
+        const again=fb2012CacheRead(info.key);
+        if(again)return again;
+        const baseInfo=info;
+        const officialP=fb2016OfficialFast(baseInfo).catch(()=>({images:[],networkError:true}));
+        const enrichP=info.yy?Promise.resolve(info):fb2015Enrich(item,info).catch(()=>info);
+        const localBefore=fb2016LocalIndex(baseInfo);
+        if(localBefore.length)return localBefore;
+        let off=await officialP;
+        info=await enrichP;
+        if(!info)info=baseInfo;
+        if(off.images.length&&info.yy&&info.fromDetail){
+          const want='20'+info.yy+'-'+info.mm+'-'+info.dd;
+          if(off.images[0].fb2016Date&&off.images[0].fb2016Date!==want)off={images:[]};
+        }
+        if(!off.images.length&&info!==baseInfo&&(info.yy||info.performerFromDetail)){
+          off=await fb2016OfficialFast(info).catch(()=>({images:[],networkError:true}));
+        }
+        if(off.images.length){
+          fb2012CacheWrite(info.key,off.images,false);
+          if(info.key!==baseInfo.key)fb2012CacheWrite(baseInfo.key,off.images,false);
+          return off.images;
+        }
+        const again2=fb2012CacheRead(info.key);
+        if(again2&&again2.length)return again2;
+        let result=null;
+        if(!info.yy&&info.yearOnly){
+          // 只有年份：先查索引，再按 年份 + 女优名 (+ 地名/年龄) 搜索，取分数最高的同年帖子。
+          await fb2012Slot();
+          try{result=await fb2016Lookup(info);}catch{result={images:[],networkError:true};}
+          finally{fb2012Release();}
+          fb2012CacheWrite(info.key,result.images,!result.images.length&&result.networkError);
+          return result.images;
+        }
+        if(info.yy){try{result=await fb2015IndexImages(info,{deep:false});}catch{result=null;}}
+        // 已保存索引没有时，先用 xx0day 搜索（列表缩略图优先），避免为更早的日期连翻标签页。
+        if(!result||!result.images.length){
+          await fb2012Slot();
+          let searched;
+          try{searched=await fb2012Search(info);}finally{fb2012Release();}
+          if(searched.images.length||!result)result=searched;
+          else result={images:[],networkError:result.networkError||searched.networkError};
+        }
+        if(info.yy&&(!result||!result.images.length)){
+          try{
+            const deep=await fb2015IndexImages(info,{deep:true});
+            if(deep&&deep.images.length)result=deep;
+            else if(deep)result={images:[],networkError:!!(result&&result.networkError)||!!deep.networkError};
+          }catch{}
+        }
+        fb2012CacheWrite(info.key,result.images,!result.images.length&&result.networkError);
+        return result.images;
+      }catch{return [];}
+    })();
+    fb2012Flights.set(info.key,job);
+    try{return (await job).map(x=>({...x}));}finally{fb2012Flights.delete(info.key);}
+  }
+  function fb2012Eligible(item){
+    if(!FB2012_CONFIG.enabled||!item)return false;
+    try{if(!is1337Media(item)&&item.scope!=='en'&&item.source!=='1337x')return false;}catch{return false;}
+    return !!fb2012Normalize(fb2012TitleText(item));
+  }
+  // 失效占位图：能显示但尺寸极小（pixhost 的 “image removed” 小 PNG 等）。
+  function fb2012TinyImage(img){
+    return !!img&&img.complete!==false&&img.naturalWidth>0&&(img.naturalWidth<=320&&img.naturalHeight<=180);
+  }
+  function fb2012Usable(images){return (images||[]).filter(x=>x&&!x.buried&&previewSafeUrl(x.src,location.href));}
+  // 列表行：原图缺失 / 加载失败 / 显示为占位图时，换用备用源图片重画一次。
+  async function fb2012AfterDraw(item,images,outcome,revision,signal=null){
+    try{
+      if(!fb2012Eligible(item)||signal?.aborted)return outcome;
+      if(!['shown','fallback','failed','unmatched'].includes(outcome))return outcome;
+      const gallery=item.cell?.querySelector('[data-gxt-inline-preview]');
+      const tiny=(outcome==='shown'||outcome==='fallback')&&fb2012TinyImage(gallery?.querySelector('img'));
+      const missing=!fb2012Usable(images).length;
+      if(!missing&&!tiny&&outcome!=='failed'&&outcome!=='unmatched')return outcome;
+      if((images||[]).some(x=>x?.fallback2012))return outcome;
+      const extra=await fb2012Lookup(item);
+      if(!extra.length||signal?.aborted||!previewItemCurrent(item))return outcome;
+      item.cell?.querySelector('[data-gxt-inline-preview]')?.remove();
+      item.cell?.querySelector('[data-gxt200-preview-controls]')?.remove();
+      let next='failed',rest=extra;
+      // 备用图本身也可能是失效占位图：逐张往后试，最多 4 张。
+      for(let attempt=0;attempt<4&&rest.length;attempt++){
+        item.cell?.querySelector('[data-gxt-inline-preview]')?.remove();
+        item.cell?.querySelector('[data-gxt200-preview-controls]')?.remove();
+        next=await drawPreview(item,rest,revision,signal);
+        fb2013NoReferrer(item.cell);
+        if(next==='cancelled'||signal?.aborted||!previewItemCurrent(item))break;
+        const g=item.cell?.querySelector('[data-gxt-inline-preview]');
+        const bad=next==='failed'||((next==='shown'||next==='fallback')&&fb2012TinyImage(g?.querySelector('img')));
+        if(!bad)break;
+        const firstImg=fb2012Usable(rest)[is1337Media(item)?index1337(fb2012Usable(rest)):0];
+        const first=firstImg?.src;
+        if(firstImg&&firstImg.lazyPost&&!firstImg.lazyDone){
+          const more=await fb2016LazyImages([firstImg]);
+          if(more.length)rest=rest.filter(x=>x.src!==first).concat(more);
+        }
+        const before=rest.length;rest=rest.filter(x=>x.src!==first);
+        if(rest.length===before)break;
+        if(!rest.length){next='failed';break;}
+      }
+      if(next==='shown'||next==='fallback'){
+        const label=item.cell?.querySelector('[data-gxt-inline-preview] .gxt-preview-label');
+        if(label&&next==='shown')label.textContent='备用源预览图 · 点击查看原图';
+      }
+      return next==='cancelled'?outcome:next;
+    }catch{return outcome;}
+  }
+  function fb2013NoReferrer(root){
+    try{for(const img of root?.querySelectorAll?.('[data-gxt-inline-preview] img')||[])img.referrerPolicy='no-referrer';}catch{}
+  }
+
+  // ---- 2.0.15 官方站备用：xx0day 没有对应帖子时，在 jacquieetmicheltv.net 搜索并取封面 ----
+  function fb2015OfficialCards(html){
+    const text=String(html||''),out=[];
+    const idx=[...text.matchAll(/<a\b[^>]*class="[^"]*content-card__wrapper[^"]*"[\s\S]*?(?=<a\b[^>]*class="[^"]*content-card__wrapper|$)/g)];
+    for(const m of idx){
+      const c=m[0];
+      const href=(c.match(/href="([^"]*\/content\/[0-9a-f]{24}\/[^"]+)"/)||[])[1]||'';
+      const title=((c.match(/class="content-card__[a-z-]*title[^"]*"[^>]*>([^<]*)</)||[])[1]||'').replace(/\s+/g,' ').trim();
+      let date='',actors='';
+      const b=c.match(/ContentClick\([^,]+,\s*\d+,\s*(?:&#39;|')([A-Za-z0-9+/=]+)/);
+      if(b){try{const j=JSON.parse(atob(b[1]));date=String(j.contentPublicationDate||'').slice(0,10);actors=String(j.contentActorsNames||'');}catch{}}
+      const img=(c.match(/https?:\/\/t\d+\.jacquieetmicheltv\.net\/media\/[^"'\s]+w=470[^"'\s]*/)||c.match(/https?:\/\/t\d+\.jacquieetmicheltv\.net\/media\/[^"'\s]+/)||[])[0]||'';
+      if(href)out.push({href,title:fb2012DecodeEntities(title),date,actors,img:fb2012DecodeEntities(img)});
+    }
+    return out;
+  }
+  async function fb2015OfficialLookup(info){
+    let networkError=false;
+    try{
+      const perf=fb2015PerformerTokens(info);
+      const q=perf.length?perf.join(' '):(info.names||[]).slice(0,2).join(' ');
+      if(!q)return {images:[],networkError:false};
+      const html=await fb2012Get('https://www.jacquieetmicheltv.net/fr/content/list?search='+encodeURIComponent(q));
+      const cards=fb2015OfficialCards(html).filter(c=>c.img);
+      if(!cards.length)return {images:[],networkError:false};
+      const want=info.yy?'20'+info.yy+'-'+info.mm+'-'+info.dd:'';
+      const year=info.yearOnly?'20'+info.yearOnly:'';
+      const toks=fb2016Fold(info.rawTitle||'').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>=4&&!FB2015_STOP.test(w));
+      const scored=cards.map(c=>{
+        const t=fb2016Fold(c.title+' '+c.href+' '+c.actors).toLowerCase();
+        let sc=0;
+        if(want){if(c.date===want)sc+=20;else return {...c,sc:-1};}
+        else if(year&&c.date&&!c.date.startsWith(year))return {...c,sc:-1};
+        for(const w of toks)if(t.includes(w))sc+=2;
+        for(const p of perf)if(t.includes(fb2016Fold(p).toLowerCase()))sc+=3;
+        if(info.age&&new RegExp('\\b'+info.age+'\\s*ans').test(t))sc+=4;
+        if(info.city&&t.includes(String(info.city).replace(/-/g,' ')))sc+=4;
+        return {...c,sc};
+      }).filter(c=>c.sc>=0).sort((a,b)=>b.sc-a.sc);
+      if(!scored.length)return {images:[],networkError:false};
+      const best=scored[0];
+      if(!want){
+        if(best.sc<5)return {images:[],networkError:false};
+        if(scored[1]&&scored[1].sc===best.sc)return {images:[],networkError:false};
+      }
+      const src=previewSafeUrl(best.img,'https://www.jacquieetmicheltv.net/');
+      if(!src)return {images:[],networkError:false};
+      const link=new URL(best.href,'https://www.jacquieetmicheltv.net/').href;
+      return {images:[{src,thumb:src,link:previewSafeUrl(link,src)||src,fallback2012:true}],networkError:false};
+    }catch{networkError=true;}
+    return {images:[],networkError};
+  }
+
+  // ---- 2.0.16 官方站快速通道 ----
+  const FB2016_OFFICIAL_TIMEOUT=11000;
+  let fb2016OffActive=0;const fb2016OffWaiting=[];
+  function fb2016OffSlot(){
+    if(fb2016OffActive<6){fb2016OffActive++;return Promise.resolve();}
+    return new Promise(resolve=>fb2016OffWaiting.push(resolve));
+  }
+  function fb2016OffRelease(){
+    const next=fb2016OffWaiting.shift();
+    if(next)next();else fb2016OffActive=Math.max(0,fb2016OffActive-1);
+  }
+  const fb2016OffCache=new Map(),fb2016OffFlights=new Map();
+  async function fb2016OfficialGet(url){
+    const hit=fb2016OffCache.get(url);
+    if(hit&&Date.now()-hit.at<30*60000)return hit.text;
+    if(fb2016OffFlights.has(url))return fb2016OffFlights.get(url);
+    const job=(async()=>{
+      await fb2016OffSlot();
+      try{
+        const res=await fetchWithTimeout(url,FB2016_OFFICIAL_TIMEOUT,false,true);
+        if(!res.ok||!res.text)throw new Error('official-http');
+        fb2016OffCache.set(url, {at:Date.now(),text:res.text});
+        return res.text;
+      }finally{fb2016OffRelease();}
+    })();
+    fb2016OffFlights.set(url,job);
+    try{return await job;}finally{fb2016OffFlights.delete(url);}
+  }
+  function fb2016IsPack(info){return /\bpack\b|\b\d+\s*videos?\b/i.test(String(info&&info.rawTitle||''));}
+  function fb2016CardText(c){return fb2016Fold([c.title,c.href,c.actors].join(' ')).toLowerCase().replace(/[^a-z0-9]+/g,'-');}
+  function fb2016CardHas(c,w){
+    const t='-'+fb2016CardText(c)+'-';
+    const k=fb2016Fold(String(w||'')).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+    return !!k&&t.includes('-'+k+'-');
+  }
+  function fb2016OfficialQueries(info){
+    const perf=fb2015PerformerTokens(info);
+    const qs=[];
+    if(perf.length){
+      if(info.city)qs.push(perf[0]+' '+String(info.city).replace(/-/g,' '));
+      // 短名字（Lady、Angie）单独搜索会返回无关的最新列表，加上标题里的特征词。
+      const extra=(info.names||[]).map(w=>fb2016Fold(w)).find(w=>w.length>=5&&!perf.some(p=>p.toLowerCase()===w.toLowerCase())&&!FB2015_STOP.test(w)&&!/^\d/.test(w));
+      if(extra&&!info.city)qs.push(perf[0]+' '+extra);
+      if(info.age&&!info.city)qs.push(perf[0]+' '+info.age);
+      qs.push(perf.join(' '));
+    }else if((info.names||[]).length)qs.push(info.names.slice(0,2).join(' '));
+    return [...new Set(qs)].slice(0,2);
+  }
+  function fb2016OfficialImage(c){
+    const src=previewSafeUrl(c.img,'https://www.jacquieetmicheltv.net/');
+    if(!src)return null;
+    let link='';
+    try{link=new URL(c.href,'https://www.jacquieetmicheltv.net/').href;}catch{}
+    return {src,thumb:src,link:previewSafeUrl(link,src)||src,fallback2012:true,fb2016Source:'official',fb2016Date:c.date||''};
+  }
+  // 返回 {images, confident}。confident=false 表示官方站没有把握，交给 xx0day。
+  function fb2016OfficialPick(cards,info){
+    if(fb2016IsPack(info))return [];
+    const perf=fb2015PerformerTokens(info);
+    let list=cards.filter(c=>c.img&&c.date);
+    if(perf.length)list=list.filter(c=>perf.every(p=>fb2016CardHas(c,p))||fb2016CardHas(c,perf[0]));
+    if(!list.length)return [];
+    const kw=c=>{
+      const fake={slug:fb2016CardText(c),label:''};
+      return fb2015KeywordScore(fake,info);
+    };
+    if(info.yy){
+      const want='20'+info.yy+'-'+info.mm+'-'+info.dd;
+      const same=list.filter(c=>c.date===want);
+      if(!same.length)return [];
+      const scenes=new Set(same.map(c=>c.href.replace(/\/$/,'')));
+      if(scenes.size===1)return same.slice(0,1);
+      const scored=same.map(c=>({c,k:kw(c)})).sort((a,b)=>b.k-a.k);
+      if(scored[0].k>0&&scored[0].k>scored[1].k)return [scored[0].c];
+      return [];
+    }
+    if(info.yearOnly){
+      list=list.filter(c=>c.date.startsWith('20'+info.yearOnly));
+      if(!list.length)return [];
+      if(info.city){
+        const cityKey=fb2016Fold(String(info.city)).toLowerCase().replace(/[^a-z0-9]+/g,'-');
+        const withCity=list.filter(c=>('-'+fb2016Fold(String(c.title||'')+' '+String(c.href||'')).toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-').includes('-'+cityKey+'-'));
+        if(withCity.length)list=withCity;
+        else return [];
+      }
+      const groups=new Map();
+      for(const c of list){if(!groups.has(c.date))groups.set(c.date,[]);groups.get(c.date).push(c);}
+      const scored=[...groups.entries()].map(([d,g])=>{
+        const k=Math.max(...g.map(kw));
+        const ageHit=!!info.age&&g.some(c=>new RegExp('(^|-)'+info.age+'(-|ans|$)').test(fb2016CardText(c)));
+        return {d,g,k,ageHit,total:k+(ageHit?2:0)};
+      }).sort((a,b)=>b.total-a.total||b.d.localeCompare(a.d));
+      if(scored.length===1){
+        // 只有一部：标题里有描述线索时要求线索吻合，避免搜索结果不全时误配。
+        const only=scored[0];
+        const hints=fb2015TitleHints(info).length||info.age;
+        if(hints&&only.total<=0)return [];
+        return [only.g[0]];
+      }
+      if(scored[0].total>0&&scored[0].total>scored[1].total)return [scored[0].g[0]];
+      return [];
+    }
+    // 没有日期：用标题关键词区分，必须明显胜出。
+    const groups=new Map();
+    for(const c of list){if(!groups.has(c.date))groups.set(c.date,[]);groups.get(c.date).push(c);}
+    const scored=[...groups.entries()].map(([d,g])=>({d,g,k:Math.max(...g.map(kw))})).sort((a,b)=>b.k-a.k||b.d.localeCompare(a.d));
+    if(!scored.length)return [];
+    if(scored[0].k>=2&&(scored.length===1||scored[0].k>scored[1].k))return [scored[0].g[0]];
+    return [];
+  }
+  async function fb2016OfficialFast(info){
+    if(!info||fb2016IsPack(info))return {images:[],networkError:false};
+    let networkError=false;
+    const pool=new Map();
+    for(const q of fb2016OfficialQueries(info)){
+      try{
+        const html=await fb2016OfficialGet('https://www.jacquieetmicheltv.net/fr/content/list?search='+encodeURIComponent(q));
+        for(const c of fb2015OfficialCards(html))if(!pool.has(c.href))pool.set(c.href,c);
+      }catch{networkError=true;continue;}
+      const picked=fb2016OfficialPick([...pool.values()],info);
+      if(picked.length){
+        const img=fb2016OfficialImage(picked[0]);
+        if(img)return {images:[img],networkError:false};
+      }
+      // 精确日期没命中时，换一个查询再试一次；否则不再多查。
+      // 第一次查询没有把握时，再用第二个查询。
+    }
+    return {images:[],networkError};
+  }
+  // 已保存的 xx0day 标签索引（不联网）。
+  function fb2016LocalIndex(info){
+    try{
+      if(info.yy){
+        const target=info.yy+info.mm+info.dd;
+        for(const provider of FB2012_CONFIG.providers){
+          const st=fb2015Store(provider.id+':'+info.series);
+          const posts=[...st.entries.values()].filter(e=>e.date===target);
+          if(!posts.length)continue;
+          const html=posts.map(x=>'<a href="'+x.url+'">'+String(x.label||'').replace(/</g,' ')+'</a>').join('\n');
+          const matched=fb2015PreferPerformer(fb2012MatchPosts(html,info,provider),info);
+          const byUrl=new Map(posts.map(x=>[x.url,x]));
+          const images=[];
+          for(const post of matched){
+            const img=fb2014ThumbToImage(byUrl.get(post.url)||{});
+            if(img)images.push({...img,lazyPost:post.url,fb2016Source:'xx0day-index'});
+            if(images.length>=4)break;
+          }
+          if(images.length)return images;
+        }
+        return [];
+      }
+      if(info.yearOnly){
+        const ranked=fb2016IndexRanked(info);
+        const images=[];
+        for(const post of ranked.slice(0,3)){
+          const img=fb2014ThumbToImage(post);
+          if(img)images.push({...img,lazyPost:post.url,fb2016Source:'xx0day-index'});
+        }
+        return images;
+      }
+    }catch{}
+    return [];
+  }
+  // 缩略图失效时才读帖子页。
+  async function fb2016LazyImages(images){
+    const out=[];const seen=new Set();
+    for(const img of images||[]){
+      if(!img||!img.lazyPost||img.lazyDone)continue;
+      img.lazyDone=true;
+      try{
+        for(const x of fb2012ExtractImages(await fb2012Get(img.lazyPost))){
+          if(x&&!seen.has(x.src)){seen.add(x.src);out.push({...x,link:img.lazyPost,fb2016Source:'xx0day-post'});}
+        }
+      }catch{}
+      if(out.length)break;
+    }
+    return out;
+  }
+  // FB2012_END
   async function drawPreview(item,images,revision=previewRules(item.scope||'en').revision,signal=null){
     if(!previewItemCurrent(item)||!item.cell)return 'skipped';
     const buried=item.scope==='sukebei'?buriedLink(images):'';
@@ -14629,7 +16144,7 @@ function paintListTitles(candidates,region){
     const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='图片加载中…';gallery.appendChild(label);
     const button=document.createElement('button');button.type='button';button.className='gxt-preview-open';button.setAttribute('aria-label','查看原图');
     let activePreview={src:url,link};button.addEventListener('click',()=>{const full=imagetwistFullUrl(activePreview.src)||imagetwistFullUrl(activePreview.link)||'';openUrl(full?(imageProxyUrl(full)||full):(activePreview.link||activePreview.src));});
-    const img=document.createElement('img');img.alt='全片预览';img.className='gxt-row-pic';img.decoding='async';img.referrerPolicy='strict-origin-when-cross-origin';
+    const img=document.createElement('img');img.alt='全片预览';img.className='gxt-row-pic';img.decoding='async';img.referrerPolicy=(images||[]).some(x=>x?.fallback2012)?'no-referrer':'strict-origin-when-cross-origin';
     button.appendChild(img);gallery.appendChild(button);cell.appendChild(gallery);moveRowToolsLast(cell);arrangeNativeLayout(cell,item.title);
     let imageFallback=thumb?[thumb]:[];
     const referers=[];
@@ -14642,6 +16157,8 @@ function paintListTitles(candidates,region){
       if(item.url&&!referers.includes(item.url))referers.push(item.url);
       try{const u=new URL(url);if(!/(?:^|\.)imagetwist\.com$/i.test(u.hostname))imageFallback.push(imageProxyUrl(url));}catch{}
     }
+    // 2.0.14：JetM.TV 等系列在原图加载期间就并行查备用源，原图失效时不用再从头等。
+    if(!(images||[]).some(x=>x?.fallback2012)&&fb2012Eligible(item)){try{void fb2012Lookup(item).catch(()=>{});}catch{}}
     const primary=item.scope==='sukebei'&&!previewMode206()&&imageFallback.length?imageFallback[0]:url;
     const rest=(item.scope==='sukebei'?[url,...imageFallback]:imageFallback).filter(next=>next&&next!==primary);
     const loaded=await loadDisplayedImage(img,primary,rest,signal,referers);
@@ -14685,6 +16202,19 @@ function paintListTitles(candidates,region){
   async function gxt201RunPreviewQueue(s){
     if(s.running||s.stopped||s.paused)return;
     s.running=true;
+    // 2.0.15：JetM.TV 行先并行走快速通道（缓存 / 标签索引），不等详情页，也不挡住其他行。
+    if(!s.fb2015Kicked){
+      s.fb2015Kicked=true;
+      // 2.0.16：屏幕内或附近的行先补图。
+      const fb2016Dist=it=>{try{const r=(it.row||it.cell)?.getBoundingClientRect?.();if(!r)return 1e9;const vh=window.innerHeight||800;if(r.bottom>=-vh&&r.top<=vh*2)return Math.abs(r.top);return 1e6+Math.abs(r.top);}catch{return 1e9;}};
+      const fb2016Order=[...(s.items||[])].sort((a,b)=>fb2016Dist(a)-fb2016Dist(b));
+      for(const it of fb2016Order){
+        try{
+          const fi=Object.assign(it,{scope:it.scope||'en'});
+          if((fi.scope==='en')&&fb2012Eligible(fi)){it.fb2015Fast=fb2015FastRender(fi,previewRules('en').revision).catch(()=>false).then(v=>{it.fb2015FastSettled=true;return v;});}
+        }catch{}
+      }
+    }
     // The existing list-page boundaries control the queue when present.
     // Keep the request limit, delays, and off-page checks unchanged.
     const batchEnd=nativeBatchLists.size||s.homepage?s.items.length:Math.min(s.items.length,s.index+PREVIEW_BATCH_SIZE);
@@ -14704,6 +16234,15 @@ function paintListTitles(candidates,region){
         try{
           const scope=item.scope||'en';
           const revision=previewRules(scope).revision;
+          if(scope==='en'&&item.fb2015Fast){
+            if(!item.fb2015FastSettled){
+              // 快速通道还没结束时，先处理后面的非 JetM.TV 行，避免它们被挡住。
+              const later=s.items.findIndex((x,i)=>i>s.index&&x&&!x.fb2015Fast&&previewItemCurrent(x));
+              if(later>s.index){const [moved]=s.items.splice(s.index,1);s.items.splice(later,0,moved);continue;}
+            }
+            let fast=false;try{fast=await item.fb2015Fast;}catch{fast=false;}
+            if(fast&&previewItemCurrent(item)){s.shown++;s.index++;previewStatus(s,'继续加载');continue;}
+          }
           const shared=gxt201PreviewData(item);let images=freshPreview(shared)?shared.images:null;
           if(images===null){
             usedNetwork=true;previewStatus(s,'读取详情页…');
@@ -14723,6 +16262,13 @@ function paintListTitles(candidates,region){
           let outcome;
           try{outcome=await ((scope==='en'||scope==='sukebei')?drawPreview(item,images,revision,controller.signal):drawJpPreview(item,images,revision,controller.signal));}
           finally{if(s.imageAbort===controller)s.imageAbort=null;}
+          if(scope==='en'){
+            if(outcome==='skipped'&&item.row?.isConnected&&item.cell?.isConnected&&!item.cell.querySelector('[data-gxt-inline-preview] img')){
+              const again=previewDetail(item.row);
+              if(again?.cell)outcome=await fb2012AfterDraw(Object.assign(again,{scope:'en'}),images,'unmatched',revision,controller.signal);
+            }else if(fb2012Eligible(item)){void fb2012AfterDraw(item,images,outcome,revision,controller.signal).catch(()=>{});}
+            else outcome=await fb2012AfterDraw(item,images,outcome,revision,controller.signal);
+          }
           if(revision!==previewRules(scope).revision){s.paused=true;s.reason='图片设置已变化，点击继续重新读取';previewStatus(s);break;}
           if(outcome==='cancelled')continue;
           if(outcome==='shown')s.shown++;
@@ -14741,6 +16287,11 @@ function paintListTitles(candidates,region){
           // Unsupported description and transient failures do not modify the
           // monitoring data or generate a fake preview.
           s.failures++;
+          if((item.scope||'en')==='en'&&fb2012Eligible(item)){
+            let fbOutcome='failed';
+            try{fbOutcome=await fb2012AfterDraw(Object.assign(item,{scope:'en'}),[],'unmatched',previewRules('en').revision,null);}catch{}
+            if(fbOutcome==='shown'||fbOutcome==='fallback'){s.shown++;s.failures=0;s.index++;previewStatus(s,'继续加载');continue;}
+          }
           if(s.failures>=2&&!previewQueueSukebei(s)){
             s.paused=true;s.reason='连续读取失败，检查网络后再继续';s.verifyUrl=err.url||item.url;
             previewStatus(s);break;
