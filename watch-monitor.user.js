@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         1337x & JAVDB 本地新种监控导航
+// @name         1337x & JAVDB 本地新种监控导航 (Grok)
 // @namespace    local.gxt.monitor
-// @version      2.0.16
+// @version      2.0.16-grok
 // 2.0.16 JetM.TV 补图提速：先查缓存和已保存的 xx0day 标签索引，再优先用 jacquieetmicheltv.net 官方封面（约 0.5 秒，直接返回图片）；官方站没有把握时才退回 xx0day，xx0day 先用列表缩略图，缩略图失效时才读帖子页；官方站和标签页最多 6 路并发，xx0day 搜索和帖子页最多 4 路，每个标题最多搜 2 次；屏幕内的行优先补图；补图缓存换新键。
 // 2.0.15 JetM.TV 补图：只有年份或没有日期的标题先读 1337x 详情页的「Date de publication」「Acteurs」和文件名日期，再按准确日期找 xx0day；日期里有空格也能识别；法语标题开头的「A 27ans,」「Vidéo choc :」「Les gros seins de」等不再被当成女优名；只有年份时只认同系列帖子，同年同名多部且分不出时不补；没有日期的同名多部用标题关键词区分；同一天多部时优先含女优名的帖子；xx0day 没有时改用 jacquieetmicheltv.net 官方封面；补图缓存换新键。
 // 2.0.14 JetM.TV 只有年份的法语标题（如 (2025)）也能补图：去掉重音字母，按年份 + 女优名 + 年龄/地名/关键词在 xx0day 标签索引和搜索里挑最吻合的帖子，同年同名多部时不再放弃；补图缓存换新键，旧的空结果不再沿用。
