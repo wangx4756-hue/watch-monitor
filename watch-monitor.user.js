@@ -1459,6 +1459,7 @@
   let collectionQuery='',collectionSort='recent',collectionStatus='all',collectionBatch=false,collectionPage=0,catPage=0;
   const collectionSelected=new Set(),scrollPositions=new Map();let renderedViewKey='';
   let heldPictures=new Map();
+  let activeWatch228=null;
   let activeAbort = null, waitCancel = null, gettingMagnet = new Set();
 
   function getSearchKeyword(name,region) {
@@ -1509,9 +1510,11 @@
     s.external.entries=record(s.external.entries);
     s.external.categories=record(s.external.categories);
     migrateExternal(s);
+    const paused228=new Set(s.watchlist.filter(e=>e.scanPaused).map(keyOf));
     for(const scope of ['en','jp','fc2']){
       const job=s.jobs[scope];
       if(!isRecord(job)||!Array.isArray(job.keys)||!Number.isInteger(job.cursor)||job.cursor<0||job.cursor>job.keys.length)delete s.jobs[scope];
+      else if(paused228.size)job.keys=job.keys.filter((key,i)=>i<job.cursor||!paused228.has(key));
     }
     for(const k of Object.keys(s.scanInfo))if(!isRecord(s.scanInfo[k]))delete s.scanInfo[k];
     for (const [id,it] of Object.entries(s.items)) {
@@ -12646,7 +12649,7 @@ function paintListTitles(candidates,region){
     if(signal?.aborted)throw cancelled();
     const u=new URL(url,location.href);
     if(!['https:','http:'].includes(u.protocol))throw new Error('无效请求地址');
-    if(scanRequest&&(stopScan||scanning&&(checkRemoteStop()||!ownsLease()))){if(scanning&&!ownsLease())requestStop(true);throw cancelled();}
+    if(scanRequest&&(activeWatch228?.cancelled||stopScan||scanning&&(checkRemoteStop()||!ownsLease()))){if(scanning&&!ownsLease())requestStop(true);throw cancelled();}
     if(forceGm||u.origin!==location.origin){
       const record=gxt208BeginRequest(u.href,'GET','GM');
       if(typeof GM_xmlhttpRequest!=='function'){record('跨域接口不可用');throw new RequestError('浏览器不支持跨域请求，请打开目标网站后再试',u.href,'CROSS_ORIGIN');}
@@ -12787,7 +12790,7 @@ function paintListTitles(candidates,region){
   }
   function avsoxPost(url,body,token,extra,timeout=15000,signal=null,scanRequest=false){
     if(signal?.aborted)return Promise.reject(cancelled());
-    if(scanRequest&&(stopScan||scanning&&(checkRemoteStop()||!ownsLease())))return Promise.reject(cancelled());
+    if(scanRequest&&(activeWatch228?.cancelled||stopScan||scanning&&(checkRemoteStop()||!ownsLease())))return Promise.reject(cancelled());
     const record=gxt208BeginRequest(url,'POST','GM');
     return new Promise((resolve,reject)=>{
       if(typeof GM_xmlhttpRequest!=='function'){record('跨域接口不可用');reject(new RequestError('浏览器不支持跨域请求',url,'CROSS_ORIGIN'));return;}
@@ -13712,9 +13715,12 @@ function paintListTitles(candidates,region){
         let results,source='',fallbackReason='',coverage={};
         const fc2=e.region==='jp'&&isFc2(e);
         try{
+          activeWatch228={key:k};
           const fetched=e.region==='en'?await fetchEn(e,before):await fetchJapan(e,before);
+          if(activeWatch228.cancelled)continue;
           ({results,source,coverage,fallbackReason=''}=fetched);
         }catch(err){
+          if(activeWatch228?.cancelled)continue;
           if(stopScan||err.code==='STOP'||checkRemoteStop())break;
           if(!ownsLease()){requestStop(true);break;}
           const current=loadState();
@@ -13727,6 +13733,7 @@ function paintListTitles(candidates,region){
           saveState(current);
           console.warn('[gxt]',e.name,err);
           const decision=await askScanFailure(e,err);
+          if(activeWatch228?.cancelled)continue;
           if(decision==='stop'||stopScan||checkRemoteStop())break;
           if(!ownsLease()){requestStop(true);break;}
           const after=loadState(),j=after.jobs[scope];
@@ -13736,7 +13743,7 @@ function paintListTitles(candidates,region){
           saveState(after);lastJob=j;
           if(pendingCount(j))await pauseScan(1700);
           continue;
-        }
+        }finally{activeWatch228=null;}
         if(stopScan||checkRemoteStop())break;
         if(!ownsLease()){requestStop(true);break;}
         const current=loadState(),j=current.jobs[scope],entry=entryByKey(current,k);
@@ -20190,7 +20197,7 @@ function paintListTitles(candidates,region){
   }
   // 2.0.27: only the flag on this one watch changes. Baselines, snapshots and records stay untouched.
   function setWatchScanPaused(key,paused){
-    if(scanning||handoffBusy||foreignLease())return toast('请先停止当前扫描再修改');
+    if(handoffBusy||foreignLease())return toast('请先停止当前扫描再修改');
     requireWritable();
     const state=loadState(),entry=entryByKey(state,key);if(!entry)return toast('关注已不存在');
     if(paused){
@@ -20199,10 +20206,15 @@ function paintListTitles(candidates,region){
       for(const [scope,job] of Object.entries(state.jobs||{})){
         if(!Array.isArray(job?.keys)||!pendingCount(job))continue;
         job.keys=job.keys.filter((k,i)=>i<job.cursor||k!==key);
-        if(!pendingCount(job))delete state.jobs[scope];
+        if(!pendingCount(job)&&scope!==activeScope)delete state.jobs[scope];
       }
     }else delete entry.scanPaused;
     saveState(state);
+    if(paused&&activeWatch228?.key===key){
+      activeWatch228.cancelled=true;
+      activeAbort?.();
+      if(failureDecision)finishFailureDecision('skip');
+    }
     toast(paused?'已停止扫描：'+entry.name:'已恢复扫描：'+entry.name+'，下次从原进度继续');
     if(root?.style.display==='flex')render();
   }

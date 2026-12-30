@@ -71,6 +71,17 @@ with sync_playwright() as pw:
     ev = p.evaluate
     scan = "async(mode)=>{if(!t.acquireLease())throw Error('lease');const j=t.ensureJob('en',mode||'all');if(!j){t.releaseLease();return null;}await t.runScan('en');return j.keys}"
 
+    # A stop during an in-flight request must not stop the next watch.
+    boot(init="()=>{const s=store.gxt_watch_state_v2;s.watchlist=['Alpha','Bravo'].map(name=>({catId:'en_series',name,region:'en'}));s.keywordItems={}}")
+    ev("""()=>{const old=window.fetch;window.aborted=false;
+      window.fetch=(url,opt)=>String(url).includes('Alpha')?new Promise((resolve,reject)=>{
+        opt.signal.addEventListener('abort',()=>{window.aborted=true;reject(new DOMException('aborted','AbortError'))});
+        setTimeout(()=>t.setWatchScanPaused('en_series::Alpha',true),15);
+      }):old(url,opt)}""")
+    ev(scan, 'all')
+    assert ev("aborted && t.loadState().watchlist[0].scanPaused && !t.loadState().baselineKeys['en_series::Alpha'] && t.loadState().baselineKeys['en_series::Bravo']")
+    ok('T1 pause cancels only the active watch and continues its neighbor')
+
     # ---------- Task 1
     boot(init="()=>{const s=store.gxt_watch_state_v2;s.watchlist=[['en_series','Alpha'],['en_series','Bravo'],['en_actress','Carol']].map(([catId,name])=>({catId,name,region:'en'}));s.keywordItems={}}")
     assert len(ev(scan, 'all')) == 3
