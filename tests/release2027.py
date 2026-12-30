@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 from perf204 import SETUP
 
 raw = Path('watch-monitor.user.js').read_text()
-assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw) and re.search(r'// @version\s+2\.0\.28\n', raw)
+assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw) and re.search(r'// @version\s+2\.0\.29-grok\n', raw)
 names = 'loadState,saveState,acquireLease,releaseLease,ensureJob,runScan,newJob,scopeEntries,failureKeys,coverageKeys,scanOverview,scanRequested,setWatchScanPaused,gxt223WatchMenu,openPanel,closePanel,downloadBackup,restoreBackupData,gxt252CloudSnapshot,previewCandidates,previewRoles221,gxt200PreviewControls,gxt201MountPreview,gxt201PreviewData,freshPreview,gxt2027Noise,gxt2027Origin,gxt2027SetStatus,gxt2027StatusText,gxt2027Mem,gxt2027Flush,gxt2027Remember,gxt2027MarkProvider,gxt2027AnySite,jvs2017MountReady,previewBackup222,restorePreview222,isSheet206,knownCoverUrl'
 cut = raw.rindex('})();')
 code = raw[:cut] + 'window.t={' + names + ',go:v=>{view=v;openPanel();},view:()=>view};' + raw[cut:]
@@ -197,8 +197,8 @@ with sync_playwright() as pw:
       window.done=t.gxt201MountPreview(s,{url:'https://1337x.to/torrent/'+id+'/a/',source:'1337x',title:title||'Demosite 26 11 24 Alice Smith 1080p'});}"""
     note = "()=>document.querySelector('#box [data-gxt2027-note]')?.textContent||''"
     def wait_note(txt): p.wait_for_function("x=>(document.querySelector('#box [data-gxt2027-note]')?.textContent||'')===x", arg=txt)
-    boot(); ev("gmMode='none'"); ev(mount, [601, None]); wait_note('补图中'); wait_note('未找到')
-    boot(); ev("gmMode='error'"); ev(mount, [602, None]); wait_note('补图中'); wait_note('搜索异常')
+    boot(); ev("gmMode='none'"); ev(mount, [601, None]); wait_note('补图中 · xx0day.com'); wait_note('未找到')
+    boot(); ev("gmMode='error'"); ev(mount, [602, None]); wait_note('补图中 · xx0day.com'); wait_note('搜索异常')
     boot(); ev("gmMode='part'"); ev(mount, [603, None]); wait_note('补图 · xx0day.com ｜ 3/4')
     assert ev("()=>{const i=document.querySelector('#box img').getBoundingClientRect(),n=document.querySelector('#box [data-gxt2027-note]').getBoundingClientRect();return n.top>=i.bottom-1}")
     boot(); ev("gmMode='full'"); ev(mount, [604, None]); wait_note('补图 · xx0day.com')
