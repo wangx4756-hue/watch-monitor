@@ -7,9 +7,9 @@ let n=0;const test=(name,fn)=>{fn();n++;console.log('PASS',name)};
 test('header: name unchanged, version and update URLs on v2.0.22-review',()=>{
   assert.match(src,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
   assert(!/\/\/ @name\s+.*\(Grok\)/.test(src));
-  assert.match(src,/\/\/ @version\s+2\.0\.32-grok\b/);
-  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.32-grok\/watch-monitor\.user\.js/);
-  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.32-grok\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @version\s+2\.0\.33-grok\b/);
+  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.33-grok\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.33-grok\/watch-monitor\.user\.js/);
 });
 
 const gm=new Map();

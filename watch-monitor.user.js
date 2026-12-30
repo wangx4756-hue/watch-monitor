@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.32-grok
+// @version      2.0.33-grok
+// 2.0.33-grok 1337x 原站拼图默认保留（中等横版拼图不再误踢、探测失败不跑 xx0day，仅确认 16:9 单图才补拼图）；「全片」只认真拼图并按动态末格对齐，「单图」固定第 1 格封面；日站竖版宣传图不再误判拼图；原站已有拼图时不让 xx0day 拼图挤入；1337x 直贴 <img> 末图也认作拼图。
 // 2.0.32-grok 全站统一“头封面、中单图、尾拼图”紧凑动态按钮（彻底取消灰色空位、最多8格且拼图恒在末格、日站官网拉多张单图）；严去重杜绝第5图与第1图重复；实时工作状态加柔和呼吸小圆点胶囊。
 // 2.0.31-grok 全站级无用图规则+跨帖重复自动剔除；四格默认展示、多图按需扩展5～6格；尺寸/比例识别第4图真假拼图不误顶原图；日本无码四厂公开官网样图补2/3位。
 // 2.0.29-grok 严格原站优先（取消默认竞速）与按槽合并补图；AVSOX 样图与搜索异常修复；逐槽状态与可展开过程追踪；全局自动补图开关与系列图片策略；超时重试、连续异常降级、单槽修复及诊断页效果统计。
@@ -80,8 +81,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.32-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.32-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.33-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.33-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -1967,8 +1968,8 @@
   function gxt2031IsCollageByDim(probe,list=[],slot4Idx=-1,roles=null){
     const w=probe?.naturalWidth||probe?.w||0,h=probe?.naturalHeight||probe?.h||0;
     if(!w||!h)return false;
-    // Tall / portrait contact sheet (above typical DVD/poster cover sizes like 450x640).
-    if(w>=600&&h>=900&&(h/w)>=1.15)return true;
+    // 2.0.33: tall contact sheets only. Typical JP vertical promos/posters (600x900, 800x1200) stay stills.
+    if(w>=600&&h>=1400&&(h/w)>=1.35)return true;
     // Large grid contact sheet (standard 1920x1080 still is h=1080<1200 and 2.07MP<2.4MP).
     const bigGrid=(w>=1600&&h>=1200)||(w*h>=2400000);
     if(!bigGrid)return false;
@@ -1979,6 +1980,30 @@
       if(d&&Math.abs(d.w-w)<=40&&Math.abs(d.h-h)<=40)return false;
     }
     return true;
+  }
+  // 2.0.33: true only when decoded size is clearly a plain landscape single frame,
+  // or matches another decoded single in display slots 2..3 and is neither tall nor a big grid.
+  function gxt2033IsPlainSingleByDim(probe,list=[],slotIdx=-1,roles=null){
+    const w=probe?.naturalWidth||probe?.w||0,h=probe?.naturalHeight||probe?.h||0;
+    if(!w||!h)return false;
+    const ratio=h/w;
+    const bigGrid=(w>=1600&&h>=1200)||(w*h>=2400000);
+    const tall=h>w;
+    if(w>=320&&h>=180&&ratio>=0.48&&ratio<=0.64&&!bigGrid)return true;
+    if(tall||bigGrid)return false;
+    const checkIdxs=Array.isArray(roles)?roles.slice(1,3).filter(i=>i>=0&&i!==slotIdx):[];
+    for(const idx of checkIdxs){
+      const d=gxt2031GetDim(list[idx]);
+      if(d&&Math.abs(d.w-w)<=40&&Math.abs(d.h-h)<=40)return true;
+    }
+    return false;
+  }
+  function gxt2033Is1337TailCollage(x,item,roleCount){
+    if(!x||x.fallback2012||x.demoted2027||x.type==='cover')return false;
+    if(!(item?.source==='1337x'||item?.scope==='en'||is1337Media(item)))return false;
+    if(x.fourthLock224||isSheetOrDim2031(x))return true;
+    if(!(x.tail2027||!gxt2027Spare(x)))return false;
+    return roleCount>=4||!!x.tail2027;
   }
   function isSheetOrDim2031(x,list=[],roles=null){
     if(!x)return false;
@@ -2011,10 +2036,11 @@
     singles.sort((i,j)=>(list[i].sourceIndex221??i)-(list[j].sourceIndex221??j));
     const last=singles.at(-1),tail=list[last];
     const shots=unified&&tail?.type==='sample'&&!tail.demoted2027&&/screenshots?/i.test(tail.src)&&singles.every(i=>/screenshots?/i.test(list[i].src));
-    if(locked<0&&slots[3]<0&&singles.length>1&&tail.link&&!tail.fallback2012&&
+    // 2.0.33: a direct <img> tail (no <a> wrapper, so no link) still counts when it is an origin image.
+    if(locked<0&&slots[3]<0&&singles.length>1&&(tail.link||(!tail.fallback2012&&!tail.demoted2027))&&!tail.fallback2012&&!tail.demoted2027&&
        (shots||!tail.type&&gxt229ImageType(tail.src)==='unknown')&&(item.source==='1337x'||item.scope==='en'||is1337Media(item))){
       slots[3]=singles.pop();
-      if(shots)try{Object.defineProperty(tail,'tail2027',{value:true,configurable:true});}catch{}
+      try{Object.defineProperty(tail,'tail2027',{value:true,configurable:true});}catch{}
     }
     singles.push(...covers);
     for(let i=0;i<3;i++)if(slots[i]<0&&singles.length)slots[i]=singles.shift();
@@ -2048,10 +2074,11 @@
     let tailSheet=-1;
     const last=singles.at(-1),tail=list[last];
     const shots=unified&&tail?.type==='sample'&&!tail.demoted2027&&/screenshots?/i.test(tail.src)&&singles.every(i=>/screenshots?/i.test(list[i].src));
-    if(locked<0&&!sheets.length&&singles.length>1&&tail.link&&!tail.fallback2012&&
+    // 2.0.33: a direct <img> tail (no <a> wrapper, so no link) still counts when it is an origin image.
+    if(locked<0&&!sheets.length&&singles.length>1&&(tail.link||(!tail.fallback2012&&!tail.demoted2027))&&!tail.fallback2012&&!tail.demoted2027&&
        (shots||!tail.type&&gxt229ImageType(tail.src)==='unknown')&&(item.source==='1337x'||item.scope==='en'||is1337Media(item))){
       tailSheet=singles.pop();
-      if(shots)try{Object.defineProperty(tail,'tail2027',{value:true,configurable:true});}catch{}
+      try{Object.defineProperty(tail,'tail2027',{value:true,configurable:true});}catch{}
     }
     const collageSlot=locked>=0?locked:(sheets.length?sheets.shift():tailSheet);
     const hasCoverLead=covers.length>0;
@@ -2549,7 +2576,10 @@
     if(!base.length)return extra;
     if(!extra.length)return base;
     const roles=previewRoles221(base,item);
-    const hasSheet=roles[3]>=0&&isSheetOrDim2031(base[roles[3]],base,roles);
+    const disp2033=previewDisplayRoles2031(base,item);
+    const tail2033=disp2033.length?base[disp2033[disp2033.length-1]]:null;
+    const originTailSheet=!!tail2033&&!tail2033.fallback2012&&!tail2033.demoted2027&&tail2033.type!=='cover'&&(is1337Media(item)||item?.source==='1337x'||item?.scope==='en')&&(!!tail2033.tail2027||!!tail2033.fourthLock224);
+    const hasSheet=(roles[3]>=0&&isSheetOrDim2031(base[roles[3]],base,roles))||base.some(x=>x&&isSheetOrDim2031(x,base,disp2033))||originTailSheet;
     const allFour=roles.every(i=>i>=0);
     if(allFour&&hasSheet)return base;
     const isWest=is1337Media(item)||item?.scope==='en'||extra.some(x=>x?.fallback2012);
@@ -2582,7 +2612,8 @@
     if(!hasSheet&&extraSheets.length)pushOne(extraSheets.shift());
     let curRoles=previewRoles221(out,item);
     // 2.0.32: when origin already has a valid Slot 1, never push extraCovers (avoids duplicate Slot 5 cover).
-    const pool=hasLead?[...extraSingles,...extraSheets]:[...extraSingles,...extraCovers,...extraSheets];
+    // 2.0.33: origin already has a collage, so backfill may only fill missing singles.
+    const pool=hasLead?[...extraSingles,...(hasSheet?[]:extraSheets)]:[...extraSingles,...extraCovers,...(hasSheet?[]:extraSheets)];
     for(const cand of pool){
       if(out.length>=westCap)break;
       if(curRoles.filter(i=>i>=0).length>=4&&(hasSheet||isSheetOrDim2031(out[curRoles[3]],out,curRoles)))break;
@@ -15843,8 +15874,8 @@ function paintListTitles(candidates,region){
         if(loaded.ok&&!x.keep2027&&(gxt2027BadShape(img,x,images)||x.fallback2012&&fb2012TinyImage(img)))loaded={ok:false};
         if(loaded.ok){
           gxt2031RecordDim(x,img);
-        if(is1337Media(item)&&index===previewRoles221(images,item,dead2027)[3]&&(!x.type||x.tail2027)&&!gxt2027Spare(x)&&!isSheet206(x)&&gxt2031IsCollageByDim(img,images,index)){x.dimSheet2031=true;x.type='full';}
-        else if(is1337Media(item)&&index===previewRoles221(images,item,dead2027)[3]&&(!x.type||x.tail2027)&&!gxt2027Spare(x)&&!isSheet206(x)&&img.naturalHeight<=img.naturalWidth&&index>0){
+        if(is1337Media(item)&&index===previewRoles221(images,item,dead2027)[3]&&(!x.type||x.tail2027)&&(!gxt2027Spare(x)||x.tail2027)&&!isSheet206(x)&&!gxt2033IsPlainSingleByDim(img,images,index,previewDisplayRoles2031(images,item,dead2027))){x.dimSheet2031=true;x.type='full';}
+        else if(is1337Media(item)&&index===previewRoles221(images,item,dead2027)[3]&&(!x.type||x.tail2027)&&(!gxt2027Spare(x)||x.tail2027)&&!isSheet206(x)&&gxt2033IsPlainSingleByDim(img,images,index,previewDisplayRoles2031(images,item,dead2027))&&index>0){
             x.type='sample';x.demoted2027=true;try{delete x.tail2027;}catch{}
             if(dead2027.size){const next=gxt2027Next(images,item,dead2027);if(next>=0&&next!==index){dead2027.add(index);continue;}}
             else continue;
@@ -15969,14 +16000,24 @@ function paintListTitles(candidates,region){
     const last=recentPictures222.get(id),chosen=at(saved?.preferred);
     if(!explicit&&last?.mode===mode&&at(last.src)>=0)return at(last.src);
     if(!explicit&&chosen>=0)return chosen;
-    const roles=previewRoles221(list,item);
+    const roles=previewDisplayRoles2031(list,item);
+    const collage=(()=>{
+      if(!roles.length)return -1;
+      const locked=roles.find(i=>list[i]?.fourthLock224);
+      if(locked>=0)return locked;
+      const found=roles.find(i=>list[i]&&isSheetOrDim2031(list[i],list,roles));
+      if(found>=0)return found;
+      const last=list[roles[roles.length-1]];
+      if(last&&!last.demoted2027&&last.type!=='cover'&&(is1337Media(item)||item?.source==='1337x'||item?.scope==='en')&&(last.tail2027||(!gxt2027Spare(last)&&roles.length>=4)))return roles[roles.length-1];
+      return -1;
+    })();
     if(mode==='full'){
-      const full=gxt2027Spare(list[roles[3]])?list.findIndex(isSheet206):roles[3];
-      if(full>=0)return full;
+      if(collage>=0)return collage;
+      return roles[0]>=0?roles[0]:firstImage206(list,'single');
     }
-    if(chosen>=0&&roles[3]!==chosen)return chosen;
+    if(chosen>=0&&collage!==chosen)return chosen;
     const auto=at(saved?.auto222?.src);
-    if(auto>=0&&roles[3]!==auto&&!list.some(x=>x.type==='cover'))return auto;
+    if(auto>=0&&collage!==auto&&!list.some(x=>x.type==='cover'))return auto;
     return roles[0]>=0?roles[0]:firstImage206(list,mode);
   }
   function picture222(data,item){
@@ -16080,7 +16121,8 @@ function paintListTitles(candidates,region){
       const found=roles.findIndex(i=>list[i]&&isSheetOrDim2031(list[i],list,roles));
       if(found>=0)return found;
       const lastPos=roles.length-1,lastImg=list[roles[lastPos]];
-      if(roles.length>=2&&lastImg&&(lastImg.tail2027||(!gxt2027Spare(lastImg)&&is1337Media(item))))return lastPos;
+      // 2.0.33: a 2-3 image 1337x row is 「全片」 only when the tail is a conventional collage (tail2027).
+      if(lastImg&&!lastImg.demoted2027&&lastImg.type!=='cover'&&(is1337Media(item)||item.source==='1337x'||item.scope==='en')&&(lastImg.tail2027||(!gxt2027Spare(lastImg)&&roles.length>=4)))return lastPos;
       return -1;
     };
     const fullIndex=()=>{
@@ -16192,10 +16234,8 @@ function paintListTitles(candidates,region){
         gxt2031RecordDim(data,probe);
         if(pos0>=0&&typeof gxt2029SetSlotState==='function')gxt2029SetSlotState(item,pos0,'','显示成功');
         const lastRoleIdx=roles.length>=2?roles[roles.length-1]:-1;
-        if(numbered&&target===lastRoleIdx&&(!data.type||data.tail2027)&&!gxt2027Spare(data)&&!data.fourthLock224&&!isSheet206(data)){
-          if(gxt2031IsCollageByDim(probe,list,target,roles)){
-            data.dimSheet2031=true;data.type='full';
-          }else if(probe.naturalHeight<=probe.naturalWidth){
+        if(numbered&&target===lastRoleIdx&&(!data.type||data.tail2027)&&!data.fourthLock224&&!isSheet206(data)&&(!gxt2027Spare(data)||data.tail2027)){
+          if(gxt2033IsPlainSingleByDim(probe,list,target,roles)){
             data.type='sample';data.demoted2027=true;try{delete data.tail2027;}catch{}
             roles.splice(0,roles.length,...previewDisplayRoles2031(list,item,dead2027));syncSlotButtons();
             numbers.forEach((b,n)=>{b.disabled=roles[n]<0;b.style.opacity=b.disabled?'.35':'';b.title=b.disabled?'暂无图片':'';});
@@ -16203,6 +16243,7 @@ function paintListTitles(candidates,region){
             if(bar.manual221&&nextLast>=0&&nextLast!==index){request=null;void go(nextLast);return;}
             sync();return;
           }
+          data.dimSheet2031=true;data.type='full';
         }
         index=target;img.removeAttribute('srcset');img.removeAttribute('sizes');
         for(const source of img.closest('picture')?.querySelectorAll('source')||[])source.remove();
@@ -19604,12 +19645,20 @@ function paintListTitles(candidates,region){
           // 2.0.31: verify Slot 4 decoded dimensions before deciding whether it is already a collage.
           const probe=await picture222(slot4,item);
           if(signal?.aborted||!previewItemCurrent(item))return outcome;
-          if(probe&&gxt2031IsCollageByDim(probe,usable,roles[3],roles)){
-            slot4.dimSheet2031=true;slot4.type='full';
-          }else if(probe){
+          // 2.0.33: trust the origin 4th image unless it is clearly a plain 16:9 single frame.
+          // A failed/slow probe keeps the origin image and does not call xx0day.
+          const conventionalTail=!!slot4.tail2027||!gxt2027Spare(slot4);
+          if(!probe){
+            // Probe failed: keep the origin image. Do not start an xx0day lookup.
+            if(conventionalTail){slot4.dimSheet2031=true;slot4.type='full';}
+          }else if(gxt2033IsPlainSingleByDim(probe,usable,roles[3],roles)){
             needSheetOnly=true;
+            // Confirmed plain 16:9 tail is not the origin collage, so merge may accept an xx0day sheet.
+            slot4.type='sample';slot4.demoted2027=true;try{delete slot4.tail2027;}catch{}
+          }else if(conventionalTail){
+            slot4.dimSheet2031=true;slot4.type='full';
           }else{
-            needPartial=true;
+            needSheetOnly=true;
           }
         }
       }
@@ -20174,8 +20223,8 @@ function paintListTitles(candidates,region){
       }
     }
     if(loaded.ok)gxt2031RecordDim(picked,img);
-    if(loaded.ok&&start>0&&is1337Media(item)&&!isSheet206(picked)&&!gxt2027Spare(picked)&&!picked.fourthLock224&&start===previewRoles221(usable,item)[3]&&gxt2031IsCollageByDim(img,usable,start)){picked.dimSheet2031=true;picked.type='full';}
-    else if(loaded.ok&&start>0&&is1337Media(item)&&!isSheet206(picked)&&!gxt2027Spare(picked)&&!picked.fourthLock224&&img.naturalHeight<=img.naturalWidth&&start===previewRoles221(usable,item)[3]){
+    if(loaded.ok&&start>0&&is1337Media(item)&&!isSheet206(picked)&&(!gxt2027Spare(picked)||picked.tail2027)&&!picked.fourthLock224&&start===previewRoles221(usable,item)[3]&&!gxt2033IsPlainSingleByDim(img,usable,start,previewDisplayRoles2031(usable,item))){picked.dimSheet2031=true;picked.type='full';}
+    else if(loaded.ok&&start>0&&is1337Media(item)&&!isSheet206(picked)&&(!gxt2027Spare(picked)||picked.tail2027)&&!picked.fourthLock224&&gxt2033IsPlainSingleByDim(img,usable,start,previewDisplayRoles2031(usable,item))&&start===previewRoles221(usable,item)[3]){
       picked.type='sample';picked.demoted2027=true;try{delete picked.tail2027;}catch{}gallery.remove();
       return drawPreview(item,usable,revision,signal);
     }
