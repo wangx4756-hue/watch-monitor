@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 from perf204 import SETUP
 
 raw = Path('watch-monitor.user.js').read_text()
-assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw) and re.search(r'// @version\s+2\.0\.27-grok\n', raw)
+assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw) and re.search(r'// @version\s+2\.0\.28\n', raw)
 names = 'loadState,saveState,acquireLease,releaseLease,ensureJob,runScan,newJob,scopeEntries,failureKeys,coverageKeys,scanOverview,scanRequested,setWatchScanPaused,gxt223WatchMenu,openPanel,closePanel,downloadBackup,restoreBackupData,gxt252CloudSnapshot,previewCandidates,previewRoles221,gxt200PreviewControls,gxt201MountPreview,gxt201PreviewData,freshPreview,gxt2027Noise,gxt2027Origin,gxt2027SetStatus,gxt2027StatusText,gxt2027Mem,gxt2027Flush,gxt2027Remember,gxt2027MarkProvider,gxt2027AnySite,jvs2017MountReady,previewBackup222,restorePreview222,isSheet206,knownCoverUrl'
 cut = raw.rindex('})();')
 code = raw[:cut] + 'window.t={' + names + ',go:v=>{view=v;openPanel();},view:()=>view};' + raw[cut:]
@@ -254,6 +254,15 @@ with sync_playwright() as pw:
       o({src:'https://cf.javfree.me/q.jpg',source:'avsox',url:'https://blogjav.net/post/'},j),
       t.gxt2027AnySite(t.knownCoverUrl('carib 010125-001')),t.gxt2027AnySite(t.knownCoverUrl('1pondo 010125_001')),t.gxt2027AnySite(t.knownCoverUrl('pacopaco 010125_001'))]}""")
     assert res == ['xx0day.com','来源未知','JacquieEtMichelTV','来源未知','','JAVStore','来源未知','Blogjav','','','Blogjav','Caribbeancom','1Pondo','Pacopacomama'], res
+    # A newer native gallery can share the exact same file with an old provider.
+    assert ev("""()=>{const src='https://img.example.com/h1.jpg',it={url:'https://1337x.to/torrent/801/demo/',source:'1337x'};
+      const doc=new DOMParser().parseFromString('<div id="description"><img src="'+src+'"></div>','text/html');
+      return t.gxt2027Origin(t.previewCandidates(doc,it.url)[0],it)}""")== ''
+    assert ev("""()=>t.gxt2027Origin({src:'https://img.example.com/unattributed.jpg',url:'https://avsox.click/movies/x',source:'jvsunc'},
+      {url:'https://avsox.click/movies/x',source:'avsox'})""")=='来源未知'
+    # Back up before any new-version render stamps the legacy file.
+    old_origins=ev("t.previewBackup222()")
+    assert 'xx0day.com' in old_origins['gxt2027-origins']['1337x:800']['o'].values()
     ev(mount, [800, 'plain']); wait_note('补图 · xx0day.com ｜ 1/4')
     assert not any('/torrent/' in h for h in hits) and ev('gm.length') == 0
     assert ev("store['gxt201-preview:1337x:800'].preferred") == H+'h1.jpg'
