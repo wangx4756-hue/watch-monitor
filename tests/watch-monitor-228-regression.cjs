@@ -360,6 +360,16 @@ if(/@version\s+(?:1\.9\.(?:24[0123456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
   const low={status:'ready',res:480,value:rows[0].url,checkedAt:time-86400001};
   assert(call('gxt237Due',key,low));assert(!call('gxt237Due',key,{...low,res:1080}));assert(!call('gxt237Due',key,{...low,manualLocked:true}));
  });
+ await test('239 timestamp-less successful records wait one interval without repeated writes',()=>{
+  const key=call('gxt228Key',{...av,url:'https://avsox.shop/cn/movie/legacy239'},'magnet');
+  const slot='gxt236-resource:'+key;
+  gm.set(slot,{status:'ready',res:720,source:'btsow',value:'magnet:?xt=urn:btih:'+'2'.repeat(40)});
+  const current=call('gxt228Read',key),n=writes;
+  assert.equal(current.checkedAt,time);
+  assert(!call('gxt237Due',key,current));
+  assert(call('gxt237Due',key,call('gxt228Read',key),time+86400000));
+  assert.equal(writes,n);gm.delete(slot);
+ });
  await test('239 consecutive timeout cooling, probe, manual bypass, shared flight and parse failure',async()=>{
   const saved=ctx.fetchWithTimeout;let calls=0,ok=false;
   ctx.fetchWithTimeout=async url=>{calls++;if(!ok)throw new RequestError('timeout',url,'TIMEOUT');return {ok:true,text:JSON.stringify({success:true,results:[]})}};
@@ -424,8 +434,8 @@ if(/@version\s+(?:1\.9\.(?:24[123456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
   assert.equal(res.value,right);assert(res.candidateResults.some(x=>x.value===wrong&&x.state==='rejected'));
   const saved=call('gxt228Save',key,res);assert.equal(saved.value,right);assert.equal(call('gxt228Read',key).value,right);assert(call('gxt241Rejected',key,wrong));
  });
- await test('241 2GB unknown wins below 1080 even when known size unknown or less than 50 percent difference',()=>{
-  const large={source:'sukebei',res:0,sizeBytes:2000000000};for(const sizeBytes of [0,1800000000,2300000000])assert.equal(call('gxt240Pick',[large,{source:'btsow',res:720,sizeBytes}]).source,'sukebei');
+ await test('239 known 720 size supersedes old absolute 2GB shortcut, absence keeps existing fallback',()=>{
+  const large={source:'sukebei',res:0,sizeBytes:2000000000};for(const sizeBytes of [0,1800000000,2300000000])assert.equal(call('gxt240Pick',[large,{source:'btsow',res:720,sizeBytes}]).source,sizeBytes?'btsow':'sukebei');
   assert.equal(call('gxt240Pick',[large,{source:'btsow',res:1080,sizeBytes:800000000}]).res,1080);
  });
 }

@@ -11,9 +11,9 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.38\n", raw)
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.38-review/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.38-review/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.39\n", raw)
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.39-review/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.39-review/watch-monitor\.user\.js\n", raw)
 names = "gxt2027Noise,gxt2031IsSiteNoise,gxt2031TrackList,gxt2031SiteNoiseStore,previewRoles221,previewDisplayRoles2031,gxt2031IsCollageByDim,isSheetOrDim2031,gxt2029MergeSlots,knownOfficialStills,knownOfficialStillsSpec,jvs2017Resolve,gxt2027Origin,gxt2027AnySite,gxt200PreviewControls,jvs2017MountReady"
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={" + names + "};" + raw[cut:]
