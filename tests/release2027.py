@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 from perf204 import SETUP
 
 raw = Path('watch-monitor.user.js').read_text()
-assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw) and re.search(r'// @version\s+2\.0\.31-grok\n', raw)
+assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw) and re.search(r'// @version\s+2\.0\.32-grok\n', raw)
 names = 'loadState,saveState,acquireLease,releaseLease,ensureJob,runScan,newJob,scopeEntries,failureKeys,coverageKeys,scanOverview,scanRequested,setWatchScanPaused,gxt223WatchMenu,openPanel,closePanel,downloadBackup,restoreBackupData,gxt252CloudSnapshot,previewCandidates,previewRoles221,gxt200PreviewControls,gxt201MountPreview,gxt201PreviewData,freshPreview,gxt2027Noise,gxt2027Origin,gxt2027SetStatus,gxt2027StatusText,gxt2027Mem,gxt2027Flush,gxt2027Remember,gxt2027MarkProvider,gxt2027AnySite,jvs2017MountReady,previewBackup222,restorePreview222,isSheet206,knownCoverUrl'
 cut = raw.rindex('})();')
 code = raw[:cut] + 'window.t={' + names + ',go:v=>{view=v;openPanel();},view:()=>view};' + raw[cut:]
@@ -213,14 +213,14 @@ with sync_playwright() as pw:
       const l=[{src:H+'m1.jpg',type:'cover'},{src:H+'m2.jpg',type:'sample',fallback2012:true,fb2016Source:'xx0day-post'},{src:H+'m3.jpg',type:'sample',fallback2012:true,fb2016Source:'official-still'},{src:H+'m4.jpg',type:'full',origin2027:'Blogjav'},{src:H+'m5.jpg',type:'sample',origin2027:'JAVStore'},{src:H+'m6.jpg',type:'sample'}];
       const img=new Image();img.src=l[0].src;s.append(img);await img.decode();window.it=it;t.gxt200PreviewControls(it,l,s,img,null,undefined,0,false,true);}"""
     boot(); ev(mixed)
-    for n, txt in ((2,'补图 · xx0day.com'),(3,'补图 · JacquieEtMichelTV'),(4,'补图 · Blogjav'),(1,'')):
+    for n, txt in ((2,'补图 · xx0day.com'),(3,'补图 · JacquieEtMichelTV'),(6,'补图 · Blogjav'),(1,'')):
         p.click(f'#box [data-gxt-slot="{n}"]'); wait_note(txt)
     broken.add('m2.jpg'); ev("document.querySelector('#box [data-gxt200-preview-controls]').drop2027(new Set(['https://img.example.com/m2.jpg']))")
     p.click('#box [data-gxt-slot="2"]'); wait_note('补图 · JacquieEtMichelTV')
     p.click('#box [data-gxt-slot="3"]'); wait_note('补图 · JAVStore')
     broken.clear()
     ev("()=>{const bar=document.querySelector('#box [data-gxt200-preview-controls]');bar.images222.forEach(x=>{if(x.src.endsWith('m5.jpg'))x.fourthLock224=true});bar.syncRoles224();bar.selectSource('https://img.example.com/m5.jpg')}")
-    assert p.get_attribute('#box [data-gxt-slot="4"]','aria-pressed') == 'true'; wait_note('补图 · JAVStore')
+    assert p.get_attribute('#box [data-gxt-slot="5"]','aria-pressed') == 'true'; wait_note('补图 · JAVStore')
     ok('T3 per-image origin follows switching, failover and calibration')
 
     ev("()=>{t.gxt2027SetStatus(it,'none')}"); wait_note('补图 · JAVStore')

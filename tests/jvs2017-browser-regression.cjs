@@ -130,7 +130,7 @@ function response(raw,detailFetch=false){
    await shown(slot,cover);
    await click(row.locator('[data-jvs2017-mode="full"]'));await shown(slot,collage);
    await click(row.locator('[data-jvs2017-number="1"]'));await shown(slot,cover);
-   await click(row.locator('[data-jvs2017-number="4"]'));await shown(slot,collage);
+   await click(row.locator('[data-jvs2017-number]').last());await shown(slot,collage);
    await click(row.locator('[data-jvs2017-mode="single"]'));await shown(slot,cover);
    if(label.includes('AVSOX plain')){
      const actions=await row.locator('[data-gxt-115-main]').evaluate(el=>[...el.querySelectorAll('button,a')].map(n=>[n.innerText,n.offsetWidth,n.offsetHeight,n.getBoundingClientRect().top]).filter(x=>x[2]===38));
@@ -157,7 +157,7 @@ function response(raw,detailFetch=false){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.31-grok\b/);
+  assert.match(code,/\/\/ @version\s+2\.0\.32-grok\b/);
   assert.match(code,/^\/\/ @connect\s+blogjav\.net$/m);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
@@ -234,10 +234,14 @@ function response(raw,detailFetch=false){
   await num(4).waitFor();
   await page.waitForFunction(()=>!document.querySelector('#gxt-avsox-plain .gxt-open [data-jvs2017-number="3"]')?.disabled);
   assert(!imageRequests.some(u=>u.endsWith('/sample-1.jpg')||u.endsWith('/sample-2.jpg')),'AVSOX samples must load on demand');
-  for(const [n,file] of [[2,'sample-1.jpg'],[3,'sample-2.jpg'],[4,entries[1].collage],[1,'original.jpg']]){
+  for(const [n,file] of [[2,'sample-1.jpg'],[3,'sample-2.jpg']]){
    await num(n).click();
    await shown(box,img+file);
   }
+  await row.locator('[data-jvs2017-number]').last().click();
+  await shown(box,img+entries[1].collage);
+  await num(1).click();
+  await shown(box,img+'original.jpg');
   assert(!imageRequests.some(u=>/\/thumb\/sample|sample-2\.jpg\?width=100/.test(u)));
   console.log('PASS AVSOX API original poster, provider sample, no thumb requests and fixed slot order');
   await check(row,img+'original.jpg',img+entries[1].collage,'AVSOX plain list preserves original cover');
@@ -284,18 +288,19 @@ function response(raw,detailFetch=false){
   await row.locator('.gxt-avsox-title').click();
   row=await openRow('abc400');
   await shown(row.locator('[data-gxt229-native]'),img+'original.jpg');
-  await row.locator('[data-gxt-slot="4"][data-pic222="empty"]').waitFor({timeout:6000});
-  assert.equal(await row.locator('[data-gxt-slot][data-pic222="empty"]').count(),3);
+  await row.locator('[data-jvs2017-mode="full"][data-pic222="empty"]').waitFor({timeout:6000});
+  assert.equal(await row.locator('[data-gxt-slot]').count(),1);
+  assert.equal(await row.locator('[data-gxt-slot][data-pic222="empty"]').count(),0);
   assert.equal(await row.locator('[data-gxt2027-note]').textContent(),'未找到');
   assert(!imageRequests.some(u=>u===img+'thumb/only.jpg'));
   console.log('PASS AVSOX fills both missing originals from sheet provider, and leaves absent slots empty');
   await row.locator('.gxt-avsox-title').click();
   row=await openRow('abc500');
-  for(const [n,file] of [[2,'blog-still.jpg'],[4,'blog-sheet.jpg']]){
+  for(const [n,file] of [[2,'blog-still.jpg'],[3,'blog-sheet.jpg']]){
    await row.locator('[data-gxt-slot="'+n+'"]').click({timeout:6000});
    await shown(row.locator('[data-gxt229-native]'),img+file);
   }
-  assert.equal(await row.locator('[data-gxt-slot="3"]').getAttribute('data-pic222'),'retry');
+  assert.equal(await row.locator('[data-gxt-slot]').count(),3);
   assert.equal(await row.locator('[data-gxt2027-note]').textContent(),'补图 · Blogjav ｜ 搜索异常 · 3/4');
   console.log('PASS AVSOX recovers past stale misses and follows a thumbnail-free Blogjav result despite a JAVStore outage');
   async function openSpare(){
@@ -310,7 +315,7 @@ function response(raw,detailFetch=false){
   let fourth=row.locator('[data-gxt-slot="4"]');
   await fourth.click({timeout:6000});
   await shown(row.locator('[data-gxt229-native]'),img+'spare-3.jpg');
-  assert.equal(await fourth.getAttribute('data-gxt-fourth-type'),'sample');
+  assert.equal(await row.locator('[data-gxt-slot]').last().getAttribute('data-gxt-fourth-type'),'sample');
   await row.getByText('校准预览图',{exact:true}).click();
   const label=page.locator('#gxt-221-modal label').filter({has:page.locator('img[src="'+img+'spare-3.jpg"]')});
   await label.locator('input').check();
@@ -333,8 +338,8 @@ function response(raw,detailFetch=false){
   await ageMissingProvider();
   lateCollage=true;
   row=await openSpare();
-  fourth=row.locator('[data-gxt-slot="4"]');
-  await page.waitForFunction(()=>document.querySelector('[data-id="abc600"] [data-gxt-slot="4"]')?.dataset.gxtFourthType==='full');
+  fourth=row.locator('[data-gxt-slot]').last();
+  await page.waitForFunction(()=>{const s=[...document.querySelectorAll('[data-id="abc600"] [data-gxt-slot]')];return s.length&&s[s.length-1].dataset.gxtFourthType==='full';});
   await fourth.click();
   await shown(row.locator('[data-gxt229-native]'),img+'late-sheet.jpg');
   await page.evaluate(url=>{
@@ -346,15 +351,15 @@ function response(raw,detailFetch=false){
   await page.evaluate(m=>__jvsTest.mount([m]),spare);
   row=await openRow('abc600');
   await shown(row.locator('[data-gxt229-native]'),img+'spare-3.jpg');
-  assert.equal(await row.locator('[data-gxt-slot="4"]').getAttribute('data-gxt-fourth-type'),'sample');
+  assert.equal(await row.locator('[data-gxt-slot]').last().getAttribute('data-gxt-fourth-type'),'sample');
   console.log('PASS slot 4 official reserve, late sheet replacement and calibrated slot lock');
   await open('https://avsox.shop/cn/search/blocked');
   await page.waitForTimeout(300);
   await page.evaluate(m=>__jvsTest.mount([m]),blockedProvider);
   row=await openRow('abc650');
   await shown(row.locator('[data-gxt229-native]'),img+'original.jpg');
-  await row.locator('[data-gxt-slot="4"][data-pic222="retry"]').waitFor({timeout:7000});
-  assert.equal(await row.locator('[data-gxt-slot][data-pic222="retry"]').count(),3);
+  await row.locator('[data-jvs2017-mode="full"][data-pic222="retry"]').waitFor({timeout:7000});
+  assert.equal(await row.locator('[data-gxt-slot]').count(),1);
   assert.equal(await row.locator('[data-gxt2027-note]').textContent(),'搜索异常');
   console.log('PASS provider access error exposes retry without disturbing the original cover');
   const singular='https://avsox.shop/cn/movie/abc700';

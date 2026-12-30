@@ -11,9 +11,9 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.31-grok\n", raw)
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.31-grok/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.31-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.32-grok\n", raw)
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.32-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.32-grok/watch-monitor\.user\.js\n", raw)
 names = "gxt2027Noise,gxt2031IsSiteNoise,gxt2031TrackList,gxt2031SiteNoiseStore,previewRoles221,previewDisplayRoles2031,gxt2031IsCollageByDim,isSheetOrDim2031,gxt2029MergeSlots,knownOfficialStills,knownOfficialStillsSpec,jvs2017Resolve,gxt2027Origin,gxt2027AnySite,gxt200PreviewControls,jvs2017MountReady"
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={" + names + "};" + raw[cut:]
@@ -171,7 +171,7 @@ with sync_playwright() as pw:
     hits.clear()
     boot(url="https://1337x.to/sort-search/listing/time/desc/1/", mode="none")
     p.click("#gxt-title-mode")
-    for rid, exp_count in [(801, 4), (805, 5), (806, 6)]:
+    for rid, exp_count in [(801, 4), (805, 5), (806, 8)]:
         g = p.locator(f'[data-gxt-inline-preview="{rid}"]')
         g.locator("img").wait_for()
         slots = g.locator("[data-gxt-slot]")
@@ -179,11 +179,11 @@ with sync_playwright() as pw:
     # Extra slots 5 & 6 on row 806 must NOT have been preloaded
     g806 = p.locator('[data-gxt-inline-preview="806"]')
     r806 = ev("""()=>{const b=document.querySelector('[data-gxt-inline-preview="806"] [data-gxt200-preview-controls]');return b.roles2027().map(i=>i<0?"":b.images222[i].src);}""")
-    slot5_src, slot6_src = r806[4], r806[5]
-    assert slot5_src not in hits and slot6_src not in hits, (slot5_src, slot6_src, hits)
-    assert slot6_src.endswith("/e7.jpg") or slot6_src.endswith("/e8.jpg"), r806
-    g806.locator('[data-gxt-slot="6"]').click()
-    p.wait_for_function("""src=>document.querySelector('[data-gxt-inline-preview="806"] img')?.src===src""", arg=slot6_src)
+    slot5_src, slot6_src, slot7_src, slot8_src = r806[4], r806[5], r806[6], r806[7]
+    assert slot5_src not in hits and slot6_src not in hits and slot7_src not in hits, (slot5_src, slot6_src, slot7_src, hits)
+    assert slot8_src.endswith("/e8.jpg"), r806
+    g806.locator('[data-gxt-slot="8"]').click()
+    p.wait_for_function("""src=>document.querySelector('[data-gxt-inline-preview="806"] img')?.src===src""", arg=slot8_src)
     ok("T2 dynamic slot buttons 4/5/6 (max 6) with lazy load on demand")
 
     # T3a: Dimension-aware Slot 4 collage protection (tall 800x1400 & grid 2000x1500 generic names -> ZERO backfill)
