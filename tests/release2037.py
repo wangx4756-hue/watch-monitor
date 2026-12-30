@@ -67,7 +67,7 @@ with sync_playwright() as pw:
     p.route("**/*", serve)
     p.on("pageerror", lambda e: errors.append(str(e)))
 
-    def boot():
+    def boot(direct=False):
         p.goto("https://1337x.to/sort-search/listing/time/desc/1/")
         p.evaluate(SETUP, 0)
         p.evaluate("""html=>{window.gm=[];window.GM_xmlhttpRequest=o=>{gm.push(o.url);
@@ -75,9 +75,18 @@ with sync_playwright() as pw:
           return {abort(){}};};}""", VIEWER_HTML)
         p.add_script_tag(content=code)
         p.wait_for_function("!!window.t")
+        # The legacy scenario requires an existing original gallery. Seed it with
+        # automatic supplements switched off, then restore the normal setting.
+        if title==JETM:
+            if direct:
+                p.evaluate("""t.configure({key:'direct'},[{src:'https://img.example.com/jetm_cover.jpg',type:'cover',fallback2012:true,fb2019Four:true}])""")
+            else:
+                p.evaluate("store.gxt_watch_state_v2.autoBackfill=false")
         p.click("#gxt-title-mode")
         p.locator('[data-gxt-inline-preview="801"] img').wait_for()
         p.wait_for_timeout(300)
+        if title==JETM and not direct:
+            p.evaluate("store.gxt_watch_state_v2.autoBackfill=true")
 
     RUN = r"""async options=>{
       const row=[...document.querySelectorAll('tr')].find(r=>[...r.querySelectorAll('a')].some(x=>(x.getAttribute('href')||x.getAttribute('data-gxt-href')||'').includes('/torrent/801/')));
@@ -123,6 +132,10 @@ with sync_playwright() as pw:
     expected = ["https://img.example.com/jetm_cover.jpg", "https://img.example.com/jetm_still1.jpg",
                 "https://img.example.com/jetm_still2.jpg", "https://xx0day.com/jetm_collage.jpg"]
 
+    boot(direct=True)
+    assert p.locator('[data-gxt-inline-preview="801"] img').first.get_attribute('src')==expected[0]
+    assert p.evaluate("lookups2037===1&&!gm.some(x=>x.includes('imagevenue.com'))")
+    print('PASS JetM direct list uses one supplement lookup and no ImageVenue request')
     for count in (2, 4):
         boot()
         r = p.evaluate(RUN, {"count": count})
