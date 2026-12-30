@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.41
+// @version      2.0.42
+// 2.0.42 修复任务提示卡住，改为上移的无框红字。
 // 2.0.41 单行关注卡、日期和日区图片证据核对、JetM.TV 直接补图、可见任务状态与验证记录。
 // 2.0.40 基于 038 的读图与补图，修复日区图片串台、签名占位图、按钮缩放、停扫排版及候选种子日期。保留 039 找种、画质追踪及验证暂停。
 // 2.0.38 找图结束状态与手动重查、图链合并及渐进显示、日区补图和历史缓存交叉核验。
@@ -88,8 +89,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.41-review/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.41-review/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.42-review/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.42-review/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -225,12 +226,12 @@
     const bottom=(v?.offsetTop||0)+(v?.height||innerHeight);
     const y=bar&&!bar.hidden&&getComputedStyle(bar).visibility!=='hidden'?bar.getBoundingClientRect().top:bottom-14/z;
     badge241.style.left=((v?.offsetLeft||0)+w/2)+'px';
-    badge241.style.top=(Math.min(bottom-12/z,y)-5/z)+'px';
+    badge241.style.top=(Math.min(bottom-12/z,y)-19/z)+'px';
     badge241.style.maxWidth=(w*z-24)+'px';
     badge241.style.transform='translate(-50%,-100%) scale('+(1/z)+')';
   }
   function paint241(){
-    clearTimeout(clock241);
+    clearTimeout(clock241);clock241=null;
     if(paused239||document.hidden)return;
     const now=Date.now(),active=[...live241].sort((a,b)=>b.rank-a.rank||b.at-a.at);
     const describe=x=>x.name+' · '+Math.floor((now-x.at)/1000)+'秒';
@@ -241,7 +242,7 @@
     }
     if(message&&!badge241){
       badge241=document.createElement('button');badge241.id='gxt-progress241';badge241.type='button';
-      badge241.style.cssText='position:fixed!important;z-index:2147483647!important;transform-origin:bottom left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 13px/22px system-ui;color:#244636;background:#f4fcf7f2;border:1px solid #dcefe2;border-radius:14px;padding:2px 10px;margin:0;min-height:28px;width:max-content;cursor:pointer';
+      badge241.style.cssText='position:fixed!important;z-index:2147483647!important;transform-origin:bottom left;white-space:normal!important;overflow-wrap:anywhere;text-align:center;font:600 13px/18px system-ui;color:#E53935!important;background:transparent!important;border:0!important;box-shadow:none!important;appearance:none;padding:0 3px;margin:0;min-height:28px;height:auto;box-sizing:border-box;width:max-content;cursor:pointer';
       badge241.onclick=()=>{
         until241=0;
         const {box}=gxt230Dialog('当前任务与最近记录');
@@ -255,18 +256,23 @@
       if(badge241.textContent!==message)badge241.textContent=message;
       if(message)place241();
     }
-    if(active.length||message&&until241!==Infinity)clock241=setTimeout(paint241,1000);
+    if(active.length)clock241=setTimeout(paint241,1000);
+    else if(message)clock241=setTimeout(paint241,until241-now);
   }
   function task241(name,rank=1){
+    // A completed notice must not delay or reappear after the next operation.
+    const idle=!live241.size;
+    if(idle){until241=0;clearTimeout(clock241);clock241=null;}
     const task={name,rank,at:Date.now()};live241.add(task);
+    if(idle&&badge241&&!badge241.hidden)paint241();
     if(!clock241)clock241=setTimeout(paint241,220);
     const end=(result='完成',bad=false)=>{
       if(!live241.delete(task))return;
       const ms=Date.now()-task.at;
       record241(task.name+' · '+result+' · '+ms+'ms');
-      if(bad||until241!==Infinity&&ms>=800){
+      if(bad||ms>=800){
         notice241=task.name+' · '+result;
-        until241=bad?Infinity:Date.now()+1300;
+        until241=Date.now()+(bad?4000:1300);
       }
       if(!live241.size||bad)paint241();
     };
