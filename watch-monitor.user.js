@@ -965,9 +965,24 @@
   }
   // Missing metadata is neutral. Only compare like-for-like explicit cast/label
   // fields or substantial titles in the same language.
+  function dateConflict241(item,label){
+    const own=[item.code,item.title?.textContent||item.title].filter(Boolean).join(' ');
+    const a=own.match(/(?:^|\D)(\d{6})([-_])(\d{2,3})(?!\d)/);
+    if(!a)return false;
+    const b=String(label||'').match(/(?:^|\D)(\d{6})([-_])(\d{2,3})(?!\d)/);
+    if(!b||a[1]!==b[1]||a[3]!==b[3])return false;
+    const left=jvs2017Studio([item.jvsStudio,item.studio,item.maker,own].join(' ')),right=jvs2017Studio(label);
+    if(left&&right)return left!==right;
+    if(a[2]===b[2])return false;
+    // A different separator alone is not a reason to reject a title match.
+    const terms=t=>String(t).toLowerCase().replace(/\d{6}[-_]\d+|20\d\d-\d\d-\d\d|\d+p/g,' ').match(/[ぁ-ヿ一-龯]{2,}|[a-z]{4,}/g)||[];
+    const x=terms(own),y=terms(label);
+    return x.join('').length>=6&&y.join('').length>=6&&!x.some(w=>y.some(v=>w===v||w.includes(v)||v.includes(w)));
+  }
   function jpConflict238(item,title,code){
     const own=String(item.title?.textContent||item.title||'');
     const other=String(title||'');
+    if(dateConflict241(item,other))return true;
     const studio=jvs2017Studio([item.jvsStudio,item.studio,item.maker,own].filter(Boolean).join(' '));
     const got=jvs2017Studio(other);
     if(studio==='conflict'||got==='conflict'||studio&&got&&studio!==got)return true;
@@ -1038,7 +1053,8 @@
           /^[a-z]{2,10}[-_]\d{3,5}(?:[-_./]|$)/i.test(file))return true;
       }
       if(code.kind==='date'){
-        const studio=item.jvsStudio||jvs2017ItemStudio(item),got=jvs2017Studio(file);
+        const studio=item.jvsStudio||jvs2017ItemStudio(item),got=jvs2017Studio(u.hostname+' '+path);
+        if(!studio&&got==='caribbeancom'&&code.code.includes('_'))return true;
         if(studio&&got&&studio!==got)return true;
       }
     }
@@ -1196,7 +1212,7 @@
     const namedStudio=jvs2017Studio([item.studio,item.maker,item.title?.textContent||item.title].filter(Boolean).join(' '));
     if(studio==='conflict'||namedStudio==='conflict'||code.kind==='date'&&studio&&namedStudio&&studio!==namedStudio)return null;
     const legacy='avsox-original223|'+code.key+'|'+studio;
-    const key=code.kind==='date'&&!studio?legacy+'|'+(id||encodeURIComponent(jvs2017Norm(item.title))):legacy;
+    const key=code.kind==='date'&&!studio?legacy+'|'+(id||encodeURIComponent(jvs2017Norm(item.title?.textContent||item.title))):legacy;
     let cached=jvs2017CacheGet(key);
     if(cached){
       const probe={...item,code:item.code||code?.code||'',title:String(item.title?.textContent||item.title||''),jvsStudio:studio||item.jvsStudio||''};
@@ -5367,7 +5383,7 @@
     return cross.samePerson&&cross.sameDate&&gxt239StrongTitle(a,b,true);
   }
   function gxt243HardConflict(item,row,cross=gxt239CrossEvidence(item,row),a=gxt228Identity(item),b=gxt228Identity({...row,region:gxt228Region(item)})){
-    if(cross.personConflict||cross.dateConflict)return true;
+    if(cross.personConflict||cross.dateConflict||typeof dateConflict241==='function'&&dateConflict241(item,row.title))return true;
     if(a&&b&&a.kind!=='title'&&b.kind!=='title'&&(a.kind!==b.kind||a.id!==b.id))return true;
     const pa=gxt239PublisherInfo(item.title),pb=gxt239PublisherInfo(row.title);
     return !!(pa.conflict||pb.conflict||pa.brand&&pb.brand&&pa.brand!==pb.brand||gxt243Volume(item.title)&&gxt243Volume(row.title)&&gxt243Volume(item.title)!==gxt243Volume(row.title));
@@ -13706,9 +13722,9 @@ function paintListTitles(candidates,region){
     if(typeof requestAnimationFrame==='function')gxt251HydrateFrame=requestAnimationFrame(()=>{if(epoch===gxt251RenderEpoch&&!done){clearTimeout(gxt251HydrateTimer);gxt251HydrateTimer=setTimeout(run,0);}});
   }
   function publicationTime(item){
-    const raw=String(item.date||'').trim();
+    const raw=String(item.date||item.releaseDate||'').trim();
     if(/(?:更新|修改|浏览|抓取|扫描|入库|updated|modified|last seen)/i.test(raw))return NaN;
-    const day=monitorDay(raw);
+    const day=monitorDay(raw.replace(/[\u00a0\u202f]/g,' ').replace(/(\d)(am|pm)(?=[A-Z])/i,'$1$2 '));
     if(!day)return NaN;
     const time=raw.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i);
     if(/T\d\d:\d\d/.test(raw))return Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(raw)?raw:raw+'+08:00');
@@ -14162,6 +14178,17 @@ function paintListTitles(candidates,region){
     out.unparsedRows=rows.length-out.length;
     return out;
   }
+  // Resolve relative site timestamps only at acquisition. Never re-age old rows on each render.
+  function posted241(cell,now=Date.now()){
+    const raw=cell?.textContent?.trim()||'';
+    const time=cell?.querySelector?.('time,[data-timestamp]')||cell;
+    const stamp=time?.getAttribute?.('data-timestamp')||time?.getAttribute?.('datetime')||cell?.getAttribute?.('title')||'';
+    if(/^(?:\d{10}|\d{13})$/.test(stamp))return new Date(+stamp*(stamp.length===10?1000:1)).toISOString();
+    if(/^(?:19|20)\d\d[-/]\d\d?[-/]\d\d?/.test(stamp))return stamp;
+    const m=raw.match(/^(\d+)\s*(min(?:ute)?|hour|hr|day|week|sec(?:ond)?)s?\s+ago$/i);
+    if(m&&+m[1]<10000)return new Date(now-Number(m[1])*({m:60,h:3600,d:86400,w:604800,s:1})[m[2][0].toLowerCase()]*1000).toISOString();
+    return raw;
+  }
   function parse1337(doc,base){
     return parseList(doc,'table.table-list tbody tr',row=>{
       const a=row.querySelector('td.name a[href*="/torrent/"]')||row.querySelector('a[href*="/torrent/"]');
@@ -14170,7 +14197,7 @@ function paintListTitles(candidates,region){
       const id=u.pathname.match(/^\/torrent\/(\d+)(?:\/|$)/)?.[1];
       if(!id||u.hostname!==new URL(base).hostname||!/^https?:$/.test(u.protocol))return null;
       return {source:'1337x',id,title:(a.textContent||'').trim(),url:u.href,
-        seeds:(row.querySelector('td.seeds')?.textContent||'').trim(),size:(row.querySelector('td.size')?.textContent||'').trim(),date:(row.querySelector('td.coll-date')?.textContent||'').trim()};
+        seeds:(row.querySelector('td.seeds')?.textContent||'').trim(),size:(row.querySelector('td.size')?.textContent||'').trim(),date:posted241(row.querySelector('td.coll-date'))};
     },'1337x');
   }
   function avsoxFeedNext(url,page){
@@ -14765,7 +14792,7 @@ function paintListTitles(candidates,region){
     const raw=String(value||'').trim().replace(/^\d{1,2}:\d{2}\s*(?:am|pm)?\s+/i,'');
     const plain=calendarDay(raw);if(plain)return plain;
     // Accept complete English month/day/year dates, never infer a year for a partial date.
-    const m=raw.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+['’]?(\d{2}|\d{4})(?:\s|$)/i);
+    const m=raw.replace(/(\d)(am|pm)(?=[A-Z])/i,'$1$2 ').replace(/^\d{1,2}:\d{2}\s*(?:am|pm)?\s+/i,'').match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?[,]?\s+['’]?(\d{2}|\d{4})(?:\s|$)/i);
     if(!m)return '';
     const month=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[1].slice(0,3).toLowerCase())+1;
     return month?calendarDay((m[3].length===2?'20'+m[3]:m[3])+'-'+month+'-'+m[2]):'';
@@ -16853,13 +16880,31 @@ function paintListTitles(candidates,region){
     const dropped=gxt2035Dropped.get(gxt201PreviewIdentity(item));
     return !!dropped&&dropped.has(x.src)&&gxt2035Preferred(item)!==x.src;
   }
+  // Local downsample only for a suspected standalone signature. No extra image request.
+  function signature241(img){
+    try{
+      const c=document.createElement('canvas');c.width=32;c.height=18;
+      const ctx=c.getContext('2d');ctx.drawImage(img,0,0,32,18);
+      const p=ctx.getImageData(0,0,32,18).data;
+      let blank=0,red=0,ink=0;
+      for(let i=0;i<p.length;i+=4){
+        const x=(i/4)%32,y=Math.floor(i/128);
+        if(x<9||x>22){if(p[i+3]<20||Math.min(p[i],p[i+1],p[i+2])>235)blank++;}
+        else if(y<13&&p[i]>135&&p[i+1]<115&&p[i+2]<100)red++;
+        else if(y>=13&&Math.max(p[i],p[i+1],p[i+2])<150)ink++;
+      }
+      return blank>=315&&red>24&&ink>=3;
+    }catch{return false;}
+  }
   function gxt2035Replacement(item,list,roles,target,pic,skip=null){
     if(!item||!pic||!is1337Media(item))return -1;
     const active=(roles||[]).filter(i=>i>=0&&list[i]?.src&&!(skip&&skip.has(i)));
     if(active.length<5||active[0]!==target)return -1;
     const x=list[target],w=pic.naturalWidth||0,h=pic.naturalHeight||0;
     if(!x||x.keep2027||x.fourthLock224||x.fallback2012||isSheet206(x)||x.dimSheet2031)return -1;
-    if(!(w>0&&h>0&&Math.max(w,h)<=450))return -1;
+    const signature=/\bghostfreakxx\b/i.test([item.uploader,item.title?.textContent||item.title].join(' '))&&
+      w>=240&&w<=1100&&h>=160&&Math.abs(w/h-1.78)<0.07&&active.length===5;
+    if(!(w>0&&h>0&&(Math.max(w,h)<=450||signature&&signature241(pic))))return -1;
     // A full image that merely fell back to its own thumbnail is still an original slot.
     const displayed=pic.getAttribute?.('src')||pic.src||'';
     if(x.thumb&&x.thumb!==x.src&&(displayed===x.thumb||pic.currentSrc===x.thumb))return -1;
@@ -17007,6 +17052,7 @@ function paintListTitles(candidates,region){
           // Replace only when another valid candidate is available; otherwise try single-slot repair or keep retryable.
           const pos=roles.indexOf(target);
           if(pos>=0&&typeof gxt2029SetSlotState==='function')gxt2029SetSlotState(item,pos,'图片加载失败',data.src);
+          if(!probe&&data.fallback2012){request=null;return;}
           if(pos>=0&&!data.fourthLock224){
             dead2027.add(target);
             const next=previewDisplayRoles2031(list,item,dead2027);
@@ -23279,23 +23325,14 @@ html.gxt-ui-219 form:has(:is(input[type="search"],input[name="q"]:not([type="hid
   html.gxt-ui-219 #gxt-root .gxt-nav button{font-size:11px!important}
   html.gxt-ui-219 #gxt-root .gxt-name-row .gxt-item-meta{max-width:54%}
 }
-/* Reserve one control row for watch lists containing paused entries. */
-html.gxt-ui-219 #gxt-root :has(>.gxt-watch240 [data-scan-paused])>.gxt-watch240 .gxt-item-meta{
-  flex-wrap:nowrap!important;max-width:100%!important;min-width:0;align-items:center!important;
-}
+/* Keep the watch actions on the title line, including paused entries. */
+html.gxt-ui-219.gxt-ui-219 #gxt-root .gxt-watch240{flex-wrap:nowrap!important;min-height:52px;gap:4px!important}
+html.gxt-ui-219.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-title{min-width:0;flex:1 1 0;white-space:nowrap!important;text-overflow:ellipsis!important;overflow:hidden!important}
+html.gxt-ui-219.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-meta{flex-wrap:nowrap!important;max-width:78%!important;flex:0 1 auto;min-width:0;align-items:center!important}
 html.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-meta>*{white-space:nowrap!important;flex:none}
-@media(max-width:520px){
-  html.gxt-ui-219 #gxt-root :has(>.gxt-watch240 [data-scan-paused])>.gxt-watch240{
-    display:grid!important;grid-template-columns:auto minmax(0,1fr);grid-template-rows:32px auto;align-items:center;
-  }
-  html.gxt-ui-219 #gxt-root :has(>.gxt-watch240 [data-scan-paused])>.gxt-watch240 .gxt-item-title{
-    grid-column:2;white-space:nowrap!important;text-overflow:ellipsis!important;
-  }
-  html.gxt-ui-219 #gxt-root :has(>.gxt-watch240 [data-scan-paused])>.gxt-watch240 .gxt-item-title:first-child{grid-column:1/-1}
-  html.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-meta{grid-column:1/-1}
-  html.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-meta .gxt-pill{padding-inline:4px!important}
-  html.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-meta .gxt-pill:not([data-scan-paused]){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-}
+html.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-meta .gxt-pill{padding-inline:3px!important}
+html.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-meta .gxt-pill:not([data-scan-paused]){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+html.gxt-ui-219 #gxt-root .gxt-watch240 .gxt-item-meta button{padding-inline:6px!important}
 /* Use the same live 115 node and handlers throughout replacements. Reports span the next row. */
 html.gxt-ui-219 :is(#gxt-root,#gxt-avsox-plain,#gxt-avsox-own,body) :is([data-primary222],[data-gxt-115-main]):has(>[data-gxt-rescue-toggle],>[data-action="toggle-rescue"]){
   display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;align-items:center!important;gap:6px!important;
