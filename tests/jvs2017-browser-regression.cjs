@@ -338,6 +338,8 @@ function response(raw,detailFetch=false){
   await ageMissingProvider();
   lateCollage=true;
   row=await openSpare();
+  assert.equal(await row.locator("[data-gxt-slot]").last().getAttribute("data-gxt-fourth-type"),"sample");
+  await row.locator("[data-picture-retry]").click({timeout:6000});
   fourth=row.locator('[data-gxt-slot]').last();
   await page.waitForFunction(()=>{const s=[...document.querySelectorAll('[data-id="abc600"] [data-gxt-slot]')];return s.length&&s[s.length-1].dataset.gxtFourthType==='full';});
   await fourth.click();

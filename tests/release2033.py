@@ -263,15 +263,16 @@ with sync_playwright() as pw:
     assert not any("xx0day.com" in u for u in gm), gm
     ok("failed slot-4 probe does not trigger xx0day backfill")
 
-    # plain 1920x1080 slot 4 still looks up xx0day collage
+    # plain 1920x1080 slot 4 is a valid fallback
     rows.clear(); rows[903] = 1
     boot(url="https://1337x.to/sort-search/listing/time/desc/1/")
     p.click("#gxt-title-mode")
     p.locator('[data-gxt-inline-preview="903"] img').wait_for()
-    p.wait_for_function("""()=>{const b=document.querySelector('[data-gxt-inline-preview="903"] [data-gxt200-preview-controls]');return b&&b.images222.some(x=>x.src.endsWith("/bf_collage.jpg"));}""")
+    p.wait_for_timeout(500)
+    assert not any("xx0day.com" in u for u in ev("()=>gm"))
     s903 = ev("""()=>{const b=document.querySelector('[data-gxt-inline-preview="903"] [data-gxt200-preview-controls]');return b.roles2027().map(i=>i<0?null:b.images222[i].src);}""")
-    assert any(s and s.endswith("/bf_collage.jpg") for s in s903), s903
-    ok("1337x plain 1920x1080 slot 4 still triggers sheet-only xx0day collage lookup")
+    assert len(s903)==4 and s903[-1].endswith("s_tail.jpg"), s903
+    ok("1337x plain 1920x1080 slot 4 does not require external lookup")
 
     # direct img tail in browser
     rows.clear(); rows[904] = 1

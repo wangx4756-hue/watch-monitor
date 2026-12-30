@@ -177,20 +177,20 @@ with sync_playwright() as pw:
     hits.clear()
     boot(url="https://1337x.to/sort-search/listing/time/desc/1/", mode="none")
     p.click("#gxt-title-mode")
-    for rid, exp_count in [(801, 4), (805, 5), (806, 8)]:
+    for rid, exp_count in [(801, 4), (805, 4), (806, 4)]:
         g = p.locator(f'[data-gxt-inline-preview="{rid}"]')
         g.locator("img").wait_for()
         slots = g.locator("[data-gxt-slot]")
         assert slots.count() == exp_count, f"row {rid}: expected {exp_count} slots, got {slots.count()}"
     # Extra slots 5 & 6 on row 806 must NOT have been preloaded
     g806 = p.locator('[data-gxt-inline-preview="806"]')
-    r806 = ev("""()=>{const b=document.querySelector('[data-gxt-inline-preview="806"] [data-gxt200-preview-controls]');return b.roles2027().map(i=>i<0?"":b.images222[i].src);}""")
+    r806 = ev("""()=>{const b=document.querySelector('[data-gxt-inline-preview="806"] [data-gxt200-preview-controls]');return b.images222.map(x=>x.src);}""")
     slot5_src, slot6_src, slot7_src, slot8_src = r806[4], r806[5], r806[6], r806[7]
     assert slot5_src not in hits and slot6_src not in hits and slot7_src not in hits, (slot5_src, slot6_src, slot7_src, hits)
     assert slot8_src.endswith("/e8.jpg"), r806
-    g806.locator('[data-gxt-slot="8"]').click()
+    g806.locator('[data-gxt-slot="4"]').click()
     p.wait_for_function("""src=>document.querySelector('[data-gxt-inline-preview="806"] img')?.src===src""", arg=slot8_src)
-    ok("T2 dynamic slot buttons 4/5/6 (max 6) with lazy load on demand")
+    ok("T2 4 slots retaining 8 source candidates with lazy load on demand")
 
     # T3a: Dimension-aware Slot 4 collage protection (tall 800x1400 & grid 2000x1500 generic names -> ZERO backfill)
     rows.clear(); rows[801] = 1; rows[802] = 1
@@ -204,7 +204,7 @@ with sync_playwright() as pw:
     assert not any("xx0day.com" in u for u in gm_calls), gm_calls
     ok("T3a generic-named tall & grid Slot 4 collages kept with ZERO xx0day backfill")
 
-    # T3b: Ordinary single-still Slot 4 -> keeps original when xx0day has only singles; upgrades when xx0day has true collage
+    # T3b: Ordinary single-still Slot 4 -> keeps original when xx0day has only singles; keeps complete origin without extra lookups
     rows.clear(); rows[803] = 1
     boot(url="https://1337x.to/sort-search/listing/time/desc/1/", mode="singles-only")
     p.click("#gxt-title-mode")
@@ -218,10 +218,11 @@ with sync_playwright() as pw:
     boot(url="https://1337x.to/sort-search/listing/time/desc/1/", mode="with-collage")
     p.click("#gxt-title-mode")
     p.locator('[data-gxt-inline-preview="804"] img').wait_for()
-    p.wait_for_function("""()=>{const b=document.querySelector('[data-gxt-inline-preview="804"] [data-gxt200-preview-controls]');return b&&b.images222.some(x=>x.src.endsWith("/bf_collage.jpg"));}""")
+    p.wait_for_timeout(500)
+    assert not any("xx0day.com" in u for u in ev("()=>gm"))
     s804 = ev("""()=>{const b=document.querySelector('[data-gxt-inline-preview="804"] [data-gxt200-preview-controls]');return b.roles2027().slice(0,4).map(i=>i<0?null:b.images222[i].src);}""")
-    assert s804[0].endswith("/t3_01.jpg") and s804[1].endswith("/t3_02.jpg") and s804[2].endswith("/t3_03.jpg") and s804[3].endswith("/bf_collage.jpg"), s804
-    ok("T3c ordinary Slot 4 upgraded to true xx0day collage while keeping original Slots 1-3")
+    assert s804[0].endswith("/t3_01.jpg") and s804[1].endswith("/t3_02.jpg") and s804[2].endswith("/t3_03.jpg") and s804[3].endswith("/04_still.jpg"), s804
+    ok("T3c complete origin retained with zero secondary queries")
 
     # T4: JP uncensored official public sample stills for missing AVSOX Slot 2/3 (4 studios + no overwrite when origin has stills)
     boot(url="https://avsox.click/", mode="none")

@@ -213,14 +213,14 @@ with sync_playwright() as pw:
       const l=[{src:H+'m1.jpg',type:'cover'},{src:H+'m2.jpg',type:'sample',fallback2012:true,fb2016Source:'xx0day-post'},{src:H+'m3.jpg',type:'sample',fallback2012:true,fb2016Source:'official-still'},{src:H+'m4.jpg',type:'full',origin2027:'Blogjav'},{src:H+'m5.jpg',type:'sample',origin2027:'JAVStore'},{src:H+'m6.jpg',type:'sample'}];
       const img=new Image();img.src=l[0].src;s.append(img);await img.decode();window.it=it;t.gxt200PreviewControls(it,l,s,img,null,undefined,0,false,true);}"""
     boot(); ev(mixed)
-    for n, txt in ((2,'补图 · xx0day.com'),(3,'补图 · JacquieEtMichelTV'),(6,'补图 · Blogjav'),(1,'')):
+    for n, txt in ((2,'补图 · xx0day.com'),(3,'补图 · JacquieEtMichelTV'),(4,'补图 · Blogjav'),(1,'')):
         p.click(f'#box [data-gxt-slot="{n}"]'); wait_note(txt)
     broken.add('m2.jpg'); ev("document.querySelector('#box [data-gxt200-preview-controls]').drop2027(new Set(['https://img.example.com/m2.jpg']))")
     p.click('#box [data-gxt-slot="2"]'); wait_note('补图 · JacquieEtMichelTV')
     p.click('#box [data-gxt-slot="3"]'); wait_note('补图 · JAVStore')
     broken.clear()
     ev("()=>{const bar=document.querySelector('#box [data-gxt200-preview-controls]');bar.images222.forEach(x=>{if(x.src.endsWith('m5.jpg'))x.fourthLock224=true});bar.syncRoles224();bar.selectSource('https://img.example.com/m5.jpg')}")
-    assert p.get_attribute('#box [data-gxt-slot="5"]','aria-pressed') == 'true'; wait_note('补图 · JAVStore')
+    assert p.get_attribute('#box [data-gxt-slot="4"]','aria-pressed') == 'true'; wait_note('补图 · JAVStore')
     ok('T3 per-image origin follows switching, failover and calibration')
 
     ev("()=>{t.gxt2027SetStatus(it,'none')}"); wait_note('补图 · JAVStore')

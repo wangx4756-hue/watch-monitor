@@ -152,23 +152,23 @@ with sync_playwright() as pw:
             {"src": H + "off_04.jpg", "type": "sample", "officialSample224": True, "origin2027": "1Pondo"},
         ],
     )
-    assert r6["labels"] == ["1", "2", "3", "4", "5", "6"] and r6["disabledCount"] == 0, r6
+    assert r6["labels"] == ["1", "2", "3", "4"] and r6["disabledCount"] == 0, r6
     assert r6["roles"][0].endswith("av_cover.jpg")
-    assert r6["roles"][5].endswith("jvs_sheet.jpg"), r6
+    assert r6["roles"][3].endswith("jvs_sheet.jpg"), r6
     page.click('#case-c6 [data-jvs2017-mode="full"]')
     page.wait_for_function("document.querySelector('#case-c6 img').src.endsWith('jvs_sheet.jpg')")
-    assert page.get_attribute('#case-c6 [data-gxt-slot="6"]', "aria-pressed") == "true"
+    assert page.get_attribute('#case-c6 [data-gxt-slot="4"]', "aria-pressed") == "true"
 
-    # 1d: 10 images -> capped at 8 buttons 1..8 with collage in slot 8
+    # 1d: 10 images -> capped at 4 buttons with collage in slot 4
     imgs10 = [{"src": H + "cov10.jpg", "type": "cover"}]
     for idx in range(1, 9):
         imgs10.append({"src": f"{H}still10_{idx}.jpg", "type": "sample"})
     imgs10.append({"src": H + "sheet10_collage.jpg", "type": "full"})
     r10 = mount_case("c10", "avsox", imgs10)
-    assert r10["labels"] == ["1", "2", "3", "4", "5", "6", "7", "8"] and r10["disabledCount"] == 0, r10
+    assert r10["labels"] == ["1", "2", "3", "4"] and r10["disabledCount"] == 0, r10
     assert r10["roles"][0].endswith("cov10.jpg")
-    assert r10["roles"][7].endswith("sheet10_collage.jpg"), r10
-    ok("T1 compact dynamic buttons (2/3/6/10->8), zero gray empty buttons, collage always last")
+    assert r10["roles"][3].endswith("sheet10_collage.jpg"), r10
+    ok("T1 compact dynamic buttons (2/3/6/10->4), zero gray empty buttons, collage always last")
 
     # ---------- T2: Strict deduplication (eliminate Slot 5 duplicating Slot 1)
     dedupe_res = page.evaluate(

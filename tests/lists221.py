@@ -16,8 +16,8 @@ with sync_playwright() as pw:
         s=slots.nth(i)
         s.scroll_into_view_if_needed()
         s.locator('img').wait_for()
-        assert s.locator('[data-gxt-slot]').all_text_contents()==['1','2','3','4','5','6','7','8']
-        assert s.locator('[data-gxt-slot="8"]').is_enabled() and s.locator('[data-gxt-slot="8"]').get_attribute('data-gxt-fourth-type')=='sample'
+        assert s.locator('[data-gxt-slot]').all_text_contents()==['1','2','3','4']
+        assert s.locator('[data-gxt-slot="4"]').is_enabled() and s.locator('[data-gxt-slot="4"]').get_attribute('data-gxt-fourth-type')=='sample'
     calls=collections.Counter(p for k,p in hits if k=='detail')
     assert len(calls)==24 and max(calls.values())==1,calls
     assert not errors,errors

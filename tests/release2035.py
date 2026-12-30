@@ -206,7 +206,7 @@ with sync_playwright() as pw:
     for kind in ("allsmall", "broken", "large"):
         for mode in ("draw", "initial"):
             r = render(5, mode, kind=kind)
-            assert len(r["roles"]) == 5 and r["roles"][0] == r["full"][0], (kind, mode, r)
+            assert len(r["roles"]) == 4 and len(r["full"]) == 5 and r["roles"][0] == r["full"][0], (kind, mode, r)
             assert r["shown"] == r["full"][0], (kind, mode, r)
         ok(f"runtime keeps leading image when {kind}")
 
@@ -214,7 +214,7 @@ with sync_playwright() as pw:
         r = render(5, "draw", flags)
         assert r["full"][0] in r["roles"], (flags, r)
     r = render(5, "initial", jp=True)
-    assert r["shown"] == r["full"][0] and len(r["roles"]) == 5, r
+    assert r["shown"] == r["full"][0] and len(r["roles"]) == 4 and len(r["full"]) == 5, r
     ok("protected images and other sites retain their images")
 
     hits.clear()
