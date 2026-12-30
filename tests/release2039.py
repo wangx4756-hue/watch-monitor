@@ -43,6 +43,9 @@ with sync_playwright() as pw:
     ev("document.querySelector('form').remove()")
     p.wait_for_function("!q239.paused() && scrollY===550")
     assert ev("resumeTest.then(r=>r.text)")=="ok" and ev("net.length===1")
+    logs=ev("GM_getValue('gxt-verify241',[])")
+    assert any('启动验证等待' in line for line in logs) and any('验证暂停' in line for line in logs) and any('恢复页面' in line for line in logs),logs
+    print("PASS verification history includes boot, pause and page restoration")
     print("PASS native verification before boot and during use, no request while blocked, single resume + scroll")
     got=ev("""async()=>{
       let count=0;window.GM_xmlhttpRequest=o=>{

@@ -14,6 +14,15 @@ hook="""window.jetBench=async(title)=>{
  let pics=await gxt201ImageCandidates(item).catch(()=>[]);
  if(!pics.length)pics=await fb2015FastLookup(item);
  return [counts,Math.round(performance.now()-start),pics.length];
+};
+window.queueBench=async()=>{
+ const info={key:'test-queue241'};
+ fb2016OffWaiting.push(()=>{});
+ setTimeout(()=>fb2016OffWaiting.shift(),450);
+ fb2018WithCollage=async(i,base)=>{await new Promise(r=>setTimeout(r,100));return base};
+ const start=performance.now();
+ const result=await fb2020EnrichKey(info,[{src:'https://img.example.org/cover.jpg'}],0);
+ return [Math.round(performance.now()-start),result.length];
 };"""
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=which('chromium'))
@@ -25,4 +34,7 @@ with sync_playwright() as pw:
     x=p.evaluate("jetBench('JetM.TV 26 12 21 Alice Martin 1080p')")
     print("JetM candidate",x)
     assert x[0]==dict(original=int('BASE241' in os.environ),official=1) and x[2]==1
+    queued=p.evaluate('queueBench()')
+    print('JetM enrichment (simulated first-image backlog)',queued)
+    assert queued[1]==1
     b.close()
