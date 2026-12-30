@@ -57,6 +57,20 @@ test('same day after anchor needs review',()=>{let s=base();s.jpScanSnapshots[sk
 test('older contradictory title is review, not silently discarded',()=>{let s=base();const f=complete(s,[row(1,'Demo project 2024-01-01 1080p'),row('a'),row('b')]);call('mergeResults',s,entry,f.results,false,sourceName,f.coverage);assert.equal(s.items['1337x:1'].monitorReview.kind,'review')});
 test('explicit date with time is parsed, missing year not invented',()=>{assert.equal(call('monitorDay',"9:30am Dec. 26th '26"),'2026-12-26');assert.equal(call('monitorDay','Dec 26'),'')});
 test('exact hash normalisation matches base32 and hexadecimal',()=>{assert.equal(call('scanExactHash',{url:'magnet:?xt=urn:btih:'+'A'.repeat(32)}),'0'.repeat(40));assert.equal(call('scanExactHash',{url:'magnet:?xt=urn:btih:'+'a'.repeat(40)}),'a'.repeat(40))});
+test('239 480 to 720 to 1080 after read, archive and successful source lookup',()=>{
+ const state=base(),old=context.gxt245Own;
+ context.gxt245Own=()=>({res:1080,sizeBytes:2400000000});
+ try{
+   for(const q of [480,720,1080]){
+     const it=record(row(q,'DemoSeries 26 12 20 Spring river trail '+q+'p'),{isNew:true,seen:false});
+     state.items[it.fullId]=it;state.keywordItems[k].push(it.fullId);
+     assert.equal(call('reconcileUnreadVersions',state,[it.fullId]).covered,0);
+     assert(it.isNew);
+     if(q>480)assert.equal(it.variantUpgradeResolution,q);
+     it.seen=true;it.isNew=false;it.inLibrary=true;
+   }
+ }finally{context.gxt245Own=old;}
+});
 test('known same title/date variant suppresses lower resolution without setting seen',()=>{let s=base();const a=record(row('old','Demo Project 2026-12-26 2160p'),{seen:true}),b=record(row('new','Demo Project 2026-12-26 1080p'),{isNew:true,addedAt:time});s.items[a.fullId]=a;s.items[b.fullId]=b;s.keywordItems[k].push(a.fullId,b.fullId);assert.equal(call('reconcileUnreadVersions',s,[b.fullId]).covered,1);assert.equal(b.isNew,false);assert.equal(b.seen,false)});
 test('higher resolution should remain NEW',()=>{let s=base();const a=record(row('old','Demo Project 2026-12-26 1080p'),{seen:true}),b=record(row('new','Demo Project 2026-12-26 2160p'),{isNew:true,addedAt:time});s.items[a.fullId]=a;s.items[b.fullId]=b;s.keywordItems[k].push(a.fullId,b.fullId);assert.equal(call('reconcileUnreadVersions',s,[b.fullId]).covered,0);assert(b.isNew)});
 test('meaningful bracket text, edition and parts are not stripped',()=>{for(const [a,b] of [['Demo [Part A] 2026-12-26 1080p','Demo [Part B] 2026-12-26 2160p'],['Demo Project 2026-12-26 edition A 1080p','Demo Project 2026-12-26 edition B 2160p'],['Demo Project 2026-12-26 Part 1 1080p','Demo Project 2026-12-26 Part 2 2160p']])assert.notEqual(call('qualityTitleKey',{title:a}),call('qualityTitleKey',{title:b}))});

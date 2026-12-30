@@ -329,7 +329,7 @@ if(is239){
  });
  await test('manual candidate and legacy review share colored resolution badge and size metadata',()=>{
   const meta=take('  function gxt239CandidateMeta(','  function gxt230ReviewDialog('),review=take('  function gxt230ReviewDialog(','  function gxt230SourceSettings(');
-  assert(meta.includes('19px')&&meta.includes('分辨率未知')&&meta.includes('大小未知')&&meta.includes('res>=2160')&&meta.includes('res>=1080'));assert(review.includes('gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds)'));assert(review.includes('gxt239CandidateMeta(card,gxt237RowResolution(row)'));
+  assert(meta.includes('19px')&&meta.includes('分辨率未知')&&meta.includes('大小未知')&&meta.includes('res>=2160')&&meta.includes('res>=1080'));assert(review.includes('gxt239CandidateMeta(card,row.res,row.sizeBytes,row.seeds,row.inferred239)'));assert(review.includes('gxt239CandidateMeta(card,gxt237RowResolution(row)'));
  });
 }
 if(/@version\s+(?:1\.9\.(?:24[0123456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
@@ -344,13 +344,42 @@ if(/@version\s+(?:1\.9\.(?:24[0123456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
   assert(src.includes('direct(\'BTSOW\',\'https://btsow.garden/search/{keyword}\')'));assert(!src.includes('https://so2.btsow.top/'));
   assert(src.includes('ext.migrationVersion=11'));
  });
- await test('240 large unknown beats small 720 without falsely stopping or labeling 1080',async()=>{
+ await test('239 identity precedes 1.5x quality and excludes packs and conflicts',async()=>{
+  for(const region of ['en','jp']){
+   const pick=(q,size,extra={})=>call('gxt244Pick',[{source:'btsow',res:720,sizeBytes:400000000},{source:'bt4g',res:q,sizeBytes:size,...extra}],[],{region});
+   assert.equal(pick(0,599999999).res,720);
+   const large=pick(0,600000000);assert.equal(large.res,1080);assert(large.inferred239);
+   assert.equal(pick(0,600000000,{targetTitle:'Demo pack'}).res,720);
+   assert.equal(pick(0,600000000,{qualityConflict:true}).res,720);
+   assert.equal(pick(1080,600000000).inferred239,undefined);
+  }
+  const rows=[make('btsow','720p','400 MB','a'),make('btsow','','600 MB','b')];
+  const x=await run(async src=>src==='btsow'?rows:[]);
+  assert(x.inferred239&&x.goalReached&&x.value===rows[1].url);
+  const key=call('gxt228Key',av,'magnet');
+  const low={status:'ready',res:480,value:rows[0].url,checkedAt:time-86400001};
+  assert(call('gxt237Due',key,low));assert(!call('gxt237Due',key,{...low,res:1080}));assert(!call('gxt237Due',key,{...low,manualLocked:true}));
+ });
+ await test('239 consecutive timeout cooling, probe, manual bypass, shared flight and parse failure',async()=>{
+  const saved=ctx.fetchWithTimeout;let calls=0,ok=false;
+  ctx.fetchWithTimeout=async url=>{calls++;if(!ok)throw new RequestError('timeout',url,'TIMEOUT');return {ok:true,text:JSON.stringify({success:true,results:[]})}};
+  try{
+    for(let i=0;i<2;i++)await assert.rejects(call('gxt228Search','bitsearch','TIME-'+i),e=>e.code==='TIMEOUT');
+    time+=599999;await assert.rejects(call('gxt228Search','bitsearch','TIME-3'),e=>e.code==='COOLDOWN');assert.equal(calls,2);
+    ok=true;time++;await Promise.all([call('gxt228Search','bitsearch','TIME-3'),call('gxt228Search','bitsearch','TIME-3')]);assert.equal(calls,3);
+    ok=false;for(let i=0;i<2;i++)await assert.rejects(call('gxt228Search','bitsearch','ERR-'+i),e=>e.code==='TIMEOUT');
+    ok=true;await call('gxt228Search','bitsearch','ERR-2',null,true);assert.equal(calls,6);
+    ctx.fetchWithTimeout=async()=>({ok:true,text:'invalid'});await assert.rejects(call('gxt228Search','bitsearch','PARSE-1'),e=>e.code==='PARSE');
+    await call('gxt228Search','bitsearch','PARSE-2').catch(e=>assert.equal(e.code,'PARSE'));time+=120001;
+  }finally{ctx.fetchWithTimeout=saved;}
+ });
+ await test('239 large unknown at 1.5x is estimated 1080 and stops',async()=>{
   const seen=[];const a=make('btsow','720p','0.7 GB','a'),b=make('sukebei','','2.4 GB','b');
   const r=await run(async source=>{seen.push(source);return source==='btsow'?[a]:source==='sukebei'?[b]:[]});
-  assert.equal(r.source,'sukebei');assert.equal(r.res,0);assert.equal(r.sizeBytes,2400000000);assert(!r.goalReached);assert(r.rationale.includes('实际画质未确认'));assert(seen.includes('knaben'));
+  assert.equal(r.source,'sukebei');assert.equal(r.res,1080);assert.equal(r.sizeBytes,2400000000);assert(r.goalReached&&r.inferred239);assert(r.rationale.includes('推定1080'));assert(!seen.includes('knaben'));
  });
  await test('240 confirmed 1080 overrides a much larger unmarked file and stops',async()=>{
-  const seen=[];const r=await run(async source=>{seen.push(source);return source==='btsow'?[make(source,'','5 GB','a'),make(source,'720p','0.6 GB','b')]:source==='sukebei'?[make(source,'1080p','0.8 GB','c')]:[]});
+  const seen=[];const r=await run(async source=>{seen.push(source);return source==='btsow'?[make(source,'','5 GB','a')]:source==='sukebei'?[make(source,'720p','0.6 GB','b'),make(source,'1080p','0.8 GB','c')]:[]});
   assert.equal(r.source,'sukebei');assert.equal(r.res,1080);assert(r.goalReached);assert(!seen.includes('bt4g'));
  });
  await test('240 unknown filesize threshold and whole-set choice are deterministic',()=>{
@@ -419,7 +448,7 @@ if(/@version\s+(?:1\.9\.(?:24[23456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
  await test('242 list badges distinguish known, empty, partial and explicitly cleared',()=>{
   assert.equal(call('gxt242Status',null,true),/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)?'含磁力':'有磁力');
   assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'none'}]}),'暂无磁力');
-  assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'fail'}]}),/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)?'查询失败':'待核实');
+  assert.equal(call('gxt242Status',{status:'none',attempts:[{status:'fail'}]}),/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)?'搜索异常':'待核实');
   assert.equal(call('gxt242Status',{status:'cleared'},true),'已清除');
   assert.equal(call('gxt242Status',null),'待查');
  });
@@ -526,7 +555,7 @@ if(/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
   assert(src.includes("u.hostname==='api.knaben.org'?'application/json'")||src.includes("['api.knaben.org','bitsearch.eu'].includes(u.hostname)?'application/json'"));
  });
  await test('243 visible list status separates verification and failure, direct result updates, foreground aborts background search',()=>{
-  assert.equal(call('gxt242Status',{status:'verify'}),'需验证');assert.equal(call('gxt242Status',{status:'fail'}),'查询失败');assert.equal(call('gxt242Status',{status:'uncertain'}),'待核实');
+  assert.equal(call('gxt242Status',{status:'verify'}),'需验证');assert.equal(call('gxt242Status',{status:'fail'}),'搜索异常');assert.equal(call('gxt242Status',{status:'uncertain'}),'待核实');
   assert.equal(call('gxt242Status',{status:'ready',value:'magnet:?xt=urn:btih:'+'a'.repeat(40)}),'含磁力');
   const tick=take('  async function gxt242Tick(){','  function gxt242Attach(');assert(tick.includes('controller.signal'));assert(src.includes('gxt242Foreground++;gxt243BackgroundController?.abort()'));assert(src.includes('gxt243SyncRows(key,locked)'));
  });
@@ -550,13 +579,13 @@ if(src.includes('function gxt244EnTitle')){
   call('gxt244RememberTarget',entry,[{title:b.title.replace('1080p','2160p')}],1,false);assert.equal(call('gxt244Goal',a),2160);
   call('gxt244RememberTarget',entry,rows,10,true);assert.equal(call('gxt244Goal',a),2160);gm.delete('gxt244-quality-targets');
  });
- await test('244 below-target original retains best, only fallback when no valid external result',async()=>{
+ await test('244 below-target original retains best, continues until series goal',async()=>{
   let seen=[];let x=await call('gxt228Lookup',{...a,magnet:original},'magnet',()=>true,()=>{},async source=>{seen.push(source);return source==='bt4g'?[b]:[]},async row=>row.magnet||row.url);
-  assert.equal(x.res,1080);assert.equal(x.source,'bt4g');assert(!seen.includes('bitsearch'));
+  assert.equal(x.res,1080);assert.equal(x.source,'bt4g');assert(seen.includes('bitsearch')&&seen.includes('btdig'));
   seen=[];x=await call('gxt228Lookup',{...a,magnet:original},'magnet',()=>true,()=>{},async source=>{seen.push(source);return []},async row=>row.magnet||row.url);
   assert.equal(x.value,original);assert(seen.includes('bitsearch')&&seen.includes('btdig'));
  });
- await test('244 known original quality never downgraded to unknown large file',()=>{assert.equal(call('gxt244Pick',[{res:720,sizeBytes:100000000,source:'1337x'},{res:0,sizeBytes:9000000000,source:'bt4g'}],['bt4g'],a).source,'1337x');});
+ await test('239 Western sources share 1.5x inference',()=>{assert.equal(call('gxt244Pick',[{res:720,sizeBytes:100000000,source:'1337x'},{res:0,sizeBytes:9000000000,source:'bt4g'}],['bt4g'],a).source,'bt4g');});
  await test('244 AVSOX detail links accept same-site classified URLs only',()=>{
   const c=vm.createContext({URL});vm.runInContext(take('  function gxt244ExtractAvsoxLinks','  async function gxt244AvsoxLinks'),c);
   c.doc={querySelectorAll:()=>[['/cn/studios/a','Studio'],['/cn/series/b','Series'],['/cn/stars/c','Person'],['https://example.invalid/cn/studios/d','Bad'],['/cn/search/x','Search']].map(([href,textContent])=>({textContent,getAttribute:()=>href}))};
