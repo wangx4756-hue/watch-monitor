@@ -157,7 +157,7 @@ function response(raw,detailFetch=false){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.38\b/);
+  assert.match(code,/\/\/ @version\s+2\.0\.40\b/);
   assert.match(code,/^\/\/ @connect\s+blogjav\.net$/m);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);

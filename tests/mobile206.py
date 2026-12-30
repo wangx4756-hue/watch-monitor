@@ -15,7 +15,8 @@ def check(p):
       return [cs.backgroundColor,cs.paddingBottom,cs.pointerEvents,cs.boxShadow,r.bottom,
         ...['gxt-title-mode','gxt-fab'].map(id=>{
           const el=document.getElementById(id),b=el.getBoundingClientRect(),v=visualViewport;
-          return b.top>=v.offsetTop && b.bottom<=v.offsetTop+v.height+1 && b.left>=v.offsetLeft && b.right<=v.offsetLeft+v.width+1 && b.height>=42 &&
+          // Compare the on-screen tap target after compensating for page zoom.
+          return b.top>=v.offsetTop && b.bottom<=v.offsetTop+v.height+1 && b.left>=v.offsetLeft && b.right<=v.offsetLeft+v.width+1 && b.height*v.scale>=42 && (v.scale===1||Math.abs(b.height*v.scale-44)<1) &&
             document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)===el;
         }),document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==dock];
     }""")
