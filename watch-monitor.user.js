@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.37-grok
+// @version      2.0.38
+// 2.0.38 找图结束状态与手动重查、图链合并及渐进显示、日区补图和历史缓存交叉核验。
 // 2.0.37-grok JetM.TV 补图成功后整套替换 1337x 原站图并补齐四格；1337x 的 ImageVenue 缩略图解析展示页原图。
 // 2.0.36-grok JetM.TV 原图失效后只保留补图，并继续后台补齐 2/3/4 格（官方单图与 xx0day 拼图）；日站官网样图只认明确厂牌，不再凭 -/_ 猜测，错配旧缓存自动作废。
 // 2.0.35-grok 1337x 详情页前置缩略图后有 3 张及以上原图或图床链接时移除前置缩略图；首图解码为小缩略图且显示 5 格及以上时自动移除并切到首张原图；仅有缩略图的条目全部保留；旧 1337x 缓存自动重读一次。
@@ -85,8 +86,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.37-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.37-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.38-review/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.38-review/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
