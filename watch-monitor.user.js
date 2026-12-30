@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.33-grok
+// @version      2.0.34-grok
+// 2.0.34-grok 1337x 常见图床缩略图升大图并解析展示页原图（保留缩略图回退）；跨帖重复拉黑改为至少 3 个不同作品才判定并换新记录，同片不同画质不再误杀；imagetwist 升图失败不再丢图，同源原站图不再被文件名近似去重；旧 1337x 缓存自动重读一次。
 // 2.0.33-grok 1337x 原站拼图默认保留（中等横版拼图不再误踢、探测失败不跑 xx0day，仅确认 16:9 单图才补拼图）；「全片」只认真拼图并按动态末格对齐，「单图」固定第 1 格封面；日站竖版宣传图不再误判拼图；原站已有拼图时不让 xx0day 拼图挤入；1337x 直贴 <img> 末图也认作拼图。
 // 2.0.32-grok 全站统一“头封面、中单图、尾拼图”紧凑动态按钮（彻底取消灰色空位、最多8格且拼图恒在末格、日站官网拉多张单图）；严去重杜绝第5图与第1图重复；实时工作状态加柔和呼吸小圆点胶囊。
 // 2.0.31-grok 全站级无用图规则+跨帖重复自动剔除；四格默认展示、多图按需扩展5～6格；尺寸/比例识别第4图真假拼图不误顶原图；日本无码四厂公开官网样图补2/3位。
@@ -81,8 +82,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.33-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.33-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.34-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.34-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -1895,16 +1896,44 @@
     }
   }
   // GXT2031: site-wide repeating useless-image auto-blacklist & decoded dimension collage detection.
-  const GXT2031_SITE_NOISE_KEY='gxt2031-site-noise',GXT2031_MAX_SEEN=1500,GXT2031_MAX_BLOCKED=500,GXT2032_MAX_SLOTS=8,GXT2031_MAX_SLOTS=GXT2032_MAX_SLOTS;
+  const GXT2031_SITE_NOISE_KEY='gxt2034-site-noise',GXT2031_LEGACY_NOISE_KEY='gxt2031-site-noise',GXT2031_MAX_SEEN=1500,GXT2031_MAX_BLOCKED=500,GXT2032_MAX_SLOTS=8,GXT2031_MAX_SLOTS=GXT2032_MAX_SLOTS;
   var gxt2031Mem=gxt2031Mem||{noise:null,dirty:0,dims:new Map()};
   function gxt2031SiteNoiseStore(){
     if(!gxt2031Mem.noise){
+      // 2.0.34: v2.0.31-v2.0.33 blacklisted any image shared by two torrents, including the same
+      // release in 1080p/720p/4K. Start a fresh record and drop the poisoned legacy key.
+      try{if(typeof GM_deleteValue==='function')GM_deleteValue(GXT2031_LEGACY_NOISE_KEY);}catch{}
       try{
         const raw=record(GM_getValue(GXT2031_SITE_NOISE_KEY,{}));
         gxt2031Mem.noise={seen:{...record(raw.seen)},blocked:{...record(raw.blocked)}};
       }catch{gxt2031Mem.noise={seen:{},blocked:{}};}
     }
     return gxt2031Mem.noise;
+  }
+  // 2.0.34: identity of the underlying work, ignoring quality/codec/container/release tags,
+  // so "Title 1080p.mp4", "Title 720p.mp4" and "Title 4K" share one key.
+  function gxt2034WorkKey(item){
+    let title='';
+    try{
+      const t=item&&item.title;
+      title=typeof t==='string'?t:String(t&&t.textContent||'');
+    }catch{title='';}
+    title=title.trim();
+    if(!title){
+      try{
+        const parts=new URL(item.url).pathname.split('/').filter(Boolean);
+        const slug=parts.length>1?parts[parts.length-1]:'';
+        title=decodeURIComponent(slug).replace(/[-_+.]+/g,' ');
+      }catch{title='';}
+    }
+    if(!title)return item?gxt201PreviewIdentity(item):'';
+    let s=title.toLowerCase();
+    const tag=/(?:2160p|1080p|720p|480p|360p|4k|uhd|fhd|hd|sd|x264|x265|h\.?264|h\.?265|hevc|av1|mp4|mkv|avi|wmv|mov|web[\s._-]?dl|webrip|xxx|rq|\d+(?:\.\d+)?\s*(?:gb|mb))/i;
+    s=s.replace(/\[[^\]]*\]|\([^)]*\)/g,m=>tag.test(m)?' ':m);
+    s=s.replace(/(?:^|[\s._\-\[(])(?:2160p|1080p|720p|480p|360p|4k|uhd|fhd|hd|sd|x264|x265|h\.?264|h\.?265|hevc|av1|mp4|mkv|avi|wmv|mov|web[\s._-]?dl|webrip|xxx|rq)(?=$|[\s._\-\])])/gi,' ');
+    s=s.replace(/\b\d+(?:\.\d+)?\s*(?:gb|mb|kbps)\b/gi,' ');
+    s=s.replace(/[^a-z0-9\u4e00-\u9fff]+/g,' ').trim().replace(/\s+/g,' ');
+    return s||(item?gxt201PreviewIdentity(item):'');
   }
   function gxt2031SiteNoiseFlush(){
     clearTimeout(gxt2031Mem.dirty);gxt2031Mem.dirty=0;
@@ -1938,14 +1967,18 @@
     if(store.blocked[key])return true;
     const id=item&&(item.url||item.id||item.fullId)?gxt201PreviewIdentity(item):'';
     if(!id)return false;
+    // 2.0.34: count distinct works, not distinct torrent ids. Blacklist only at >= 3 works.
+    const work=gxt2034WorkKey(item)||id;
     const prev=store.seen[key];
-    if(prev&&prev!==id){
+    const works=Array.isArray(prev)?prev.filter(x=>typeof x==='string'):[];
+    if(!works.includes(work))works.push(work);
+    if(works.length>=3){
       store.blocked[key]=Date.now();
       delete store.seen[key];
       gxt2031SiteNoiseTouch();
       return true;
     }
-    if(!prev){store.seen[key]=id;gxt2031SiteNoiseTouch();}
+    if(!Array.isArray(prev)||works.length!==prev.length){store.seen[key]=works.slice(0,3);gxt2031SiteNoiseTouch();}
     return false;
   }
   function gxt2031TrackList(item,list){
@@ -2014,7 +2047,7 @@
   }
   // Keep cache and calibration arrays dense. Only the displayed roles are sparse.
   function previewRoles221(list,item={},skip=null){
-    const slots=[-1,-1,-1,-1],singles=[],covers=[],seen=new Set(),seenStems=new Set();
+    const slots=[-1,-1,-1,-1],singles=[],covers=[],seen=new Set(),stemOwners=new Map();
     const unified=typeof gxt2027Key==='function';
     let locked=-1;
     for(const [i,x] of list.entries()){
@@ -2023,8 +2056,8 @@
       if(unified&&!x.fourthLock224&&!x.keep2027&&(gxt2027Noise(x.src)||gxt2031IsSiteNoise(item,x)))continue;
       const key=unified?gxt2027Key(x.src):/^https?:/i.test(x.src)?avsoxImageKey(x.src):x.src;
       const stem=unified&&typeof gxt2027StemKey==='function'?gxt2027StemKey(x.src):'';
-      if(seen.has(key)||(stem&&seenStems.has(stem)))continue;
-      seen.add(key);if(stem)seenStems.add(stem);
+      if(seen.has(key)||(stem&&(stemOwners.get(stem)||[]).some(prev=>gxt2034StemCrossDup(x,prev))))continue;
+      seen.add(key);if(stem){if(!stemOwners.has(stem))stemOwners.set(stem,[]);stemOwners.get(stem).push(x);}
       if(x.fourthLock224){locked=i;continue;}
       if(isSheetOrDim2031(x,list)){if(slots[3]<0)slots[3]=i;continue;}
       if(x.type==='cover'||x.src===item.cover||gxt229ImageType(x.src,x.hint)==='cover'){
@@ -2053,7 +2086,7 @@
   }
   // 2.0.32: compact dynamic layout — cover first, distinct singles in the middle, collage ALWAYS last, zero empty placeholders, capped at GXT2032_MAX_SLOTS (8).
   function previewDisplayRoles2031(list,item={},skip=null){
-    const singles=[],covers=[],sheets=[],seen=new Set(),seenStems=new Set();
+    const singles=[],covers=[],sheets=[],seen=new Set(),stemOwners=new Map();
     const unified=typeof gxt2027Key==='function';
     let locked=-1;
     for(const [i,x] of list.entries()){
@@ -2062,8 +2095,8 @@
       if(unified&&!x.fourthLock224&&!x.keep2027&&(gxt2027Noise(x.src)||gxt2031IsSiteNoise(item,x)))continue;
       const key=unified?gxt2027Key(x.src):/^https?:/i.test(x.src)?avsoxImageKey(x.src):x.src;
       const stem=unified&&typeof gxt2027StemKey==='function'?gxt2027StemKey(x.src):'';
-      if(seen.has(key)||(stem&&seenStems.has(stem)))continue;
-      seen.add(key);if(stem)seenStems.add(stem);
+      if(seen.has(key)||(stem&&(stemOwners.get(stem)||[]).some(prev=>gxt2034StemCrossDup(x,prev))))continue;
+      seen.add(key);if(stem){if(!stemOwners.has(stem))stemOwners.set(stem,[]);stemOwners.get(stem).push(x);}
       if(x.fourthLock224){locked=i;continue;}
       if(isSheetOrDim2031(x,list)){sheets.push(i);continue;}
       if(x.type==='cover'||x.src===item.cover||gxt229ImageType(x.src,x.hint)==='cover'){
@@ -2141,6 +2174,17 @@
       return host+path+(staticImg?'':u.search);
     }catch{return src;}
   }
+  // 2.0.34: fuzzy stem dedupe only removes a cross-source duplicate (origin vs backfill, or two
+  // backfill images on different hosts). Distinct origin images of one post are never dropped by stem.
+  function gxt2034StemCrossDup(x,prev){
+    if(!x||!prev)return false;
+    const xf=!!x.fallback2012,pf=!!prev.fallback2012;
+    if(xf!==pf)return true;
+    if(!xf)return false;
+    const host=u=>{try{return new URL(u).hostname.toLowerCase().replace(/^www\./,'');}catch{return '';}};
+    const a=host(x.src),b=host(prev.src);
+    return !!a&&!!b&&a!==b;
+  }
   function gxt2027StemKey(src){
     const p=gxt2027Parts(src);if(!p||!p.stem)return '';
     const stem=p.stem
@@ -2161,6 +2205,10 @@
     const roles=previewRoles221(list,item,failed).filter(i=>i>=0);
     const order=[...roles,...list.map((_,i)=>i).filter(i=>!roles.includes(i)&&!failed.has(i)&&!gxt2027Noise(list[i]?.src)&&!gxt2031IsSiteNoise(item,list[i]))];
     return order.length?order[0]:-1;
+  }
+  // 2.0.34: a 1337x cache whose origin images are still image-host thumbnails is re-read once.
+  function gxt2034ThumbCache(list){
+    return (list||[]).some(x=>x&&x.src&&!x.fallback2012&&gxt2034ThumbLike(x.src));
   }
   // Old 1337x caches may miss images the linked-only collector dropped, or hold a logo.
   function gxt2027Stale(list){
@@ -15746,10 +15794,10 @@ function paintListTitles(candidates,region){
       else delete image.fourthLock224;
     }
     if(images!==null||preferred!==undefined){
-      try{GM_setValue(key,{all2027:en&&(complete||old.all2027)||undefined,all2030:en&&(complete||old.all2030)||undefined,avsoxChecked225:avsoxChecked||undefined,fourth224:fourth||undefined,originals223:avsoxOriginals||undefined,auto222:old.auto222,sourceOrder207:en&&(complete||old.sourceOrder207||!old.preferred),linked205:en&&(complete||old.linked205),images:ordered,preferred:priority,at:complete?Date.now():Number(old.at)||0,complete:complete||old.complete===2?2:0});}
+      try{GM_setValue(key,{all2027:en&&(complete||old.all2027)||undefined,all2030:en&&(complete||old.all2030)||undefined,all2034:en&&(complete||old.all2034)||undefined,avsoxChecked225:avsoxChecked||undefined,fourth224:fourth||undefined,originals223:avsoxOriginals||undefined,auto222:old.auto222,sourceOrder207:en&&(complete||old.sourceOrder207||!old.preferred),linked205:en&&(complete||old.linked205),images:ordered,preferred:priority,at:complete?Date.now():Number(old.at)||0,complete:complete||old.complete===2?2:0});}
       catch(err){if(preferred!==undefined)throw err;}
     }
-    return {images:ordered,avsoxChecked225:avsoxChecked,originals223:avsoxOriginals,preferred:priority,auto222:old.auto222,at:Number(old.at)||0,complete:old.complete===2&&(!en||old.linked205&&(!old.preferred||old.sourceOrder207)&&!(typeof gxt2027Stale==='function'&&!old.all2030&&gxt2027Stale(ordered)))};
+    return {images:ordered,avsoxChecked225:avsoxChecked,originals223:avsoxOriginals,preferred:priority,auto222:old.auto222,at:Number(old.at)||0,complete:old.complete===2&&(!en||old.linked205&&(!old.preferred||old.sourceOrder207)&&!(typeof gxt2027Stale==='function'&&!old.all2034&&(gxt2027Stale(ordered)||gxt2034ThumbCache(ordered))))};
   }
   function freshPreview(cache){
     return cache.images.length&&cache.complete&&cache.at&&Date.now()-cache.at<7*86400000;
@@ -15870,7 +15918,10 @@ function paintListTitles(candidates,region){
       for(let step=0;step<images.length&&alive();step++){
         index=dead2027.size?gxt2027Next(images,item,dead2027):(first+step)%images.length;
         if(index<0){index=first;break;}
-        const x=images[index];loaded=await loadDisplayedImage(img,x.src,item.source==='avsox'?'':x.thumb||'',signal);
+        const x=images[index];
+        const show2034=item.source==='avsox'?x.src:await gxt2034DisplaySrc(x,signal);
+        const fb2034=item.source==='avsox'?'':[x.thumb,show2034!==x.src?x.src:''].filter(Boolean);
+        loaded=await loadDisplayedImage(img,show2034||x.src,fb2034,signal);
         if(loaded.ok&&!x.keep2027&&(gxt2027BadShape(img,x,images)||x.fallback2012&&fb2012TinyImage(img)))loaded={ok:false};
         if(loaded.ok){
           gxt2031RecordDim(x,img);
@@ -15897,7 +15948,8 @@ function paintListTitles(candidates,region){
           for(let step=0;step<images.length&&alive();step++){
             index=step;const x=images[index];
             gxt2029SetSlotState(item,0,x.fallback2012?'补图加载中':'原图加载中',x.src);
-            loaded=await loadDisplayedImage(img,x.src,x.thumb&&x.thumb!==x.src?x.thumb:'',signal);
+            const show2034b=await gxt2034DisplaySrc(x,signal);
+            loaded=await loadDisplayedImage(img,show2034b||x.src,[x.thumb&&x.thumb!==x.src?x.thumb:'',show2034b!==x.src?x.src:''].filter(Boolean),signal);
             if(!loaded.cancelled&&typeof gxt2029RecordLoad==='function')gxt2029RecordLoad(!!x.fallback2012,!!(loaded.ok&&!fb2012TinyImage(img)));
             if(loaded.ok&&!fb2012TinyImage(img)){gxt2029SetSlotState(item,0,'','加载成功');break;}
             loaded={ok:false};dead2027.add(step);
@@ -16026,7 +16078,12 @@ function paintListTitles(candidates,region){
     if(probes222.has(key))return probes222.get(key);
     const probe=new Image();probe.referrerPolicy='no-referrer';
     const controller=new AbortController();
-    const task=loadDisplayedImage(probe,key,[],controller.signal,[data.viewer,item.url].filter(Boolean))
+    const task=(async()=>{
+      // 2.0.34: show the image-host full image when the stored src is still a thumbnail.
+      const show=await gxt2034DisplaySrc(data,controller.signal);
+      const fallback=show&&show!==key?[key,data.thumb].filter(x=>x&&x!==show):[];
+      return loadDisplayedImage(probe,show||key,fallback,controller.signal,[data.viewer,data.link,item.url].filter(Boolean));
+    })()
       .then(result=>{
         if(!result.ok)return null;
         gxt2031RecordDim(data,probe);
@@ -16383,6 +16440,156 @@ function paintListTitles(candidates,region){
     if(promo&&(small||button||/banner|promo|advert/i.test(text)||gxt2027Noise(src,label)))return true;
     return false;
   }
+  // 2.0.34: lift known image-host thumbnails to the full image without a request.
+  // Returns {full, thumb} or '' when no rule applies. thumb is always the original thumbnail.
+  function gxt2034LiftThumb(src,href=''){
+    const raw=String(src||'').trim();
+    if(!/^https?:\/\//i.test(raw))return '';
+    let m;
+    const done=(full,thumb)=>full&&full!==thumb?{full,thumb}:'';
+    if((m=raw.match(/^(https?:\/\/)t(\d+)\.pixhost\.(to|cc|org)\/thumbs\/(.+)$/i)))return done(m[1]+'img'+m[2]+'.pixhost.'+m[3].toLowerCase()+'/images/'+m[4],raw);
+    try{
+      const host=new URL(raw).hostname.toLowerCase();
+      if(/(?:^|\.)imagetwist\.com$/.test(host)){
+        const full=imagetwistFullUrl(raw)||'';
+        if(full&&/\/th\//i.test(new URL(raw).pathname))return done(full,raw);
+        return '';
+      }
+    }catch{return '';}
+    if((m=raw.match(/^(https?:\/\/)thumbs(\d*)\.imgbox\.com\/(.+)_t(\.(?:jpe?g|png|gif|webp))(?:[?#].*)?$/i)))return done(m[1]+'images'+m[2]+'.imgbox.com/'+m[3]+'_o'+m[4],m[1]+'thumbs'+m[2]+'.imgbox.com/'+m[3]+'_t'+m[4]);
+    if((m=raw.match(/^(https?:\/\/(?:www\.)?imx\.to\/u\/)t\/(.+)$/i)))return done(m[1]+'i/'+m[2],raw);
+    if((m=raw.match(/^(https?:\/\/i\d+\.imx\.to\/)t\/(.+)$/i)))return done(m[1]+'i/'+m[2],raw);
+    if(/^(?:https?:\/\/)(?:[^/]+\.)?acidimg\.cc\//i.test(raw)&&/\/upload\/small\//i.test(raw))return done(raw.replace(/\/upload\/small\//i,'/upload/big/'),raw);
+    if(/^(?:https?:\/\/)(?:[^/]+\.)?vipr\.im\//i.test(raw)&&/\/th\//i.test(raw))return done(raw.replace(/\/th\//i,'/i/'),raw);
+    if(/^(?:https?:\/\/)(?:[^/]+\.)?fastpic\.(?:org|ru)\//i.test(raw)&&/\/thumb\//i.test(raw)){
+      let full=raw.replace(/\/thumb\//i,'/big/');
+      // fastpic thumbnails are sometimes "name.jpg.jpeg"; drop the extra suffix only when both are image extensions.
+      full=full.replace(/\.(jpe?g|png|gif|webp)\.(jpe?g|png|gif|webp)(?=$|[?#])/i,'.$1');
+      return done(full,raw);
+    }
+    if((m=raw.match(/^(https?:\/\/(?:[^/]+\.)?imgspice\.com\/.+)_t\.(jpe?g|png|webp)((?:[?#].*)?)$/i)))return done(m[1]+'.'+m[2]+m[3],raw);
+    if((m=raw.match(/^(https?:\/\/i\.imgur\.com\/[a-z0-9]{7})[smt]\.(jpe?g|png|webp)((?:[?#].*)?)$/i)))return done(m[1]+'.'+m[2]+m[3],raw);
+    return '';
+  }
+  function gxt2034ThumbLike(src){
+    const s=String(src||'');
+    if(!s)return false;
+    if(gxt2034LiftThumb(s))return true;
+    return /\/(?:th|thumbs?|small|thumb)\//i.test(s)||/\/upload\/small\//i.test(s)||/\/u\/t\//i.test(s)||/_t\.(?:jpe?g|png|webp|gif)(?:$|[?#])/i.test(s)||/\/\/thumbs\d*\./i.test(s)||/(?:^|\/\/|\.)(?:imagebam\.com|ibb\.co)\//i.test(s)&&/thumb|_t\.|\/th/i.test(s);
+  }
+  const gxt2034ViewerCache=new Map(),gxt2034ViewerFlights=new Map();
+  const GXT2034_VIEWER_HOST=/(?:^|\.)(?:imagebam\.com|ibb\.co|imgadult\.com|pimpandhost\.com|turboimagehost\.com|imgdrive\.net|imagetwist\.com|imx\.to|acidimg\.cc|vipr\.im|fastpic\.(?:org|ru)|imgspice\.com|pixhost\.(?:to|cc|org)|imgbox\.com|imgur\.com)$/i;
+  function gxt2034ViewerHost(url){
+    try{
+      const u=new URL(url);
+      if(!/^https?:$/.test(u.protocol)||!GXT2034_VIEWER_HOST.test(u.hostname))return false;
+      if(imagetwistViewerUrl(u.href))return true;
+      return !directImageUrl(u.href);
+    }catch{return false;}
+  }
+  function gxt2034ViewerImage(html,base){
+    const text=String(html||'');
+    const bad=/logo|banner|avatar|favicon|static[_-]?flyer|sprite|\/ads?\/|placeholder|\/thumbs?\/|\/th\/|\/upload\/small\/|\/thumb\/|_t\.(?:jpe?g|png|webp)|emoji/i;
+    const clean=value=>{
+      let v=String(value||'').replace(/\\\//g,'/').replace(/&amp;/g,'&').trim();
+      if(!v)return '';
+      const src=previewSafeUrl(v,base);
+      if(!src||!directImageUrl(src)||bad.test(src))return '';
+      return src;
+    };
+    const patterns=[
+      /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::secure_url)?["']/i,
+      /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i,
+      /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i,
+      /<img[^>]+class=["'][^"']*\bpic\b[^"']*["'][^>]+src=["']([^"']+)["']/i,
+      /<img[^>]+src=["']([^"']+)["'][^>]+class=["'][^"']*\bpic\b[^"']*["']/i,
+      /<img[^>]+id=["'](?:image|main-image|mainImage|img)["'][^>]+src=["']([^"']+)["']/i,
+      /<img[^>]+src=["']([^"']+)["'][^>]+id=["'](?:image|main-image|mainImage|img)["']/i
+    ];
+    for(const pattern of patterns){
+      const hit=text.match(pattern);
+      const src=hit&&clean(hit[1]);
+      if(src)return src;
+    }
+    for(const hit of text.matchAll(/<img\b[^>]*>/gi)){
+      const tag=hit[0];
+      const src=(tag.match(/\ssrc=["']([^"']+)["']/i)||[])[1];
+      const got=clean(src);
+      if(got&&!/icon|button|btn/i.test(tag))return got;
+    }
+    return '';
+  }
+  function gxt2034FetchViewer(url,signal,timeout=4500){
+    return new Promise(resolve=>{
+      if(typeof GM_xmlhttpRequest!=='function'||signal?.aborted){resolve('');return;}
+      let done=false,req=null;
+      const finish=text=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',stop);resolve(text||'');};
+      const stop=()=>{finish('');try{req?.abort();}catch{}};
+      const timer=setTimeout(stop,timeout);
+      signal?.addEventListener('abort',stop,{once:true});
+      try{
+        req=GM_xmlhttpRequest({method:'GET',url,timeout,headers:{Accept:'text/html,application/xhtml+xml'},
+          onload:r=>finish(r.status>=200&&r.status<300?String(r.responseText||''):''),
+          onerror:()=>finish(''),ontimeout:()=>finish(''),onabort:()=>finish('')});
+      }catch{finish('');}
+    });
+  }
+  // Resolve a viewer page to its full image. Cached in memory, deduped while in flight,
+  // bounded by a timeout, and returns '' on any failure so the thumbnail stays usable.
+  async function gxt2034ResolveViewer(viewerUrl,thumbSrc='',signal=null){
+    const viewer=previewSafeUrl(viewerUrl,location.href);
+    if(!viewer||!gxt2034ViewerHost(viewer))return '';
+    if(gxt2034ViewerCache.has(viewer))return gxt2034ViewerCache.get(viewer);
+    if(gxt2034ViewerFlights.has(viewer))return gxt2034ViewerFlights.get(viewer);
+    const job=(async()=>{
+      let full='';
+      try{
+        const html=await gxt2034FetchViewer(viewer,signal,4500);
+        full=html?gxt2034ViewerImage(html,viewer):'';
+        if(full&&thumbSrc&&full===thumbSrc)full='';
+        if(full&&gxt2034ThumbLike(full)&&!gxt2034LiftThumb(full))full='';
+        const lifted=full&&gxt2034LiftThumb(full);
+        if(lifted)full=lifted.full;
+      }catch{full='';}
+      if(gxt2034ViewerCache.size>=300)gxt2034ViewerCache.delete(gxt2034ViewerCache.keys().next().value);
+      gxt2034ViewerCache.set(viewer,full||'');
+      return full||'';
+    })().finally(()=>{gxt2034ViewerFlights.delete(viewer);});
+    gxt2034ViewerFlights.set(viewer,job);
+    return job;
+  }
+  function gxt2034NeedsViewer(data){
+    if(!data?.src||!data.link||data.fallback2012||data.wrapper)return false;
+    if(!gxt2034ViewerHost(data.link))return false;
+    // imagetwist viewer pages end in .jpg, and the collector may store that viewer URL as src.
+    if(imagetwistViewerUrl(data.src)||imagetwistViewerUrl(data.link)&&data.link===data.src)return true;
+    if(data.link===data.src)return false;
+    return gxt2034ThumbLike(data.src)||!directImageUrl(data.src);
+  }
+  // Returns the URL that should be displayed for this entry. Never throws and never
+  // replaces the entry src, so slot identity, caches and buttons stay stable.
+  async function gxt2034DisplaySrc(data,signal=null){
+    try{
+      if(!data?.src)return data?.src||'';
+      if(data.full2034)return data.full2034;
+      const lifted=gxt2034LiftThumb(data.src,data.link||'');
+      if(lifted?.full){
+        if(!data.thumb||data.thumb===data.src)data.thumb=lifted.thumb||data.src;
+        data.full2034=lifted.full;
+        return lifted.full;
+      }
+      if(!gxt2034NeedsViewer(data))return data.src;
+      const full=await gxt2034ResolveViewer(data.link,data.src,signal);
+      if(full&&full!==data.src){
+        if(!data.thumb)data.thumb=data.src;
+        data.full2034=full;
+        return full;
+      }
+      return data.src;
+    }catch{return data?.src||'';}
+  }
   function previewCandidates(doc,base,uploader=''){
     const entries=previewMediaEntries(doc,base);
     if(sourceFromUrl(base)==='1337x'){
@@ -16400,14 +16607,21 @@ function paintListTitles(candidates,region){
           // Only an unlinked thumbnail-named image (no viewer page) is still treated as a small preview.
           const viewerPage2030=!!href&&!linked;
           if(!linked&&!viewerPage2030&&/(?:^|[_.\/-])(?:thumbs?|thumbnails?|tiny|small)\d*[_.\/-]/i.test(src)&&!/(?:pixhost\.(?:to|cc)\/thumbs\/|imagetwist\.com\/th\/|(?:^|\/\/)thumbs\d*\.(?:imgbox|imagebam)\.com\/)/i.test(src))continue;
-          // Lift known image-host viewer links to the original without another request.
-          let m;
-          if(!linked&&(m=String(v.thumb||src).match(/^https?:\/\/t(\d+)\.pixhost\.(to|cc)\/thumbs\/(\d+\/[^?#]+)/i)))src='https://img'+m[1]+'.pixhost.'+m[2]+'/images/'+m[3];
-          else if(imagetwistViewerUrl(href)||!linked&&imagetwistFullUrl(src)){src=imagetwistFullUrl(v.thumb)||'';if(!src)continue;}
-          else if(!linked&&(m=String(v.thumb||src).match(/^(https?:\/\/)thumbs(\d*)\.imgbox\.com\/(.+)_t(\.(?:jpe?g|png|gif|webp))(?:[?#].*)?$/i))){
-            // imgbox: thumbsN/..._t.ext -> imagesN/..._o.ext; keep the thumbnail if the original fails.
-            thumbKeep2030=m[1]+'thumbs'+m[2]+'.imgbox.com/'+m[3]+'_t'+m[4];
-            src=m[1]+'images'+m[2]+'.imgbox.com/'+m[3]+'_o'+m[4];
+          // Lift known image-host thumbnails to the original without another request.
+          // 2.0.34: one helper covers pixhost/imagetwist/imgbox plus imx.to, acidimg, vipr,
+          // fastpic, imgspice and imgur, and always keeps the thumbnail as fallback.
+          const twistViewer2034=!!imagetwistViewerUrl(href);
+          const lift2034=!linked||twistViewer2034?gxt2034LiftThumb(String(v.thumb||src),href):'';
+          if(lift2034){
+            thumbKeep2030=lift2034.thumb||String(v.thumb||src);
+            src=lift2034.full;
+          }
+          else if(twistViewer2034||!linked&&imagetwistFullUrl(src)){
+            // 2.0.34: a non-standard imagetwist thumbnail is kept as-is instead of being dropped.
+            const kept2034=src;
+            const full2034=imagetwistFullUrl(v.thumb||src)||'';
+            if(full2034){thumbKeep2030=v.thumb||kept2034;src=full2034;}
+            else src=kept2034;
           }
           else if(!linked&&href){
             // 2.0.30: reject only known ad/promo/social/donation/shortener links and promo buttons,
@@ -20206,8 +20420,9 @@ function paintListTitles(candidates,region){
     const isFb2029=!!(picked.fallback2012||gxt2027Origin(picked,item));
     if(typeof gxt2029SetSlotState==='function')gxt2029SetSlotState(item,0,isFb2029?'补图加载中':'原图加载中',picked.src);
       if(typeof gxt2027Loose==='function')gxt2027Loose(gallery,isFb2029?'补图加载中':'原图加载中');
-    const primary=item.scope==='sukebei'&&!previewMode206()&&imageFallback.length?imageFallback[0]:url;
-    const rest=(item.scope==='sukebei'?[url,...imageFallback]:imageFallback).filter(next=>next&&next!==primary);
+    const upgraded2034=item.scope!=='sukebei'&&picked?await gxt2034DisplaySrc(picked,signal):'';
+    const primary=item.scope==='sukebei'&&!previewMode206()&&imageFallback.length?imageFallback[0]:(upgraded2034||url);
+    const rest=(item.scope==='sukebei'?[url,...imageFallback]:[...(upgraded2034&&upgraded2034!==url?[url]:[]),...imageFallback]).filter(next=>next&&next!==primary);
     let loaded=await loadDisplayedImage(img,primary,rest,signal,referers);
     if(!loaded.cancelled&&typeof gxt2029RecordLoad==='function')gxt2029RecordLoad(isFb2029,!!loaded.ok);
     if(!loaded.cancelled&&typeof gxt2029SetSlotState==='function')gxt2029SetSlotState(item,0,loaded.ok?'':'原图加载异常',loaded.ok?'显示成功':'加载失败');

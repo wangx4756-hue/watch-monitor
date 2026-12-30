@@ -11,9 +11,9 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.33-grok\n", raw)
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.33-grok/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.33-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.34-grok\n", raw)
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.34-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.34-grok/watch-monitor\.user\.js\n", raw)
 names = "gxt2027Noise,gxt2031IsSiteNoise,gxt2031TrackList,gxt2031SiteNoiseStore,previewRoles221,previewDisplayRoles2031,gxt2031IsCollageByDim,isSheetOrDim2031,gxt2029MergeSlots,knownOfficialStills,knownOfficialStillsSpec,jvs2017Resolve,gxt2027Origin,gxt2027AnySite,gxt200PreviewControls,jvs2017MountReady"
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={" + names + "};" + raw[cut:]
@@ -151,14 +151,20 @@ with sync_playwright() as pw:
       t.gxt2031TrackList(itemA, listA);
       const rA1 = t.previewRoles221(listA, itemA).map(i=>i<0?null:listA[i].src);
       t.gxt2031TrackList(itemB, listB);
+      // 2.0.34: two torrents are no longer enough; a third distinct work triggers the blacklist.
+      const itemC = {source:"1337x", url:"https://1337x.to/torrent/904/c-other/"};
+      const listC = [{src:rep},{src:"https://img.example.com/c9.jpg"}];
+      const twoOnly = t.gxt2031IsSiteNoise(itemB, {src:rep});
+      t.gxt2031TrackList(itemC, listC);
       const rB  = t.previewRoles221(listB, itemB).map(i=>i<0?null:listB[i].src);
       const rA2 = t.previewRoles221(listA, itemA).map(i=>i<0?null:listA[i].src);
       const listCal = [{src:rep, keep2027:true},{src:"https://img.example.com/c1.jpg"}];
       const rCal = t.previewRoles221(listCal, {source:"1337x",url:"https://1337x.to/torrent/903/c/"}).map(i=>i<0?null:listCal[i].src);
-      return {noise, keep, rA1, rB, rA2, rCal, blocked: t.gxt2031IsSiteNoise(itemB, {src:rep})};
+      return {noise, keep, rA1, rB, rA2, rCal, twoOnly, blocked: t.gxt2031IsSiteNoise(itemB, {src:rep})};
     }""")
     assert all(t1["noise"]), t1
     assert not any(t1["keep"]), t1
+    assert t1["twoOnly"] is False, t1
     assert t1["blocked"] is True, t1
     assert "anon_fixed_999.jpg" not in str(t1["rB"]), t1
     assert "anon_fixed_999.jpg" not in str(t1["rA2"]), t1
