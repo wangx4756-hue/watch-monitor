@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.25
+// @version      2.0.26-grok
 // 2.0.25 恢复遗漏的 AVSOX/JAVStore 原图与补图来源，有限重试旧失败记录。
 // 2.0.24 独立补齐原图、第四位官方单图回退及双轴缩放拖动。
 // 2.0.23 AVSOX 优先解析原图，按拼图来源补齐独立预览。
@@ -75,8 +75,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.25-review/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.25-review/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.26-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.26-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -4948,6 +4948,21 @@
     for(const el of scope.querySelectorAll(coverSelector))add(el,'cover');
     const excluded='aside,nav,header,footer,.related,.recommendations,.avatar,.advertisement,a[href*="-pn.html"]';
     const namedStill=(el,src)=>/\b(?:samples?|stills?|previews?|frames?)(?:s?[-_. ]?\d+)?\b/i.test([el.alt,el.title,src].join(' '));
+    // 2.0.26：Blogjav 详情正文里的连续编号截图（如 121226-001-carib-1.jpg … -31.jpg）没有 sample 字样也不在图库容器里，
+    // 之前会被丢掉。只在第三方来源的 .entry-content 正文内、且同一编号前缀至少出现 2 张时，才当作独立单图。
+    const numberedStills=new Set();
+    if(provider){
+      const groups=new Map();
+      for(const el of scope.querySelectorAll('.entry-content img')){
+        if(el.closest(excluded)||el.closest('noscript'))continue;
+        const src=previewOriginalImage224(el,base);
+        const m=src&&src.match(/^(https?:\/\/[^?#]+?)-(\d{1,3})\.(?:jpe?g|png|webp)(?:[?#]|$)/i);
+        if(!m||/player[_-]?thumbnail/i.test(src))continue;
+        if(!groups.has(m[1]))groups.set(m[1],new Set());
+        groups.get(m[1]).add(src);
+      }
+      for(const set of groups.values())if(set.size>=2)for(const src of set)numberedStills.add(src);
+    }
     for(const el of scope.querySelectorAll('img,a[href]')){
       if(el.closest(excluded)||el.matches(coverSelector))continue;
       if(el.matches('a')){
@@ -4960,7 +4975,7 @@
       }
       const src=previewOriginalImage224(el,base);
       if(!src)continue;
-      if(namedStill(el,src)||el.closest(gallery))add(el,'sample',src);
+      if(namedStill(el,src)||el.closest(gallery)||numberedStills.has(src))add(el,'sample',src);
       else if(provider&&/(?:^|[\/_.-])(?:cover|poster|jacket)(?:[\/_.-]|$)/i.test(src))add(el,'cover',src);
     }
     return entries;
@@ -17024,7 +17039,7 @@ function paintListTitles(candidates,region){
     const text=fb2016Fold(title).replace(/[._]+(?=\d)/g,' ').replace(/\s+/g,' ').trim();
     if(!text)return null;
     const alias=FB2012_CONFIG.aliases.find(a=>a.match.test(text)&&!(a.exclude&&a.exclude.test(text)));
-    if(!alias)return null;
+    if(!alias)return fb2026WesternNormalize(title);
     let yy='',mm='',dd='',dateText='';
     const ok=(y,m,d)=>Number(m)>=1&&Number(m)<=12&&Number(d)>=1&&Number(d)<=31;
     const sep='[\\s.\\-\\/_]+';
@@ -17665,6 +17680,7 @@ function paintListTitles(candidates,region){
   }
   async function fb2020EnrichKey(info,base,score){
     if(!info||!info.key)return [];
+    if(info.xxOnly)return base||[]; // 2.0.26：其他欧美系列首次补图已取帖子正文的单图和拼图，不再做 JetM.TV 的官网补全
     const cached=fb2012CacheRead(info.key);
     if(cached&&fb2020IsFour(cached)){fb2020Notify(info.key,cached);return cached;}
     if(fb2020EnrichFlights.has(info.key))return fb2020EnrichFlights.get(info.key);
@@ -17745,6 +17761,7 @@ function paintListTitles(candidates,region){
     if(!FB2012_CONFIG.enabled||!item)return [];
     let info=fb2012Normalize(fb2012TitleText(item));
     if(!info)return [];
+    if(info.xxOnly)return []; // 2.0.26：其他欧美系列不走抢先显示的快速通道，只在原图失效后补图
     if(fb2016IsPack(info))return [];
     const cached0=fb2012CacheRead(info.key);
     if(cached0&&cached0.length)return cached0.map(x=>({...x}));
@@ -18285,6 +18302,15 @@ function paintListTitles(candidates,region){
       try{
         const again=fb2012CacheRead(info.key);
         if(again)return again;
+        if(info.xxOnly){
+          // 2.0.26：其他欧美系列只查 xx0day，沿用并发限制与缓存。
+          await fb2012Slot();
+          let wr;
+          try{wr=await fb2026WesternLookup(info);}catch{wr={images:[],networkError:true};}
+          finally{fb2012Release();}
+          fb2012CacheWrite(info.key,wr.images,!wr.images.length&&wr.networkError);
+          return wr.images;
+        }
         const baseInfo=info;
         const officialP=fb2016OfficialFast(baseInfo).catch(()=>({images:[],networkError:true}));
         const enrichP=info.yy?Promise.resolve(info):fb2015Enrich(item,info).catch(()=>info);
@@ -18415,6 +18441,7 @@ function paintListTitles(candidates,region){
   }
   async function fb2015OfficialLookup(info){
     let networkError=false;
+    if(!info||info.xxOnly)return {images:[],networkError:false};
     try{
       const perf=fb2015PerformerTokens(info);
       const q=perf.length?perf.join(' '):(info.names||[]).slice(0,2).join(' ');
@@ -18561,7 +18588,8 @@ function paintListTitles(candidates,region){
     return [];
   }
   async function fb2016OfficialFast(info){
-    if(!info||fb2016IsPack(info))return {images:[],networkError:false};
+    // 2.0.26：官网直查只给 JetM.TV；其他欧美系列（xxOnly）不请求 jacquieetmicheltv.net。
+    if(!info||info.xxOnly||fb2016IsPack(info))return {images:[],networkError:false};
     let networkError=false;
     const pool=new Map();
     for(const q of fb2016OfficialQueries(info)){
@@ -18628,6 +18656,183 @@ function paintListTitles(candidates,region){
     }
     return out;
   }
+  // ---- 2.0.26 其他欧美系列：仅在原图缺失/失效时用 xx0day 兜底；绝不访问 jacquieetmicheltv.net ----
+  const FB2026_JP=/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+  const FB2026_JAV=/\bFC2\b|\b(?:heyzo|caribbean(?:com)?|1pondo|pacopacomama|10musume|muramura|tokyo[-_. ]?hot|heydouga|paco|carib|pondo)\b|\b[a-z]{2,7}-\d{2,6}\b|\b\d{6}[-_]\d{2,4}\b|\b(?:jav|uncensored|censored)\b/i;
+  const FB2026_NOT_SERIES=/^(?:www|https?|com|net|xxx|the|new|mp4|mkv|hd|fhd|uhd|sd|full|movie|video|videos|film|torrent|download|english|subs?|1080p|720p|2160p|480p|4k)$/i;
+  const FB2026_NOISE=/^(?:xxx|mp4|mkv|avi|wmv|x264|x265|h264|h265|hevc|avc|p2p|wrb|kleenex|ktr|xx0day|web|webrip|dl|hd|sd|fhd|uhd|\d{3,4}p|\d{1,2}k|repack|proper|internal|rq|xc|part\d*|subs?|english|1080|720|2160|480)$/i;
+  const FB2026_FILLER=/^(?:the|a|an|and|of|to|in|on|for|with|from|is|her|his|she|he|at|by|my|your|its|it|or|as|be)$/i;
+  function fb2026Tokens(text){
+    return fb2016Fold(String(text||'')).toLowerCase().split(/[^a-z0-9]+/).filter(w=>w&&w.length>=2&&!/^\d+$/.test(w)&&!FB2026_NOISE.test(w)&&!FB2026_FILLER.test(w));
+  }
+  // 返回日期候选 [{yy,mm,dd}]，括号/四位年份的 日.月.年 与 月.日.年 都可能时两者都保留，之后用演员/片名区分。
+  function fb2026Dates(text){
+    const ok=(m,d)=>Number(m)>=1&&Number(m)<=12&&Number(d)>=1&&Number(d)<=31;
+    const sep='[\\s.\\-\\/_]+';
+    const out=[],push=(yy,mm,dd)=>{const k=yy+String(mm).padStart(2,'0')+String(dd).padStart(2,'0');if(!out.some(x=>x.k===k))out.push({k,yy:String(yy),mm:String(mm).padStart(2,'0'),dd:String(dd).padStart(2,'0')});};
+    let m=text.match(new RegExp('\\b(20\\d{2})'+sep+'(\\d{1,2})'+sep+'(\\d{1,2})\\b'));
+    if(m&&ok(m[2],m[3])){push(m[1].slice(2),m[2],m[3]);return {dates:out,dateText:m[0],at:m.index};}
+    m=text.match(new RegExp('\\b(\\d{1,2})'+sep+'(\\d{1,2})'+sep+'(20\\d{2})\\b'));
+    if(m){
+      const a=m[1],b=m[2],y=m[3].slice(2);
+      if(ok(b,a))push(y,b,a); // 日.月.年
+      if(ok(a,b)&&!(a===b))push(y,a,b); // 月.日.年
+      return {dates:out,dateText:m[0],at:m.index};
+    }
+    m=text.match(new RegExp('(?:^|[^\\d])(\\d{2})'+sep+'(\\d{1,2})'+sep+'(\\d{1,2})(?!\\d)'));
+    if(m){
+      const a=m[1],b=m[2],c=m[3];
+      if(Number(a)>31||Number(a)<10){ if(ok(b,c))push(a,b,c); }
+      else if(ok(b,c)){
+        push(a,b,c); // 年.月.日（欧美场景命名惯例）
+        if(Number(c)>=15&&ok(b,a)&&c!==a)out.push({k:c+String(b).padStart(2,'0')+String(a).padStart(2,'0'),yy:c,mm:String(b).padStart(2,'0'),dd:String(a).padStart(2,'0'),alt:true});
+      }else if(Number(c)>=15&&ok(b,a))push(c,b,a);
+      const dt=m[0].replace(/^[^\d]+/,'');
+      return {dates:out,dateText:dt,at:m.index+(m[0].length-dt.length)};
+    }
+    return {dates:[],dateText:'',at:-1};
+  }
+  function fb2026WesternNormalize(title){
+    const text=fb2016Fold(title).replace(/[._]+(?=\d)/g,' ').replace(/\s+/g,' ').trim();
+    if(!text||FB2026_JP.test(String(title||''))||FB2026_JAV.test(text))return null;
+    if(FB2012_CONFIG.aliases.some(a=>a.match.test(text)))return null; // JetM.TV 系列（含被排除的写法）保持原逻辑
+    const d=fb2026Dates(text);
+    if(!d.dates.length)return null;
+    let seriesRaw='';
+    const dash=text.search(/\s[-–—]\s/);
+    if(dash>0&&dash<d.at)seriesRaw=text.slice(0,dash);
+    else seriesRaw=text.slice(0,d.at);
+    seriesRaw=seriesRaw.replace(/^\s*(?:www\s+)?/i,'').replace(/\b(?:com|net)\b\s*$/i,'').replace(/^[\[(]+|[\])]+$/g,'').trim();
+    const seriesWords=seriesRaw.split(/[\s._\-\[\]()]+/).filter(Boolean);
+    if(!seriesWords.length||seriesWords.length>4)return null;
+    if(!/^[A-Za-z]/.test(seriesWords[0])||FB2026_NOT_SERIES.test(seriesWords[0]))return null;
+    if(seriesWords.some(w=>/^\d+$/.test(w)))return null;
+    const series=seriesWords.join('');
+    if(fb2012Compact(series).length<3)return null;
+    let rest=text;
+    if(dash>0&&dash<d.at)rest=text.slice(dash);
+    else rest=text.slice(d.at+d.dateText.length);
+    if(d.dateText)rest=rest.replace(d.dateText,' ');
+    rest=rest.replace(/\b\d+(?:\.\d+)?\s*(?:gb|mb)\b/ig,' ');
+    const names=fb2026Tokens(rest);
+    if(!names.length)return null;
+    let performer=[],scene=[];
+    if(dash>0&&dash<d.at){
+      const segs=text.slice(dash).split(/\s[-–—]\s/).map(s=>s.trim()).filter(Boolean);
+      if(segs.length>=2){performer=fb2026Tokens(segs[0]);scene=fb2026Tokens(segs.slice(1).join(' ').replace(d.dateText,' '));}
+      else if(segs.length===1)performer=fb2026Tokens(segs[0].replace(d.dateText,' '));
+    }
+    const first=d.dates[0];
+    const resolution=(text.match(/\b(2160p|1080p|720p|480p|4k)\b/i)?.[1]||'').toLowerCase();
+    return {series,xxOnly:true,yy:first.yy,mm:first.mm,dd:first.dd,date:first.yy+' '+first.mm+' '+first.dd,dates:d.dates,
+      words:names.slice(0,6),names,performer,scene,resolution,rawTitle:text,yearOnly:'',
+      fullQuery:[series,first.yy,first.mm,first.dd,...names.slice(0,2)].join(' '),
+      dateQuery:[series,first.yy,first.mm,first.dd].join(' '),
+      nameQuery:[series,...names.slice(0,2)].join(' '),
+      key:'w26|'+fb2012Compact(series)+'|'+d.dates.map(x=>x.k).join('/')+'|'+names.join('-')};
+  }
+  function fb2026Posts(html,provider){
+    const out=fb2016PostsFromHtml(html,provider);
+    const seen=new Set(out.map(p=>p.url));
+    const text=fb2012DecodeEntities(html);
+    for(const m of text.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+      let u;try{u=new URL(m[1],provider.base);}catch{continue;}
+      if(!provider.hosts.includes(u.hostname.toLowerCase().replace(/^www\./,'')))continue;
+      const slug=decodeURIComponent(u.pathname).replace(/^\/|\/$/g,'');
+      if(!slug||slug.includes('/')||/^(?:page|category|tag|author|search|feed)/i.test(slug))continue;
+      const url=u.origin+'/'+slug+'/';
+      if(seen.has(url))continue;
+      seen.add(url);
+      const dd=slug.match(/(?:^|[^0-9])(\d{2})-(\d{2})-(\d{2})(?:[^0-9]|$)/);
+      out.push({url,slug,thumb:'',label:m[2].replace(/<[^>]+>/g,' '),date:dd?dd[1]+dd[2]+dd[3]:''});
+    }
+    return out;
+  }
+  // 严格核对：slug 必须是「系列-年-月-日-…」，并且演员名或片名吻合。返回按作品分组后的唯一候选。
+  function fb2026Pick(posts,info){
+    const series=fb2012Compact(info.series);
+    const perf=(info.performer||[]).map(fb2012Compact).filter(Boolean);
+    const scene=(info.scene||[]).map(fb2012Compact).filter(w=>w.length>=3);
+    const names=(info.names||[]).map(fb2012Compact).filter(w=>w.length>=3);
+    const groups=new Map();
+    for(const p of posts||[]){
+      const slug=fb2016Fold(String(p.slug||'')).toLowerCase();
+      const m=slug.match(/^([a-z0-9]+)-(\d{2})-(\d{2})-(\d{2})(?:-(.*))?$/);
+      if(!m||m[1]!==series)continue;
+      const k=m[2]+m[3]+m[4];
+      const di=(info.dates||[]).findIndex(x=>x.k===k);
+      if(di<0)continue;
+      const tail='-'+(m[5]||'').replace(/[^a-z0-9]+/g,'-')+'-';
+      const label='-'+fb2016Fold(p.label||'').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-';
+      const has=w=>tail.includes('-'+w+'-')||label.includes('-'+w+'-');
+      const perfHit=perf.length?perf.filter(has).length:0;
+      const sceneHit=scene.filter(has).length;
+      const nameHit=names.filter(has).length;
+      let ok=false;
+      if(perf.length){
+        const perfAll=perfHit===perf.length;
+        // 标题里写了片名时，片名至少要有一个词吻合，避免同演员同日期的另一部作品被误配。
+        ok=scene.length?(sceneHit>0&&(perfAll||perfHit>0||sceneHit===scene.length)):perfAll;
+      }else{
+        // 点号/空格格式：日期后的词里至少要有两个吻合（通常是演员名），或唯一的长词吻合。
+        ok=nameHit>=2||(names.length===1&&nameHit===1&&names[0].length>=5);
+      }
+      if(!ok)continue;
+      const work=m[1]+'-'+k+'-'+(m[5]||'').replace(/-(?:xxx|mp4|mkv|\d{3,4}p|sd|hd).*$/i,'').replace(/[^a-z0-9]+/g,'-');
+      const score=perfHit*4+sceneHit*2+nameHit+(di===0?1:0);
+      const prev=groups.get(work);
+      if(!prev)groups.set(work,{work,date:k,di,score,posts:[p]});
+      else{prev.posts.push(p);prev.score=Math.max(prev.score,score);}
+    }
+    const list=[...groups.values()].sort((a,b)=>b.score-a.score);
+    if(!list.length)return [];
+    if(list.length>1&&list[0].score===list[1].score)return []; // 无法确认是同一作品：留空
+    return list[0].posts;
+  }
+  async function fb2026WesternLookup(info){
+    let networkError=false;
+    const provider=FB2012_CONFIG.providers[0];
+    const perf=(info.performer||[]).slice(0,3);
+    const queries=[];
+    for(const d of info.dates||[]){
+      const base=[info.series,d.yy,d.mm,d.dd];
+      if(perf.length)queries.push([...base,...perf].join(' '));
+      else if(info.names&&info.names.length)queries.push([...base,...info.names.slice(0,2)].join(' '));
+      queries.push(base.join(' '));
+    }
+    const pool=new Map();
+    let picked=[];
+    for(const q of [...new Set(queries)].slice(0,4)){
+      let html='';
+      try{html=await fb2012Get(provider.base+provider.search.replace('{query}',encodeURIComponent(q).replace(/%20/g,'+')));}
+      catch{networkError=true;continue;}
+      for(const p of fb2026Posts(html,provider))if(!pool.has(p.url))pool.set(p.url,p);
+      picked=fb2026Pick([...pool.values()],info);
+      if(picked.length)break;
+    }
+    if(!picked.length)return {images:[],networkError};
+    // 帖子正文：只取静态图（单图与拼图），不取视频。
+    for(const post of picked.slice(0,FB2012_CONFIG.maxPosts)){
+      try{
+        const imgs=fb2012ExtractImages(await fb2012Get(post.url)).filter(x=>x&&x.src&&!fb2019IsVideo(x.src));
+        if(imgs.length){
+          let ordered=imgs.map(x=>({...x,link:post.url,fb2016Source:'xx0day-post'}));
+          if(ordered.length>=2){
+            const last=ordered[ordered.length-1];
+            const collage=ordered.find(isSheet206)||(!/sample|still|poster|cover/i.test(last.src)?last:null);
+            if(collage)ordered=[collage,...ordered.filter(x=>x!==collage)];
+          }
+          return {images:ordered.slice(0,PREVIEW_MAX_IMAGES),networkError:false,post:post.url};
+        }
+      }catch{networkError=true;}
+    }
+    const images=[];
+    for(const post of picked){
+      const img=fb2014ThumbToImage(post);
+      if(img)images.push({...img,lazyPost:post.url,fb2016Source:'xx0day-search'});
+    }
+    return {images,networkError};
+  }
   // FB2012_END
   async function drawPreview(item,images,revision=previewRules(item.scope||'en').revision,signal=null){
     if(!previewItemCurrent(item)||!item.cell)return 'skipped';
@@ -18674,7 +18879,7 @@ function paintListTitles(candidates,region){
       try{const u=new URL(url);if(!/(?:^|\.)imagetwist\.com$/i.test(u.hostname))imageFallback.push(imageProxyUrl(url));}catch{}
     }
     // 2.0.14：JetM.TV 等系列在原图加载期间就并行查备用源，原图失效时不用再从头等。
-    if(!(images||[]).some(x=>x?.fallback2012)&&fb2012Eligible(item)){try{void fb2012Lookup(item).catch(()=>{});}catch{}}
+    if(!(images||[]).some(x=>x?.fallback2012)&&fb2012Eligible(item)&&!fb2012Normalize(fb2012TitleText(item))?.xxOnly){try{void fb2012Lookup(item).catch(()=>{});}catch{}}
     const primary=item.scope==='sukebei'&&!previewMode206()&&imageFallback.length?imageFallback[0]:url;
     const rest=(item.scope==='sukebei'?[url,...imageFallback]:imageFallback).filter(next=>next&&next!==primary);
     const loaded=await loadDisplayedImage(img,primary,rest,signal,referers);
