@@ -27,7 +27,7 @@ vm.runInContext([
  take('  function gxt249GroupCandidates(','  function gxt238CandidateDialog('),
  take('  function gxt249ReportSummary(','  let gxt242Job='),
  take('  function normalizeSearchSites(','  function searchScope('),
- take('  function gxt249SearchAdapter(','  async function gxt249StartCombined('),
+ take('  async function lanes239(','  function gxt242HtmlSizes(')+take('  function gxt249SearchAdapter(','  async function gxt249StartCombined('),
  take('  const gxt249PendingPaint=','  function onRootClick(')
 ].join('\n'),ctx);
 const call=(fn,...a)=>{ctx.args=a;return vm.runInContext(fn+'(...args)',ctx)};
