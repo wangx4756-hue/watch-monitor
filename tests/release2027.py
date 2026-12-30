@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 from perf204 import SETUP
 
 raw = Path('watch-monitor.user.js').read_text()
-assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw) and re.search(r'// @version\s+2\.0\.29-grok\n', raw)
+assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw) and re.search(r'// @version\s+2\.0\.30-grok\n', raw)
 names = 'loadState,saveState,acquireLease,releaseLease,ensureJob,runScan,newJob,scopeEntries,failureKeys,coverageKeys,scanOverview,scanRequested,setWatchScanPaused,gxt223WatchMenu,openPanel,closePanel,downloadBackup,restoreBackupData,gxt252CloudSnapshot,previewCandidates,previewRoles221,gxt200PreviewControls,gxt201MountPreview,gxt201PreviewData,freshPreview,gxt2027Noise,gxt2027Origin,gxt2027SetStatus,gxt2027StatusText,gxt2027Mem,gxt2027Flush,gxt2027Remember,gxt2027MarkProvider,gxt2027AnySite,jvs2017MountReady,previewBackup222,restorePreview222,isSheet206,knownCoverUrl'
 cut = raw.rindex('})();')
 code = raw[:cut] + 'window.t={' + names + ',go:v=>{view=v;openPanel();},view:()=>view};' + raw[cut:]
@@ -264,9 +264,10 @@ with sync_playwright() as pw:
     old_origins=ev("t.previewBackup222()")
     assert 'xx0day.com' in old_origins['gxt2027-origins']['1337x:800']['o'].values()
     ev(mount, [800, 'plain']); wait_note('补图 · xx0day.com ｜ 1/4')
-    assert not any('/torrent/' in h for h in hits) and ev('gm.length') == 0
+    # 2.0.30: a pre-2.0.30 1337x cache missing slots is re-read from its own detail page once; no backfill source is queried.
+    assert sum('/torrent/800/' in h for h in hits) <= 1 and ev('gm.length') == 0, hits
     assert ev("store['gxt201-preview:1337x:800'].preferred") == H+'h1.jpg'
-    ok('T3 historical origin recovery without refetch')
+    ok('T3 historical origin recovery without backfill requests (at most one origin detail re-read)')
 
     boot(init="""()=>{const s=store.gxt_watch_state_v2;const d=new Date(Date.now()+28800000).toISOString().slice(0,10);
       s.watchlist=[{catId:'en_series',name:'demo',region:'en'}];s.items={'1337x:604':{title:'Demosite 26 11 24 Alice Smith 1080p',source:'1337x',region:'en',url:'https://1337x.to/torrent/604/a/',isNew:true,seen:false,addedAt:Date.now(),date:d}};s.keywordItems={'en_series::demo':['1337x:604']}}""")

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.29-grok
+// @version      2.0.30-grok
 // 2.0.29-grok 严格原站优先（取消默认竞速）与按槽合并补图；AVSOX 样图与搜索异常修复；逐槽状态与可展开过程追踪；全局自动补图开关与系列图片策略；超时重试、连续异常降级、单槽修复及诊断页效果统计。
 // 2.0.28 支持扫描中单项停扫，补齐混排原图，按来源页核实历史和新增补图。
 // 2.0.27-grok 停止/恢复扫描与「已停扫」分类；四图先完整收集再筛选，第四位无拼图时用其他单图；补图状态与逐张来源提示。
@@ -78,8 +78,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.29-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.29-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.30-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.30-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -15431,10 +15431,10 @@ function paintListTitles(candidates,region){
       else delete image.fourthLock224;
     }
     if(images!==null||preferred!==undefined){
-      try{GM_setValue(key,{all2027:en&&(complete||old.all2027)||undefined,avsoxChecked225:avsoxChecked||undefined,fourth224:fourth||undefined,originals223:avsoxOriginals||undefined,auto222:old.auto222,sourceOrder207:en&&(complete||old.sourceOrder207||!old.preferred),linked205:en&&(complete||old.linked205),images:ordered,preferred:priority,at:complete?Date.now():Number(old.at)||0,complete:complete||old.complete===2?2:0});}
+      try{GM_setValue(key,{all2027:en&&(complete||old.all2027)||undefined,all2030:en&&(complete||old.all2030)||undefined,avsoxChecked225:avsoxChecked||undefined,fourth224:fourth||undefined,originals223:avsoxOriginals||undefined,auto222:old.auto222,sourceOrder207:en&&(complete||old.sourceOrder207||!old.preferred),linked205:en&&(complete||old.linked205),images:ordered,preferred:priority,at:complete?Date.now():Number(old.at)||0,complete:complete||old.complete===2?2:0});}
       catch(err){if(preferred!==undefined)throw err;}
     }
-    return {images:ordered,avsoxChecked225:avsoxChecked,originals223:avsoxOriginals,preferred:priority,auto222:old.auto222,at:Number(old.at)||0,complete:old.complete===2&&(!en||old.linked205&&(!old.preferred||old.sourceOrder207)&&!(typeof gxt2027Stale==='function'&&!old.all2027&&gxt2027Stale(ordered)))};
+    return {images:ordered,avsoxChecked225:avsoxChecked,originals223:avsoxOriginals,preferred:priority,auto222:old.auto222,at:Number(old.at)||0,complete:old.complete===2&&(!en||old.linked205&&(!old.preferred||old.sourceOrder207)&&!(typeof gxt2027Stale==='function'&&!old.all2030&&gxt2027Stale(ordered)))};
   }
   function freshPreview(cache){
     return cache.images.length&&cache.complete&&cache.at&&Date.now()-cache.at<7*86400000;
@@ -15990,6 +15990,23 @@ function paintListTitles(candidates,region){
       });
     }catch(err){toast('校准失败：'+(err.message||'读取失败'));}finally{delete host.dataset.gxt200Calibrating;}
   }
+  // 2.0.30: targeted rejection of advert / promo / affiliate / social / donation links around a 1337x image.
+  const GXT2030_PROMO_HOST=/(?:^|\.)(?:mmcdn\.com|exoclick\.com|trafficjunky\.net|juicyads\.com|adsterra\.com|chaturbate\.com|stripchat\.com|bongacams\.com|livejasmin\.com|patreon\.com|paypal\.com|paypal\.me|ko-fi\.com|buymeacoffee\.com|t\.me|telegram\.me|telegram\.org|discord\.com|discord\.gg|twitter\.com|x\.com|instagram\.com|facebook\.com|onlyfans\.com|fansly\.com|bit\.ly|tinyurl\.com|adf\.ly|ouo\.io|shrinkme\.io|shrinkme\.cc)$/i;
+  const GXT2030_FILE_HOST=/(?:^|\.)(?:mega\.nz|mega\.co\.nz|mediafire\.com|rapidgator\.net|nitroflare\.com|uploaded\.net|1fichier\.com|katfile\.com|ddownload\.com|turbobit\.net|hitfile\.net|filefactory\.com|zippyshare\.com|k2s\.cc|keep2share\.cc|tezfiles\.com|filejoker\.net|uploadgig\.com|rosefile\.net|dailyuploads\.net)$/i;
+  function gxt2030PromoHref(href,base,src,label,img){
+    let u;try{u=new URL(href);}catch{return false;}
+    const h=u.hostname.toLowerCase();
+    try{if(h===new URL(base).hostname.toLowerCase())return false;}catch{}
+    if(GXT2030_PROMO_HOST.test(h))return true;
+    const text=String(src||'')+' '+String(label||'');
+    const w=Number(img?.getAttribute?.('width')),hh=Number(img?.getAttribute?.('height'));
+    const small=w>0&&w<160||hh>0&&hh<90;
+    const button=/(?:^|[\/_.-])(?:buttons?|btn|download|banner|promo|advert)(?:[\/_.-]|\d|$)/i.test(text);
+    if(GXT2030_FILE_HOST.test(h)&&(small||button||gxt2027Noise(src,label)))return true;
+    const promo=/(?:^|[?&])(?:ref|aff|affid|affiliate|utm_[a-z]+)=/i.test(u.search)||/(?:^|[\/_.-])(?:click|banner|promo)(?:[\/_.-]|$)/i.test(u.pathname);
+    if(promo&&(small||button||/banner|promo|advert/i.test(text)||gxt2027Noise(src,label)))return true;
+    return false;
+  }
   function previewCandidates(doc,base,uploader=''){
     const entries=previewMediaEntries(doc,base);
     if(sourceFromUrl(base)==='1337x'){
@@ -15999,18 +16016,27 @@ function paintListTitles(candidates,region){
       for(const e of entries){
         const v=e.value;if(!v)continue;
         const a=e.node.closest('a[href]'),href=a?previewSafeUrl(a.getAttribute('href'),base):'';
-        let src=v.wrapper?'':v.src;
+        let src=v.wrapper?'':v.src,thumbKeep2030='';
         const linked=!!href&&(!!v.wrapper||directImageUrl(href));
         if(!v.wrapper){
           if(!directImageUrl(src))continue;
-          if(!linked&&/(?:^|[_.\/-])(?:thumbs?|thumbnails?|tiny|small)\d*[_.\/-]/i.test(src)&&!/(?:pixhost\.(?:to|cc)\/thumbs\/|imagetwist\.com\/th\/)/i.test(src))continue;
+          // 2.0.30: a thumbnail that links to an image-host viewer page is a real gallery screenshot.
+          // Only an unlinked thumbnail-named image (no viewer page) is still treated as a small preview.
+          const viewerPage2030=!!href&&!linked;
+          if(!linked&&!viewerPage2030&&/(?:^|[_.\/-])(?:thumbs?|thumbnails?|tiny|small)\d*[_.\/-]/i.test(src)&&!/(?:pixhost\.(?:to|cc)\/thumbs\/|imagetwist\.com\/th\/|(?:^|\/\/)thumbs\d*\.(?:imgbox|imagebam)\.com\/)/i.test(src))continue;
           // Lift known image-host viewer links to the original without another request.
           let m;
           if(!linked&&(m=String(v.thumb||src).match(/^https?:\/\/t(\d+)\.pixhost\.(to|cc)\/thumbs\/(\d+\/[^?#]+)/i)))src='https://img'+m[1]+'.pixhost.'+m[2]+'/images/'+m[3];
           else if(imagetwistViewerUrl(href)||!linked&&imagetwistFullUrl(src)){src=imagetwistFullUrl(v.thumb)||'';if(!src)continue;}
+          else if(!linked&&(m=String(v.thumb||src).match(/^(https?:\/\/)thumbs(\d*)\.imgbox\.com\/(.+)_t(\.(?:jpe?g|png|gif|webp))(?:[?#].*)?$/i))){
+            // imgbox: thumbsN/..._t.ext -> imagesN/..._o.ext; keep the thumbnail if the original fails.
+            thumbKeep2030=m[1]+'thumbs'+m[2]+'.imgbox.com/'+m[3]+'_t'+m[4];
+            src=m[1]+'images'+m[2]+'.imgbox.com/'+m[3]+'_o'+m[4];
+          }
           else if(!linked&&href){
-            // An image that only links to an unrelated site is an advert or signature.
-            try{const h=new URL(href).hostname;if(h!==new URL(base).hostname&&!/imgur|pixhost|imagetwist|imgbox|imagebam|imgspice|turboimage|fastpic|postimg|imgadult|imgtraffic|ibb\.co|imgbb|catbox|imagevenue|pixroute|imgchest|freeimage|imx\.to|imageban|imgclick|picstate|damimage|acidimg|imagezilla|pixxxels|imgdrive|imgwallet|imgmaze/i.test(h))continue;}catch{}
+            // 2.0.30: reject only known ad/promo/social/donation/shortener links and promo buttons,
+            // never a legitimate image-host viewer page missing from a fixed host list.
+            if(gxt2030PromoHref(href,base,src,[e.node.getAttribute('alt'),e.node.getAttribute('title'),a?.getAttribute('title')].filter(Boolean).join(' '),e.node))continue;
           }
         }
         const key=v.wrapper||gxt2027Key(src);
@@ -16021,7 +16047,7 @@ function paintListTitles(candidates,region){
           if(type==='full')seen.get(key).type='full';
           continue;
         }
-        out.push(v.wrapper?{src:'',link:v.link,thumb:'',wrapper:v.wrapper,...(type?{type}:{})}:{src,link:linked?v.link:(href||src),thumb:'',...(type?{type}:{})});
+        out.push(v.wrapper?{src:'',link:v.link,thumb:'',wrapper:v.wrapper,...(type?{type}:{})}:{src,link:linked?v.link:(href||src),thumb:v.wrapper?'':(thumbKeep2030||''),...(type?{type}:{})});
         seen.set(key,out.at(-1));
       }
       return out.map(x=>({...x,native228:true}));
@@ -19245,18 +19271,32 @@ function paintListTitles(candidates,region){
       gxt2029SetSlotState(item,0,missing?'原站缺图':'等待补图',needPartial?'补齐缺位':'');
       let extra=typeof gxt2027Lookup==='function'?await gxt2027Lookup(item,item.cell):await fb2012Lookup(item);
       if(!extra.length||signal?.aborted||!previewItemCurrent(item))return outcome;
-      if(needPartial&&gallery&&gallery.isConnected){
-        const merged=gxt2029MergeSlots(usable,extra,item);
-        const bar=gallery.querySelector('[data-gxt200-preview-controls]');
-        const img=gallery.querySelector('img');
-        if(bar&&img&&merged.length>usable.length){
-          const curSrc=bar.shown2027?.()?.src||img.src;
-          const at=Math.max(0,merged.findIndex(x=>x.src===curSrc));
-          gxt200PreviewControls(item,merged,gallery,img,null,revision,at,!!bar.manual221,true);
-          return outcome;
+      if(needPartial){
+        // 2.0.30: the original site already shows a valid image. Backfill may only add slots in place;
+        // never fall through to the redraw below, which would remove the working original gallery.
+        if(gallery&&gallery.isConnected){
+          const merged=gxt2029MergeSlots(usable,extra,item);
+          const bar=gallery.querySelector('[data-gxt200-preview-controls]');
+          const img=gallery.querySelector('img');
+          if(bar&&img&&merged.length>usable.length){
+            const curSrc=bar.shown2027?.()?.src||img.src;
+            const at=Math.max(0,merged.findIndex(x=>x.src===curSrc));
+            gxt200PreviewControls(item,merged,gallery,img,null,revision,at,!!bar.manual221,true);
+          }
         }
+        return outcome;
       }
-      const failedSrcs=tiny||outcome==='failed'?new Set(usable.map(x=>x.src)):null;
+      // 2.0.30: a tiny or failed display only condemns the image actually shown, not every original image.
+      let failedSrcs=null;
+      if(tiny){
+        const shownImg=gallery?.querySelector('img');
+        const shownSrc=gallery?.querySelector('[data-gxt200-preview-controls]')?.shown2027?.()?.src||shownImg?.dataset?.gxtCurrentSrc||shownImg?.currentSrc||shownImg?.src||'';
+        const hit=usable.find(x=>x.src===shownSrc)||usable.find(x=>shownSrc&&(x.thumb===shownSrc||shownSrc.endsWith(x.src)));
+        failedSrcs=new Set(hit?[hit.src]:shownSrc?[shownSrc]:[]);
+      }else if(outcome==='failed'){
+        // drawPreview tries every remaining candidate before reporting failure.
+        failedSrcs=new Set(usable.map(x=>x.src));
+      }
       const merged=gxt2029MergeSlots(usable,extra,item,failedSrcs);
       item.cell?.querySelector('[data-gxt-inline-preview]')?.remove();
       item.cell?.querySelector('[data-gxt200-preview-controls]')?.remove();
