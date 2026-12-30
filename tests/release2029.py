@@ -97,7 +97,8 @@ SHIM = r"""
 
 def run():
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
+        from shutil import which
+        browser = pw.chromium.launch(headless=True, executable_path=which("chromium"))
         ctx = browser.new_context(viewport={'width': 412, 'height': 915})
         page = ctx.new_page()
         flaky_hits = {'n': 0}
