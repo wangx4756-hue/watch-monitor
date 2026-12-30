@@ -9,9 +9,9 @@ from perf204 import SETUP
 
 raw = Path('watch-monitor.user.js').read_text()
 assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw)
-assert re.search(r'// @version\s+2\.0\.34-grok\n', raw)
-assert re.search(r'// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.34-grok/watch-monitor\.user\.js\n', raw)
-assert re.search(r'// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.34-grok/watch-monitor\.user\.js\n', raw)
+assert re.search(r'// @version\s+2\.0\.35-grok\n', raw)
+assert re.search(r'// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.35-grok/watch-monitor\.user\.js\n', raw)
+assert re.search(r'// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.35-grok/watch-monitor\.user\.js\n', raw)
 names = 'previewCandidates,previewRoles221,gxt201PreviewData,freshPreview,fb2012AfterDraw,gxt2029MergeSlots'
 cut = raw.rindex('})();')
 code = raw[:cut] + 'window.t={' + names + '};' + raw[cut:]
@@ -31,7 +31,8 @@ window.GM_xmlhttpRequest=o=>{gm.push(o.url);
   o.onload({status:200,responseText:body,finalUrl:o.url,responseHeaders:''});
  },gmDelay);return {abort(){}};};}"""
 
-FOUR = ('<img src="https://img.example.com/cover.jpg">'
+# 2.0.35 removes an unlinked leading preview when >=3 full links follow.
+FOUR = ('<a href="https://img.example.com/cover.jpg"><img src="https://img.example.com/cover.jpg"></a>'
         '<a href="https://imgbox.com/abc123"><img src="https://thumbs2.imgbox.com/1a/2b/XYZ123_t.jpg"></a>'
         '<a href="https://www.imagebam.com/view/ME0001"><img src="https://thumbs4.imagebam.com/1a/2b/shot3abc.jpg"></a>'
         '<a href="https://vipr.im/im/abcd"><img src="https://vipr.im/images/scene_collage.jpg"></a>')
