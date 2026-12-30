@@ -10,8 +10,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.36-grok\n", raw)
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.36-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.37-grok\n", raw)
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.37-grok/watch-monitor.user.js" in raw
 
 names = "knownOfficialStillsSpec,jvs2017Resolve,jvs2017Code,fb2012AfterDraw,fb2012Normalize,drawPreview,gxt201PreviewData"
 cut = raw.rindex("})();")
@@ -174,7 +174,7 @@ with sync_playwright() as pw:
       const list=(g?.querySelector('[data-gxt200-preview-controls]')?.images222||[]).map(x=>x.src);
       return {outcome,out,before,list,key:info.key,xxOnly:!!info.xxOnly,state:g?.dataset?.gxtLoadState||'',cache:store['gxt-preview-fallback-2019'],connected:item.cell.isConnected,href:a.getAttribute('href'),saved:a.getAttribute('data-gxt-href'),dbg:window.__dbg2036,rowHasCell:row.contains(item.cell),rowHasTitle:row.contains(a),html:item.cell.innerHTML.slice(0,400)};
     }""")
-        assert failed["outcome"] == "failed", failed
+    assert failed["outcome"] == "failed", failed
     assert not any("fr_fail" in s for s in failed["list"]), failed
     assert any("jetm_" in s for s in failed["list"]), failed
     assert sum("jetm_" in s for s in failed["list"]) >= 4, failed
@@ -210,7 +210,7 @@ with sync_playwright() as pw:
       const list=(g?.querySelector('[data-gxt200-preview-controls]')?.images222||[]).map(x=>x.src);
       return {out,list,origin:origin.map(x=>x.src)};
     }""")
-        assert any("jetm_still" in s or "jetm_collage" in s for s in partial["list"]), partial
+    assert any("jetm_still" in s or "jetm_collage" in s for s in partial["list"]), partial
     ok("JetM needPartial still schedules fb2020ScheduleCell and fills later slots")
 
     assert not errors, errors

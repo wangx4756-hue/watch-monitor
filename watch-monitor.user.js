@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.36-grok
+// @version      2.0.37-grok
+// 2.0.37-grok JetM.TV 补图成功后整套替换 1337x 原站图并补齐四格；1337x 的 ImageVenue 缩略图解析展示页原图。
 // 2.0.36-grok JetM.TV 原图失效后只保留补图，并继续后台补齐 2/3/4 格（官方单图与 xx0day 拼图）；日站官网样图只认明确厂牌，不再凭 -/_ 猜测，错配旧缓存自动作废。
 // 2.0.35-grok 1337x 详情页前置缩略图后有 3 张及以上原图或图床链接时移除前置缩略图；首图解码为小缩略图且显示 5 格及以上时自动移除并切到首张原图；仅有缩略图的条目全部保留；旧 1337x 缓存自动重读一次。
 // 2.0.34-grok 1337x 常见图床缩略图升大图并解析展示页原图（保留缩略图回退）；跨帖重复拉黑改为至少 3 个不同作品才判定并换新记录，同片不同画质不再误杀；imagetwist 升图失败不再丢图，同源原站图不再被文件名近似去重；旧 1337x 缓存自动重读一次。
@@ -84,8 +85,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.36-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.36-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.37-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.37-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -16654,10 +16655,11 @@ function paintListTitles(candidates,region){
     const s=String(src||'');
     if(!s)return false;
     if(gxt2034LiftThumb(s))return true;
+    if(/^(?:https?:)?\/\/cdn-thumbs\.imagevenue\.com\//i.test(s)||/^(?:https?:)?\/\/(?:[^/]+\.)?imagevenue\.com\/(?:[^?#]*\/)?thumbs?\//i.test(s))return true;
     return /\/(?:th|thumbs?|small|thumb)\//i.test(s)||/\/upload\/small\//i.test(s)||/\/u\/t\//i.test(s)||/_t\.(?:jpe?g|png|webp|gif)(?:$|[?#])/i.test(s)||/\/\/thumbs\d*\./i.test(s)||/(?:^|\/\/|\.)(?:imagebam\.com|ibb\.co)\//i.test(s)&&/thumb|_t\.|\/th/i.test(s);
   }
   const gxt2034ViewerCache=new Map(),gxt2034ViewerFlights=new Map();
-  const GXT2034_VIEWER_HOST=/(?:^|\.)(?:imagebam\.com|ibb\.co|imgadult\.com|pimpandhost\.com|turboimagehost\.com|imgdrive\.net|imagetwist\.com|imx\.to|acidimg\.cc|vipr\.im|fastpic\.(?:org|ru)|imgspice\.com|pixhost\.(?:to|cc|org)|imgbox\.com|imgur\.com)$/i;
+  const GXT2034_VIEWER_HOST=/(?:^|\.)(?:imagevenue\.com|imagebam\.com|ibb\.co|imgadult\.com|pimpandhost\.com|turboimagehost\.com|imgdrive\.net|imagetwist\.com|imx\.to|acidimg\.cc|vipr\.im|fastpic\.(?:org|ru)|imgspice\.com|pixhost\.(?:to|cc|org)|imgbox\.com|imgur\.com)$/i;
   function gxt2034ViewerHost(url){
     try{
       const u=new URL(url);
@@ -16687,6 +16689,31 @@ function paintListTitles(candidates,region){
       /<img[^>]+id=["'](?:image|main-image|mainImage|img)["'][^>]+src=["']([^"']+)["']/i,
       /<img[^>]+src=["']([^"']+)["'][^>]+id=["'](?:image|main-image|mainImage|img)["']/i
     ];
+    let imageVenue2037=false;
+    try{imageVenue2037=/(?:^|\.)imagevenue\.com$/i.test(new URL(base).hostname);}catch{}
+    if(imageVenue2037){
+      const fullVenue=value=>{
+        const src=clean(value);
+        if(!src)return '';
+        try{
+          const u=new URL(src);
+          if(u.hostname.toLowerCase()!=='cdn-images.imagevenue.com')return '';
+          return /unavailable|no[-_]?image|deleted|removed|default[-_]?image/i.test(u.pathname)?'':src;
+        }catch{return '';}
+      };
+      const decoded=text.replace(/\\\//g,'/');
+      for(const pattern of patterns){
+        for(const hit of decoded.matchAll(new RegExp(pattern.source,'gi'))){
+          const src=fullVenue(hit[1]);
+          if(src)return src;
+        }
+      }
+      for(const hit of decoded.matchAll(/(?:https?:)?\/\/cdn-images\.imagevenue\.com\/[^\s"'<>\\)]+/gi)){
+        const src=fullVenue(hit[0]);
+        if(src)return src;
+      }
+      return '';
+    }
     for(const pattern of patterns){
       const hit=text.match(pattern);
       const src=hit&&clean(hit[1]);
@@ -20073,7 +20100,12 @@ function paintListTitles(candidates,region){
       const validSlots=roles.filter(i=>i>=0).length;
       let needPartial=!missing&&!tiny&&outcome!=='failed'&&outcome!=='unmatched'&&validSlots<4;
       let needSheetOnly=false;
-      if(!missing&&!tiny&&outcome!=='failed'&&outcome!=='unmatched'&&!needPartial&&validSlots>=4){
+      let forceJetM2037=false;
+      if(validSlots>=4&&usable.some(x=>x&&!x.fallback2012&&(/imagevenue\.com/i.test(x.src||'')||/imagevenue\.com/i.test(x.link||'')||/imagevenue\.com/i.test(x.thumb||'')))&&!(images||[]).some(x=>x?.fallback2012)&&gxt2029CanAutoBackfill(item)){
+        const info=fb2012Normalize(fb2012TitleText(item));
+        forceJetM2037=!!(info&&!info.xxOnly);
+      }
+      if(!forceJetM2037&&!missing&&!tiny&&outcome!=='failed'&&outcome!=='unmatched'&&!needPartial&&validSlots>=4){
         const slot4=usable[roles[3]];
         if(slot4&&!slot4.fourthLock224&&!isSheetOrDim2031(slot4,usable,roles)&&!(images||[]).some(x=>x?.fallback2012)&&typeof gxt2029CanAutoBackfill==='function'&&gxt2029CanAutoBackfill(item)){
           // 2.0.31: verify Slot 4 decoded dimensions before deciding whether it is already a collage.
@@ -20096,7 +20128,7 @@ function paintListTitles(candidates,region){
           }
         }
       }
-      if(!missing&&!tiny&&outcome!=='failed'&&outcome!=='unmatched'&&!needPartial&&!needSheetOnly){if(typeof gxt2027SetStatus==='function'&&!(images||[]).some(x=>x?.fallback2012))gxt2027SetStatus(item,'');return outcome;}
+      if(!forceJetM2037&&!missing&&!tiny&&outcome!=='failed'&&outcome!=='unmatched'&&!needPartial&&!needSheetOnly){if(typeof gxt2027SetStatus==='function'&&!(images||[]).some(x=>x?.fallback2012))gxt2027SetStatus(item,'');return outcome;}
       if(typeof gxt2029CanAutoBackfill==='function'&&!gxt2029CanAutoBackfill(item)){
         if(missing||outcome==='unmatched')gxt2029SetSlotState(item,0,'原站缺图','已关闭自动补图');
         else if(tiny||outcome==='failed')gxt2029SetSlotState(item,0,'图片加载失败','已关闭自动补图');
@@ -20106,7 +20138,10 @@ function paintListTitles(candidates,region){
       gxt2029SetSlotState(item,needSheetOnly?3:0,missing?'原站缺图':'等待补图',needSheetOnly?'补第4位拼图':needPartial?'补齐缺位':'');
       let extra=typeof gxt2027Lookup==='function'?await gxt2027Lookup(item,item.cell):await fb2012Lookup(item);
       if(!extra.length||signal?.aborted||!previewItemCurrent(item))return outcome;
-      if(needSheetOnly){
+      const info2037=fb2012Normalize(fb2012TitleText(item));
+      // 2.0.37: JetM.TV origin thumbnails may be HTTP 200 placeholders; use only the successful backfill.
+      const replaceJetM2037=!!(info2037&&!info2037.xxOnly&&gxt2029ItemStrategy(item)!=='origin-only'&&gxt2029CanAutoBackfill(item)&&(!needSheetOnly||forceJetM2037));
+      if(!replaceJetM2037&&needSheetOnly){
         const trueSheets=[];
         for(const x of extra){
           const named=FULL_SHEET_HINT.test(String(x.src||''))||gxt2027SheetName(x.src)||gxt229ImageType(x.src)==='full';
@@ -20120,7 +20155,7 @@ function paintListTitles(candidates,region){
         if(!trueSheets.length)return outcome;
         extra=trueSheets;
       }
-      if(needPartial||needSheetOnly){
+      if(!replaceJetM2037&&(needPartial||needSheetOnly)){
         // 2.0.30: the original site already shows a valid image. Backfill may only add slots in place;
         // never fall through to the redraw below, which would remove the working original gallery.
         const info2036=fb2012Normalize(fb2012TitleText(item));
@@ -20186,7 +20221,7 @@ function paintListTitles(candidates,region){
         try{for(const src of barFail2036?.failedSrcs2036?.()||[])dead.add(src);}catch{}
         if(dead.size)failedSrcs=dead;
       }
-      const merged=gxt2029MergeSlots(usable,extra,item,failedSrcs);
+      const merged=replaceJetM2037?gxt200PreviewList(extra):gxt2029MergeSlots(usable,extra,item,failedSrcs);
       item.cell?.querySelector('[data-gxt-inline-preview]')?.remove();
       item.cell?.querySelector('[data-gxt200-preview-controls]')?.remove();
       let next='failed',rest=merged.length?merged:extra;
