@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.35-grok
+// @version      2.0.36-grok
+// 2.0.36-grok JetM.TV 原图失效后只保留补图，并继续后台补齐 2/3/4 格（官方单图与 xx0day 拼图）；日站官网样图只认明确厂牌，不再凭 -/_ 猜测，错配旧缓存自动作废。
 // 2.0.35-grok 1337x 详情页前置缩略图后有 3 张及以上原图或图床链接时移除前置缩略图；首图解码为小缩略图且显示 5 格及以上时自动移除并切到首张原图；仅有缩略图的条目全部保留；旧 1337x 缓存自动重读一次。
 // 2.0.34-grok 1337x 常见图床缩略图升大图并解析展示页原图（保留缩略图回退）；跨帖重复拉黑改为至少 3 个不同作品才判定并换新记录，同片不同画质不再误杀；imagetwist 升图失败不再丢图，同源原站图不再被文件名近似去重；旧 1337x 缓存自动重读一次。
 // 2.0.33-grok 1337x 原站拼图默认保留（中等横版拼图不再误踢、探测失败不跑 xx0day，仅确认 16:9 单图才补拼图）；「全片」只认真拼图并按动态末格对齐，「单图」固定第 1 格封面；日站竖版宣传图不再误判拼图；原站已有拼图时不让 xx0day 拼图挤入；1337x 直贴 <img> 末图也认作拼图。
@@ -83,8 +84,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.35-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.35-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.36-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.36-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -991,7 +992,16 @@
     if(!code)return null;
     const legacy='avsox-original223|'+code.key+'|'+studio;
     const key=code.kind==='date'&&!studio?legacy+'|'+(id||encodeURIComponent(jvs2017Norm(item.title))):legacy;
-    const cached=jvs2017CacheGet(key);
+    let cached=jvs2017CacheGet(key);
+    if(cached){
+      const probe={...item,code:item.code||code?.code||'',title:String(item.title?.textContent||item.title||''),jvsStudio:studio||item.jvsStudio||''};
+      const cleaned=knownOfficialCleanList2036(probe,cached.originals||[],code,studio);
+      const extraClean=knownOfficialCleanList2036(probe,(cached.extra||[]).map(src=>typeof src==='string'?{src}:src),code,studio);
+      if(cleaned.changed||extraClean.changed){
+        cached=null;
+        try{delete jvs2017Store()[key];jvs2017CacheDirty=true;}catch{}
+      }
+    }
     const needed=item.missingStills224??2;
     if(cached&&(cached.checked225&&(cached.blog225||providerStillCount225(item,cached)>=needed)||
       cached.collage&&!cached.partial224&&providerStillCount225(item,cached)>=needed))return cached;
@@ -2857,6 +2867,16 @@
         seen.add(k);bar.images222.push(x);added++;
       }
       if(!added){gxt2029SetSlotState(item,pos,'未找到','无新候选');return false;}
+      try{
+        const info=fb2012Normalize(fb2012TitleText(item));
+        if(info&&!info.xxOnly&&extra.some(x=>x&&x.fallback2012)){
+          const dead=new Set();
+          try{for(const src of bar.failedSrcs2036?.()||[])dead.add(src);}catch{}
+          const dropAll=!!bar.loadError228?.()||gxt2029ItemStrategy(item)==='backfill-first';
+          const kept=bar.images222.filter(x=>x&&(dropAll?x.fallback2012:!dead.has(x.src)));
+          if(kept.length&&kept.length!==bar.images222.length)bar.images222.splice(0,bar.images222.length,...kept);
+        }
+      }catch{}
       gxt2027Stamp(bar.images222,item);
       gxt2029SetSlotState(item,pos,'补图加载中','');
       bar.syncRoles224?.();
@@ -11488,29 +11508,91 @@ function paintListTitles(candidates,region){
     return '';
   }
   // 2.0.31: live-verified public official sample still endpoints for major JP uncensored studios.
+  // 2.0.36: studio identity comes only from explicit studio signals, never from '-' vs '_'.
+  function knownOfficialStudio2036(item,studioHint=''){
+    const title=item?.title&&typeof item.title==='object'?item.title.textContent:item?.title;
+    let watchName='';
+    try{watchName=typeof gxt2029FindWatch==='function'?(gxt2029FindWatch(item)?.name||''):'';}catch{}
+    const fields=[studioHint,item?.jvsStudio,item?.series,item?.studio,item?.maker,item?.category,item?.sourceSeries,title,item?.cover,watchName];
+    const found=new Set();
+    for(const f of fields){
+      const raw=String(f||'').trim();
+      if(!raw)continue;
+      const direct=raw.toLowerCase();
+      let st='';
+      if(direct==='caribbeancompr')st='caribbeancompr';
+      else if(direct==='caribbeancom'||direct==='1pondo'||direct==='pacopacomama'||direct==='10musume')st=direct;
+      else st=jvs2017Studio(raw);
+      if(!st&&/カリビアン/.test(raw)&&!/プレミアム|premium/i.test(raw))st='caribbeancom';
+      if(st==='conflict')return '';
+      if(st)found.add(st);
+    }
+    if(found.size!==1)return '';
+    const only=[...found][0];
+    return only==='caribbeancompr'?'':only;
+  }
+  function knownOfficialHostStudio2036(x){
+    const site=String(x?.origin2027||'');
+    const blob=[x?.src,x?.url,x?.link,site].filter(Boolean).join(' ');
+    if(/caribbeancompr/i.test(blob))return 'caribbeancompr';
+    if(/caribbeancom\.com/i.test(blob)||/^caribbeancom$/i.test(site))return 'caribbeancom';
+    if(/1pondo\.tv/i.test(blob)||/^1pondo$/i.test(site))return '1pondo';
+    if(/pacopacomama\.com/i.test(blob)||/^pacopacomama$/i.test(site))return 'pacopacomama';
+    if(/10musume\.com/i.test(blob)||/^10musume$/i.test(site))return '10musume';
+    return '';
+  }
+  function knownOfficialRawSep2036(item,codeObj){
+    const title=item?.title&&typeof item.title==='object'?item.title.textContent:item?.title;
+    const fields=[item?.code,title].filter(Boolean).map(String);
+    if(!fields.length&&codeObj?.code)fields.push(String(codeObj.code));
+    let sep='';
+    for(const raw of fields){
+      const m=raw.match(/\b(\d{6})([_-])(\d{2,3})\b/);
+      if(!m)continue;
+      if(m[2]==='_')return '_';
+      sep=m[2];
+    }
+    return sep;
+  }
+  function knownOfficialStillsMismatch2036(item,x,codeObj=null,studioHint=''){
+    const host=knownOfficialHostStudio2036(x);
+    if(!host)return false;
+    const confirmed=knownOfficialStudio2036(item,studioHint||item?.jvsStudio||'');
+    if(confirmed)return host!==confirmed;
+    const sep=knownOfficialRawSep2036(item,codeObj);
+    if(sep==='_'&&host==='caribbeancom')return true;
+    return false;
+  }
+  function knownOfficialCleanList2036(item,list,codeObj=null,studioHint=''){
+    if(!Array.isArray(list)||!list.length)return {list:list||[],changed:false};
+    const next=list.filter(x=>!knownOfficialStillsMismatch2036(item,x,codeObj,studioHint));
+    return {list:next,changed:next.length!==list.length};
+  }
   function knownOfficialStillsSpec(item,codeObj=null,studioHint=''){
-    const text=[item?.code,codeObj?.code,item?.title,item?.jvsStudio,studioHint].filter(Boolean).join(' ');
-    const st=String(studioHint||item?.jvsStudio||'').toLowerCase();
+    const title=item?.title&&typeof item.title==='object'?item.title.textContent:item?.title;
+    const text=[item?.code,title,codeObj?.code,item?.jvsStudio,studioHint].filter(Boolean).join(' ');
+    const st=knownOfficialStudio2036(item,studioHint);
+    if(!st)return null;
     const pair3=text.match(/\b(\d{6})([_-])(\d{3})\b/);
     if(pair3){
       const dash=pair3[1]+'-'+pair3[3],under=pair3[1]+'_'+pair3[3];
-      if(st==='caribbeancom'||/caribbean|carib|カリビアン/i.test(text)||(!st&&pair3[2]==='-')){
+      if(st==='caribbeancom'){
         return {studio:'caribbeancom',site:'Caribbeancom',code:dash,pageUrl:'https://www.caribbeancom.com/moviepages/'+dash+'/index.html',
           direct:[1,2,3].map(n=>'https://www.caribbeancom.com/moviepages/'+dash+'/images/l/00'+n+'.jpg')};
       }
-      if(st==='pacopacomama'||/pacopaco|パコパコ/i.test(text)||(!st&&pair3[2]==='_'&&pair3[3]==='100')){
+      if(st==='pacopacomama'){
         return {studio:'pacopacomama',site:'Pacopacomama',code:under,pageUrl:'https://www.pacopacomama.com/movies/'+under+'/',
           galleryJson:'https://www.pacopacomama.com/dyn/dla/json/movie_gallery/'+under+'.json',
           imgBase:'https://www.pacopacomama.com/dyn/dla/images/'};
       }
-      if(st==='1pondo'||/1pondo|一本道/i.test(text)||(!st&&pair3[2]==='_')){
+      if(st==='1pondo'){
         return {studio:'1pondo',site:'1Pondo',code:under,pageUrl:'https://www.1pondo.tv/movies/'+under+'/',
           galleryJson:'https://www.1pondo.tv/dyn/dla/json/movie_gallery/'+under+'.json',
           imgBase:'https://www.1pondo.tv/dyn/dla/images/'};
       }
     }
     const pair2=text.match(/\b(\d{6})([_-])(\d{2})\b/);
-    if(pair2&&(st==='10musume'||/10musume|天然むすめ/i.test(text)||(!st&&pair2[2]==='_'))){
+    if(pair2&&st==='10musume'){
       const under2=pair2[1]+'_'+pair2[3];
       return {studio:'10musume',site:'10musume',code:under2,pageUrl:'https://www.10musume.com/movies/'+under2+'/',
         galleryJson:'https://www.10musume.com/dyn/dla/json/movie_gallery/'+under2+'.json',
@@ -15782,7 +15864,11 @@ function paintListTitles(candidates,region){
     const avsoxChecked=avsoxOriginals&&(old.avsoxChecked225||complete&&originals);
     const all=originals&&avsoxOriginals?(images||old.images||[]):en&&(complete||old.linked205)?(images||old.images||[]):[...(images||[]),...(old.images||[]),...oldManual,...stored];const list=gxt200PreviewList(all).map((x,i)=>en?x:{...x,sourceIndex221:x.sourceIndex221??i});
     const fourth=preferred===undefined?old.fourth224:lockFourth?priority:'';
-    const ordered=list;
+    let ordered=list;
+    if(!en&&id&&!id.startsWith('1337x:')){
+      const cleaned2036=knownOfficialCleanList2036(item,ordered);
+      if(cleaned2036.changed)ordered=cleaned2036.list;
+    }
     if(!en&&!avsoxOriginals&&!images&&old.preferred)ordered.sort((a,b)=>a.sourceIndex221-b.sourceIndex221);
     // Preserve a calibrated external link when a later detail fetch has only the site images.
     if(priority&&!ordered.some(x=>x.src===priority)){
@@ -16375,6 +16461,7 @@ function paintListTitles(candidates,region){
       }finally{if(request===job){request=null;sync();}}
     };
     bar.drop2027=srcs=>{list.forEach((x,i)=>{if(srcs.has(x.src)&&i!==index)dead2027.add(i);});bar.syncRoles224();};
+    bar.failedSrcs2036=()=>new Set([...dead2027,...failed].map(i=>list[i]?.src).filter(Boolean));
     bar.shown2027=()=>index>=0&&img&&!img.hidden?list[index]:null;
     bar.img2029=img;
     bar.activeSlot2029=()=>request?.pos>=0?request.pos:(index>=0?roles.indexOf(index):-1);
@@ -19229,11 +19316,14 @@ function paintListTitles(candidates,region){
       if(shown&&!known&&!inFull)return;
       const previous=host.querySelector('[data-gxt200-preview-controls]');
       const selected=previous?.shown2027?.();
-      if(selected&&!list.some(x=>x.src===selected.src))list.push(selected);
+      let jetm2036=false;
+      try{const info=fb2012Normalize(fb2012TitleText(item));jetm2036=!!(info&&!info.xxOnly);}catch{}
+      const selectedDead=!!selected&&!selected.fallback2012&&jetm2036&&list.length&&list.every(x=>x&&x.fallback2012);
+      if(selected&&!selectedDead&&!list.some(x=>x.src===selected.src))list.push(selected);
       const start=Math.max(0,list.findIndex(x=>selected?x.src===selected.src:fb2020SameSrc(shown,x.src)||fb2020SameSrc(shown,x.thumb)));
       const saved=gxt201PreviewData(item);
       const locked=saved.images?.find(x=>x.fourthLock224);
-      if(locked){
+      if(locked&&!(jetm2036&&!locked.fallback2012&&list.length&&list.every(x=>x&&x.fallback2012))){
         const match=list.find(x=>x.src===locked.src);
         if(match)match.fourthLock224=true;else list.push(locked);
       }
@@ -19299,7 +19389,16 @@ function paintListTitles(candidates,region){
       const item=watch&&watch.item;
       if(!item||!fb2012Eligible(item))return;
       const shown=images||[];
-      if(!shown.length||fb2020IsFour(shown))return;
+      if(!shown.length)return;
+      let jetmIncomplete2036=false;
+      try{
+        const info=fb2012Normalize(fb2012TitleText(item));
+        if(info&&!info.xxOnly){
+          const hasSheet=shown.some(x=>x&&(x.type==='full'||isSheet206(x)));
+          jetmIncomplete2036=!hasSheet;
+        }
+      }catch{}
+      if(fb2020IsFour(shown)&&!jetmIncomplete2036)return;
       if(!shown.some(x=>x&&x.fallback2012))return;
       let info=fb2012Normalize(fb2012TitleText(item));
       if(!info||fb2016IsPack(info))return;
@@ -20024,29 +20123,68 @@ function paintListTitles(candidates,region){
       if(needPartial||needSheetOnly){
         // 2.0.30: the original site already shows a valid image. Backfill may only add slots in place;
         // never fall through to the redraw below, which would remove the working original gallery.
+        const info2036=fb2012Normalize(fb2012TitleText(item));
+        const isJetM2036=!!(info2036&&!info2036.xxOnly);
+        let scheduled=null;
         if(gallery&&gallery.isConnected){
-          const merged=gxt2029MergeSlots(usable,extra,item);
           const bar=gallery.querySelector('[data-gxt200-preview-controls]');
+          let origin=usable;
+          let failedSrcs=null;
+          if(isJetM2036){
+            const dead=new Set();
+            try{for(const src of bar?.failedSrcs2036?.()||[])dead.add(src);}catch{}
+            if(item.dead2027 instanceof Set)for(const src of item.dead2027)dead.add(src);
+            const broken=gallery.dataset.gxtLoadState==='failed'||outcome==='failed'||tiny;
+            if(broken||gxt2029ItemStrategy(item)==='backfill-first'){
+              origin=[];
+              failedSrcs=new Set(usable.filter(x=>!x.fallback2012).map(x=>x.src));
+            }else if(dead.size){
+              failedSrcs=dead;
+              origin=usable.filter(x=>!dead.has(x.src));
+            }
+          }
+          const merged=origin.length?gxt2029MergeSlots(origin,extra,item,failedSrcs):gxt200PreviewList(extra);
+          scheduled=merged;
           const img=gallery.querySelector('img');
           const changed=merged.length!==usable.length||merged.some((x,i)=>x?.src!==usable[i]?.src);
-          if(bar&&img&&changed){
+          const originGone=isJetM2036&&usable.some(x=>!x.fallback2012)&&!merged.some(x=>!x.fallback2012);
+          if(originGone&&extra.length){
+            gallery.remove();
+            item.cell?.querySelector('[data-gxt200-preview-controls]')?.remove();
+            await drawPreview(item,extra,revision,signal);
+            fb2013NoReferrer(item.cell);
+          }else if(bar&&img&&changed){
             const curSrc=bar.shown2027?.()?.src||img.src;
             const at=Math.max(0,merged.findIndex(x=>x.src===curSrc));
             gxt200PreviewControls(item,merged,gallery,img,null,revision,at,!!bar.manual221,true);
           }
         }
+        // 2.0.36: needPartial used to return before the 2/3/4 background fill.
+        if(isJetM2036||(extra||[]).some(x=>x&&x.fallback2012)){
+          try{fb2020ScheduleCell(item,scheduled||extra);}catch{}
+        }
         return outcome;
       }
       // 2.0.30: a tiny or failed display only condemns the image actually shown, not every original image.
       let failedSrcs=null;
+      const infoFail2036=fb2012Normalize(fb2012TitleText(item));
+      const isJetMFail2036=!!(infoFail2036&&!infoFail2036.xxOnly);
+      const barFail2036=gallery?.querySelector('[data-gxt200-preview-controls]');
       if(tiny){
         const shownImg=gallery?.querySelector('img');
         const shownSrc=gallery?.querySelector('[data-gxt200-preview-controls]')?.shown2027?.()?.src||shownImg?.dataset?.gxtCurrentSrc||shownImg?.currentSrc||shownImg?.src||'';
         const hit=usable.find(x=>x.src===shownSrc)||usable.find(x=>shownSrc&&(x.thumb===shownSrc||shownSrc.endsWith(x.src)));
         failedSrcs=new Set(hit?[hit.src]:shownSrc?[shownSrc]:[]);
-      }else if(outcome==='failed'){
+      }else if(outcome==='failed'||gallery?.dataset?.gxtLoadState==='failed'){
         // drawPreview tries every remaining candidate before reporting failure.
         failedSrcs=new Set(usable.map(x=>x.src));
+      }
+      if(isJetMFail2036&&(outcome==='failed'||tiny||gallery?.dataset?.gxtLoadState==='failed'||gxt2029ItemStrategy(item)==='backfill-first')){
+        failedSrcs=new Set(usable.filter(x=>!x.fallback2012).map(x=>x.src));
+      }else if(isJetMFail2036){
+        const dead=new Set(failedSrcs||[]);
+        try{for(const src of barFail2036?.failedSrcs2036?.()||[])dead.add(src);}catch{}
+        if(dead.size)failedSrcs=dead;
       }
       const merged=gxt2029MergeSlots(usable,extra,item,failedSrcs);
       item.cell?.querySelector('[data-gxt-inline-preview]')?.remove();
