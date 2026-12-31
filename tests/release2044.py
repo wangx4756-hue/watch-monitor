@@ -6,7 +6,7 @@ from perf204 import SETUP
 
 src=Path('watch-monitor.user.js').read_text()
 hooks=r"""
-window.w={loadState,saveState,openPanel,closePanel,gxt2029CanAutoBackfill,watchPicture244,priorViews244,priorRead244,computeUnreadVersionMeta,gxt200PreviewControls,gxt201PreviewIdentity,gxt221ImageViewer,parse1337,gxt235StartBrowse,gxt222Snapshot,gxt222ResumeSnapshot,live:()=>jobs238.size, go:v=>{view=v;openPanel()},body:()=>bodyEl,
+window.w={gxt252CloudSnapshot,loadState,saveState,openPanel,closePanel,gxt2029CanAutoBackfill,watchPicture244,priorViews244,priorRead244,computeUnreadVersionMeta,gxt200PreviewControls,gxt201PreviewIdentity,gxt221ImageViewer,parse1337,gxt235StartBrowse,gxt222Snapshot,gxt222ResumeSnapshot,live:()=>jobs238.size, go:v=>{view=v;openPanel()},body:()=>bodyEl,
 lookup:async()=>{
  const calls=[];
  fb2026Posts=()=>[{url:'first'},{url:'second'}];fb2026Pick=x=>x;
@@ -14,6 +14,21 @@ lookup:async()=>{
  fb2012ExtractImages=u=>(u==='first'?['a','b']:['b','c','story_collage']).map(x=>({src:'https://img.example.com/'+x+'.jpg',fallback2012:true}));
  const result=await fb2026WesternLookup(fb2026WesternNormalize('DemoSeries 26 05 10 Alice Test'));
  return [calls,result.images.map(x=>[x.src,x.type])];
+},
+jp:async()=>{
+ const it={title:'TEST-111',source:'avsox',url:'https://avsox.shop/cn/movie/test111'};
+ const box=document.createElement('section');box.style.cssText='position:fixed;top:30px;left:0;width:360px;z-index:110000';document.body.append(box);
+ it.slot=box;box.dataset.gxt201Record=gxt201PreviewIdentity(it);
+ const img=new Image();img.style.width='330px';box.append(img);img.src='https://img.example.com/cover.jpg';await img.decode();
+ window.jpCalls=0;jvs2017Resolve=async()=>{jpCalls++;return {source:'avsox',url:it.url,extra:['https://img.example.com/still.jpg']}};
+ gxt200PreviewControls(it,[{src:img.src,type:'cover'}],box,img,null,undefined,0,false,true);
+ await jvs2017Request(box,it,true);
+ if(jpCalls)return false;
+ const panel=box.querySelector('[data-gxt200-preview-controls]');
+ panel.querySelector('[data-supplement244]').click();
+ await new Promise(r=>setTimeout(r,300));
+ const ok=jpCalls===1&&panel.images222.length===2&&img.src.endsWith('/cover.jpg');
+ box.remove();return ok;
 },
 mock:()=>{window.calls=0;fb2012Lookup=async()=>{calls++;await new Promise(r=>setTimeout(r,120));return [{src:'https://img.example.com/extra.jpg',type:'sample',fallback2012:true}]}},
 mount:async id=>{
@@ -47,6 +62,7 @@ with sync_playwright() as pw:
  const check=()=>['1337x','avsox'].map(source=>w.gxt2029CanAutoBackfill({source}));
  const a=check(),r=w.loadState();r.autoBackfill=false;w.saveState(r);return [a,check()]}""")
  assert flags==[[False,True],[False,False]],flags
+ assert ev("""()=>{const snap=JSON.parse(new TextDecoder().decode(w.gxt252CloudSnapshot()));return snap.autoBackfill===false&&snap.autoBackfillEn===false&&snap.autoBackfillJp===true}""")
  ev("w.mock();w.mount(789)")
  p.wait_for_timeout(350)
  ev("document.querySelector('#fixture').remove()")
@@ -60,6 +76,8 @@ with sync_playwright() as pw:
  p.wait_for_function('calls===1&&!w.live()')
  assert ev("document.querySelector('#fixture img').src.endsWith('/a.jpg') && document.querySelector('#fixture [data-gxt200-preview-controls]').images222.length===2")
  print('PASS independent switches, manual supplement despite global off, duplicate click coalesced and original retained')
+ assert ev('w.jp()'),ev('jpCalls')
+ print('PASS manual AVSOX fill with global off and unchanged cover')
  data=ev("w.lookup()")
  assert data[0][-2:]==['first','second'] and len(data[1])==4 and data[1][0][1]=='full' and all(x[1]=='sample' for x in data[1][1:]),data
  print('PASS 2+3 same-work posts deduplicate to 4, no artificial sheet')

@@ -1461,7 +1461,7 @@
       available.sort((a,b)=>Number(b.priority)-Number(a.priority)||Math.abs(a.host.getBoundingClientRect().top)-Math.abs(b.host.getBoundingClientRect().top));
       const p=available[0];jvs2017Queue.delete(p.host);jvs2017Observer?.unobserve(p.host);
       const state=jvs2017Rows.get(p.host);if(state)state.pending=null;
-      if(!gxt2029CanAutoBackfill(p.item)){jvs2017Rows.delete(host);p.resolve(null);continue;}
+      if(!gxt2029CanAutoBackfill(p.item)){jvs2017Rows.delete(p.host);p.resolve(null);continue;}
       jvs2017Active++;
       gxt2029SetSlotState(p.item,-1,'','补图排队 '+(Date.now()-p.at241)+'ms');
       const run241=task241('查找拼图与单图 · '+String(p.item.code||p.item.source||'日本区'),1);
@@ -1867,7 +1867,7 @@
     return result;
   }
   function emptyState() {
-    return {watchlist:defaultWatchlist(), baselineKeys:{}, fc2SourceBaselines:{}, jpScanSnapshots:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, navigationEntries:{}, listEntries:{}, scanSources:{}, supplementalChecks:[], external:{entries:{},categories:{},migrationVersion:8}, autoBackfill:true, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
+    return {watchlist:defaultWatchlist(), baselineKeys:{}, fc2SourceBaselines:{}, jpScanSnapshots:{}, counts:{}, keywordItems:{}, items:{}, scanInfo:{}, jobs:{}, scanHistory:[], clickStats:{}, navigationEntries:{}, listEntries:{}, scanSources:{}, supplementalChecks:[], external:{entries:{},categories:{},migrationVersion:8}, autoBackfill:true, autoBackfillEn:true, autoBackfillJp:true, updatedAt:null,lastError:'',enUpdatedAt:null,jpUpdatedAt:null};
   }
   function normalizeState(s) {
     if (!isRecord(s)) return emptyState();
