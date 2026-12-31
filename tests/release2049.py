@@ -1,4 +1,4 @@
-"""2.0.49-grok: AVSOX magnet verification and 115-friendly ranking.
+"""2.0.50-grok: AVSOX magnet verification and 115-friendly ranking.
 Real cases from the user's review screenshots (123126_001 1Pondo, 123026-001 Caribbeancom)."""
 import re
 from pathlib import Path
@@ -7,8 +7,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.49-grok\n", raw)
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.49-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.50-grok\n", raw)
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.50-grok/watch-monitor.user.js" in raw
 assert "v2.0.48-grok" not in raw
 
 cut = raw.rindex("})();")
@@ -113,4 +113,4 @@ with sync_playwright() as p:
 
     browser.close()
 
-print("ALL 2.0.49-grok TESTS PASSED")
+print("ALL 2.0.50-grok TESTS PASSED")
