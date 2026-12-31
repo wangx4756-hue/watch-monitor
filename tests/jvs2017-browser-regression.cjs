@@ -157,7 +157,7 @@ function response(raw,detailFetch=false){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.44\b/);
+  assert.match(code,/\/\/ @version\s+2\.0\.45\b/);
   assert.match(code,/^\/\/ @connect\s+blogjav\.net$/m);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
@@ -267,7 +267,12 @@ function response(raw,detailFetch=false){
   assert.equal(new URL(page.url()).pathname,'/cn');
 
   await open('https://avsox.shop/cn/movies/abc100');
-  await check(page.locator('section.movie-detail'),img+'original.jpg',img+entries[1].collage,'AVSOX detail');
+  const detailCard=page.locator('section.movie-detail');
+  await shown(detailCard.locator('[data-gxt229-native]'),img+'original.jpg');
+  assert.equal(await detailCard.locator('[data-supplement244]').count(),0);
+  assert.equal(await detailCard.locator('[data-gxt-slot]').count(),1);
+  await open('https://avsox.shop/cn?native=1');
+  await check(page.locator('a.movie-card'),img+'original.jpg',img+entries[1].collage,'AVSOX list after original-only detail');
   await open('https://avsox.shop/cn/search/quality');
   await page.waitForTimeout(300);
   await page.evaluate(m=>{
