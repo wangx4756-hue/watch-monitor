@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.48-grok
+// @version      2.0.49-grok
 // 2.0.47 恢复图片诊断展开，修复统计溢出，补充取图和过滤原因。
 // 2.0.46 自动补图开关和原站优先检查，慢源调度、超时及缓存恢复。
 // 2.0.45 日本区列表补图同步、AVSOX 详情保留原图、合并重复请求。
@@ -94,8 +94,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.48-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.48-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.49-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.49-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -5509,22 +5509,33 @@
       .replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ');
   }
   const GXT239_PAIR='\\d{6}[-_.\\s]+\\d{2,4}';
-  const GXT239_SUFFIX='pacopacomama|pacopaco|paco|caribbeancom|caribbean|carib|1pondo|10musume';
+  const GXT239_SUFFIX='caribbeancompr|caribpr|pacopacomama|pacopaco|paco|caribbeancom|caribbean|carib|1pondo|1pon|10musume|10mu';
   function gxt239PairIds(text){
     const t=String(text||'').normalize('NFKC');
     return [...new Set([...t.matchAll(/(?:^|[^a-z0-9])(\d{6})[-_.\s]+(\d{2,4})(?![a-z0-9])/gi)].map(m=>m[1]+'-'+m[2]))];
   }
   function gxt239PublisherInfo(title){
     const t=String(title||'').normalize('NFKC').toLowerCase(),found=new Set();
-    if(/\b(?:caribbeancom|carib|caribbean)\b|カリビアン/.test(t))found.add('caribbeancom');
+    // Caribbeancompr (PPV) is a different studio from Caribbeancom. Remove its
+    // names before testing the main-site words so カリビアンコムプレミアム is not both.
+    const premium=t.replace(/caribbeancompr|caribpr|カリビアンコム\s*プレミアム/g,' ');
+    if(premium!==t)found.add('caribbeancompr');
+    if(/\b(?:caribbeancom|carib|caribbean)\b|カリビアン/.test(premium))found.add('caribbeancom');
     if(/\b(?:pacopacomama|pacopaco)\b|パコパコ/.test(t))found.add('pacopacomama');
     if(/\b1pondo\b|一本道/.test(t))found.add('1pondo');
     if(/\b10musume\b|天然むすめ/.test(t))found.add('10musume');
-    // The short alias PACO is meaningful only next to a complete catalog pair.
-    // Never strip an arbitrary word or infer a publisher from a bare date.
-    const suffix=new RegExp('(?:^|[^a-z0-9])'+GXT239_PAIR+'[-_.\\s]+paco(?![a-z0-9])','i');
-    const prefix=new RegExp('(?:^|[^a-z0-9])paco[-_.\\s]+'+GXT239_PAIR+'(?![a-z0-9])','i');
-    if(suffix.test(t)||prefix.test(t))found.add('pacopacomama');
+    // Short aliases (PACO, 1PON, 10MU, CARIB, CARIBPR) are meaningful only next
+    // to a complete catalog pair. Never infer a publisher from a bare date.
+    const adjacent=alias=>{
+      const suffix=new RegExp('(?:^|[^a-z0-9])'+GXT239_PAIR+'[-_.\\s]+(?:'+alias+')(?![a-z0-9])','i');
+      const prefix=new RegExp('(?:^|[^a-z0-9])(?:'+alias+')[-_.\\s]+'+GXT239_PAIR+'(?![a-z0-9])','i');
+      return suffix.test(t)||prefix.test(t);
+    };
+    if(adjacent('paco'))found.add('pacopacomama');
+    if(adjacent('1pon')||/\b1pon\b/.test(t))found.add('1pondo');
+    if(adjacent('10mu'))found.add('10musume');
+    if(adjacent('caribpr|caribbeancompr'))found.add('caribbeancompr');
+    if(adjacent('carib'))found.add('caribbeancom');
     return {brand:found.size===1?[...found][0]:'',conflict:found.size>1};
   }
   function gxt229Publisher(title){return gxt239PublisherInfo(title).brand;}
@@ -5536,7 +5547,7 @@
       // removed only as exact adjacent catalog decorations, not elsewhere.
       t=t.replace(new RegExp('(^|[^a-z0-9])(?:'+GXT239_SUFFIX+')[-_.\\s]+'+GXT239_PAIR+'(?![a-z0-9])','gi'),'$1 ');
       t=t.replace(new RegExp('(^|[^a-z0-9])'+GXT239_PAIR+'(?![a-z0-9])(?:[-_.\\s]+(?:'+GXT239_SUFFIX+')(?![a-z0-9]))?','gi'),'$1 ');
-      t=t.replace(/\b(?:caribbeancom|carib|caribbean|pacopacomama|pacopaco|1pondo|10musume)\b|カリビアンコム|カリビアン|パコパコママ|パコパコ|一本道|天然むすめ/gi,' ');
+      t=t.replace(/\b(?:caribbeancompr|caribpr|caribbeancom|carib|caribbean|pacopacomama|pacopaco|1pondo|1pon|10musume|10mu)\b|カリビアンコム\s*プレミアム|カリビアンコム|カリビアン|パコパコママ|パコパコ|一本道|天然むすめ/gi,' ');
     }
     t=t.replace(/\b(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b/g,' ')
       .replace(/(?:^|[^a-z0-9])(?:h[. _-]?26[45]|x[. _-]?26[45]|full[ ._-]*hd|hdr10|hdr|10[ ._-]*bit|8[ ._-]*bit|avc|aac|hevc|web[ ._-]*(?:dl|rip))(?=$|[^a-z0-9])/gi,m=>/^\w/i.test(m)?' ':m[0]+' ')
@@ -5712,7 +5723,7 @@
       try{t=t.replace(new RegExp(pattern,'gi'),' ');}catch{}
     }
     const brand=gxt239PublisherInfo(item.title).brand;
-    if(brand)t=t.replace(/\b(?:caribbeancom|carib|caribbean|pacopacomama|pacopaco|paco|1pondo|10musume)\b|カリビアンコム|カリビアン|パコパコママ|パコパコ|一本道|天然むすめ/gi,' ');
+    if(brand)t=t.replace(/\b(?:caribbeancompr|caribpr|caribbeancom|carib|caribbean|pacopacomama|pacopaco|paco|1pondo|1pon|10musume|10mu)\b|カリビアンコム\s*プレミアム|カリビアンコム|カリビアン|パコパコママ|パコパコ|一本道|天然むすめ/gi,' ');
     return gxt239EvidenceTitle(t);
   }
   function gxt243Fallback(item,row,cross){
@@ -5761,6 +5772,25 @@
     if(m[2]==='_'&&m[3].length===3)return '1pondo';
     return '';
   }
+  // 2.0.49: for 6-digit date codes the separator itself names the studio family.
+  // A hyphen (123026-001, Caribbeancom) and an underscore (123026_001, 1Pondo /
+  // Caribbeancompr / Pacopacomama / 10musume) are different works on the same day.
+  function gxt2049PairSep(text){
+    const t=catalogText211(text);
+    const hits=[...new Set([...t.matchAll(/(?:^|[^0-9])(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{2}([-_])[0-9]{2,3}(?![0-9])/g)].map(m=>m[1]))];
+    return hits.length===1?hits[0]:'';
+  }
+  function gxt2049SepConflict(item,row){
+    const sepOf=x=>gxt2049PairSep(x?.title)||gxt2049PairSep(x?.code);
+    const a=sepOf(item);
+    const b=sepOf(row)||gxt2049PairSep(row?.siteTitle);
+    if(!a||!b||a===b)return false;
+    const sa=gxt2018Studio(String(item?.title||'')+' '+String(item?.code||'')).brand;
+    const sb=gxt2018Studio(String(row?.title||'')+' '+String(row?.code||'')+' '+String(row?.siteTitle||'')).brand;
+    if(sa&&sb&&sa===sb)return false;
+    const x=gxt228Identity(item),y=gxt228Identity({...row,region:'jp'});
+    return !!(x&&y&&x.kind==='pair'&&y.kind==='pair');
+  }
   function gxt2018Studio(text){
     const explicit=gxt239PublisherInfo(text);
     if(explicit.conflict)return {brand:'',conflict:true};
@@ -5786,6 +5816,9 @@
     t=t.replace(/\b(?:360|480|540|576|720|1080|1440|2160|4320)p\b|\b(?:fhd|hd|sd|uhd|4k)\b/gi,' ');
     t=t.replace(/(?:^|[^0-9])\d{6}[-_ ]?\d{2,3}(?![0-9])/g,' ');
     t=t.replace(/(?:^|[^a-z0-9])(?:fc2[\s_-]*(?:ppv[\s_-]*)?\d{3,10}|[a-z]{2,12}[\s_-]*\d{2,7})(?![a-z0-9])/gi,' ');
+    // 2.0.49: a bare studio suffix such as 123026-001-CARIB is still a minimal name.
+    t=t.replace(new RegExp('(?:^|[^a-z0-9])(?:'+GXT239_SUFFIX+')(?![a-z0-9])','gi'),' ');
+    t=t.replace(/カリビアンコム\s*プレミアム|カリビアンコム|カリビアン|パコパコママ|パコパコ|一本道|天然むすめ/g,' ');
     t=t.replace(/[^a-z0-9\p{L}]+/giu,'');
     return t.length<=2;
   }
@@ -5819,7 +5852,12 @@
     const sa=studioOf(item.title,item.code);
     const sb=studioOf(row.title,row.code);
     if(a&&b&&a.kind!=='title'&&b.kind!=='title'&&(a.kind!==b.kind||a.id!==b.id))return bad('编号不一致');
-    if(sa.conflict||sb.conflict||sa.brand&&sb.brand&&sa.brand!==sb.brand)return bad('厂牌明确冲突，需核实');
+    if(gxt2049SepConflict(item,row)&&!(sa.brand&&sb.brand&&sa.brand===sb.brand))return bad('日期编号分隔符不同（横杠/下划线厂牌不同），需核实');
+    // Underscore + 3 digits is shared by 1Pondo and Caribbeancompr, so a studio
+    // guessed only from that separator must not contradict an explicit Caribbeancompr.
+    const sepGuess=(info,text,code)=>!gxt239PublisherInfo(String(text||'')+' '+String(code||'')).brand&&info.brand==='1pondo'&&(gxt2049PairSep(text)||gxt2049PairSep(code))==='_';
+    const sharedUnderscore=sepGuess(sa,item.title,item.code)&&sb.brand==='caribbeancompr'||sepGuess(sb,row.title,row.code)&&sa.brand==='caribbeancompr';
+    if(sa.conflict||sb.conflict||sa.brand&&sb.brand&&sa.brand!==sb.brand&&!sharedUnderscore)return bad('厂牌明确冲突，需核实');
     const edition=gxt2018EditionConflict(item.title,row.title);
     if(edition)return bad(edition);
     const pa=gxt2018Segments(item.title),pb=gxt2018Segments(row.title);
@@ -5845,6 +5883,9 @@
         if(a.brandConflict||b.brandConflict)return bad('厂牌明确冲突，需核实');
         if(a.brand&&b.brand&&a.brand===b.brand)return null;
         if(gxt2018Minimal(row.title)&&(sa.brand||sb.brand||gxt2018SepStudio(row.title)||gxt2018SepStudio(item.title)))return good('完整编号一致，精简文件名无厂牌冲突');
+        // 2.0.49: same separator family and a strongly matching Japanese title
+        // passes even when only the torrent spells out the studio.
+        if(!gxt2018Minimal(row.title)&&a.meaning&&b.meaning&&/\p{L}/u.test(a.meaning)&&gxt239StrongTitle(a.meaning,b.meaning,true))return good('完整编号及标准化主体标题一致');
         if(sa.brand&&sb.brand&&sa.brand===sb.brand&&gxt2018Minimal(row.title))return good('完整编号及厂牌一致');
       }
     }
@@ -5954,6 +5995,7 @@
     const cross=gxt239CrossEvidence(item,row);
     const left=gxt239PublisherInfo(item.title),right=gxt239PublisherInfo(row.title);
     if(cross.personConflict||left.conflict||right.conflict||left.brand&&right.brand&&left.brand!==right.brand)return '';
+    if(jp&&gxt2049SepConflict(item,row))return '';
     if(gxt238SameIdentity(item,row))return decision.reason;
     if(!jp||cross.dateConflict||gxt2018EditionConflict(item.title,row.title))return '';
     const x=gxt228Identity(item),y=gxt228Identity({...row,region:'jp'});
@@ -6109,18 +6151,43 @@
     const x=order.indexOf(a.source),y=order.indexOf(b.source);
     return x>=0&&y>=0?y-x:0;
   }
-  // Keep the older size preference where there is no usable 720p comparison.
+  // 2.0.49: Japanese magnets are fetched for 115 offline download, where seed
+  // count does not matter. Rank by picture quality and full-movie size:
+  //   4 explicit >=1080p/FHD/4K
+  //   3 unlabeled full-movie HD size (1.5 GB .. 12 GB)
+  //   2 explicit 720p, or medium/unknown files (>= 300 MB or size unknown)
+  //   1 explicit lower resolution (>= 300 MB)
+  //   0 tiny files (< 300 MB)
+  // Within a tier larger size wins; source order and then seeds only break ties.
+  function gxt2049Tier(x,hasSized720=false){
+    const size=Number(x?.sizeBytes)||0,res=Number(x?.res)||0;
+    if(size>0&&size<300000000)return 0;
+    if(res>=1080&&!x?.inferred239)return 5;
+    const isPack=/\b(?:pack|collection|anthology|complete)\b|合集|全集/i.test(String(x?.targetTitle||x?.siteTitle||x?.row?.title||''));
+    if(x?.inferred239||(!hasSized720&&!res&&size>=1500000000&&size<=12000000000&&!x?.qualityConflict&&!isPack))return 4;
+    if(res>=720&&!x?.inferred239)return 3;
+    if(res>0&&res<720)return 1;
+    return 2;
+  }
+  function gxt2049Seeds(x){
+    const n=parseInt(String(x?.seeds??x?.row?.seeds??'').replace(/,/g,''),10);
+    return Number.isFinite(n)?n:0;
+  }
+  function gxt2049Compare(a,b,order=[],hasSized720=false){
+    if(!b)return a?1:0;if(!a)return -1;
+    const tier=gxt2049Tier(a,hasSized720)-gxt2049Tier(b,hasSized720);if(tier)return tier;
+    if(gxt2049Tier(a,hasSized720)===5&&(a.res||0)!==(b.res||0))return (a.res||0)-(b.res||0);
+    const size=(a.sizeBytes||0)-(b.sizeBytes||0);
+    if(size&&Math.abs(size)>Math.max(a.sizeBytes||0,b.sizeBytes||0)*0.08)return size;
+    const x=order.indexOf(a.source),y=order.indexOf(b.source);
+    if(x!==y&&(x>=0||y>=0))return (x<0?1:0)-(y<0?1:0)||y-x;
+    return gxt2049Seeds(a)-gxt2049Seeds(b);
+  }
   function gxt240Pick(rows,order=[]){
     const candidates=(rows||[]).filter(Boolean);
     estimate239(candidates);
-    const best=list=>list.reduce((a,b)=>gxt236Compare(b,a,order)>0?b:a,null);
-    const known=best(candidates.filter(x=>x.res>0)),unknown=best(candidates.filter(x=>!x.res));
-    if(!known)return unknown;
-    if(known.res>=1080||!unknown)return known;
-    // The old absolute size shortcut must not override an actual 720p comparison.
-    if(known.res===720&&known.sizeBytes>0)return known;
-    if(unknown.sizeBytes>=2000000000||unknown.sizeBytes>=1000000000&&known.sizeBytes>0&&unknown.sizeBytes>=known.sizeBytes*1.5)return unknown;
-    return known;
+    const hasSized720=candidates.some(c=>Number(c?.res)===720&&!c?.inferred239&&Number(c?.sizeBytes)>0);
+    return candidates.reduce((a,b)=>gxt2049Compare(b,a,order,hasSized720)>0?b:a,null);
   }
   function gxt240OldBtsowUrl(url){
     try{const u=new URL(url);return /(^|\.)btsow\.[a-z.]+$/i.test(u.hostname)&&u.hostname!=='btsow.garden';}catch{return false;}
@@ -6263,11 +6330,15 @@
     const choices=kind==='magnet'?hits:exact.length?exact:hits;
     const unique=kind==='magnet'?gxt237MergeRows(choices):[...new Map(choices.map(r=>[r.url||r.id||r.magnet,r])).values()];
     if(kind==='magnet'&&unique.length){
-      unique.sort((a,b)=>gxt237RowResolution(b)-gxt237RowResolution(a)||gxt236RowSize(b)-gxt236RowSize(a)||Number(norm(b.title)===norm(item.title))-Number(norm(a.title)===norm(item.title))||(parseInt(b.seeds)||0)-(parseInt(a.seeds)||0));
-      const selected=gxt244Pick(unique.map(row=>({row,qualityConflict:row.qualityConflict,res:gxt237RowResolution(row),sizeBytes:gxt236RowSize(row),source:row.source})),[],item);
+      const view=row=>({row,qualityConflict:row.qualityConflict,res:gxt237RowResolution(row),sizeBytes:gxt236RowSize(row),source:row.source,seeds:row.seeds,inferred239:row.inferred239});
+      if(gxt228Region(item)==='jp')unique.sort((a,b)=>gxt2049Compare(view(b),view(a),[])||Number(norm(b.title)===norm(item.title))-Number(norm(a.title)===norm(item.title)));
+      else unique.sort((a,b)=>gxt237RowResolution(b)-gxt237RowResolution(a)||gxt236RowSize(b)-gxt236RowSize(a)||Number(norm(b.title)===norm(item.title))-Number(norm(a.title)===norm(item.title))||(parseInt(b.seeds)||0)-(parseInt(a.seeds)||0));
+      const selected=gxt244Pick(unique.map(view),[],item);
       if(selected&&selected.row!==unique[0])unique.splice(0,0,...unique.splice(unique.indexOf(selected.row),1));
       const rank=gxt237RowResolution(unique[0]);
-      if(!rank&&unique.length>1&&!exact.length&&!unique.some(r=>gxt236RowSize(r)>0)&&!unique.every(r=>gxt229NormalizedTitle(r.title)===gxt229NormalizedTitle(item.title)))return {row:null,ambiguous:true,rows:[]};
+      // 2.0.49: verified candidates of the same Japanese work are ranked by the
+      // 115 tier order (quality, size, source, seeds) instead of being left ambiguous.
+      if(gxt228Region(item)!=='jp'&&!rank&&unique.length>1&&!exact.length&&!unique.some(r=>gxt236RowSize(r)>0)&&!unique.every(r=>gxt229NormalizedTitle(r.title)===gxt229NormalizedTitle(item.title)))return {row:null,ambiguous:true,rows:[]};
       // Direct, already-validated candidates do not cost additional requests.
       // Only cap detail-page fetches. Unknown metadata never outranks known size.
       const eligible=rank||unique.some(r=>gxt236RowSize(r)>0)?unique:exact.length===1?exact:unique;
@@ -6309,7 +6380,7 @@
   }
   function gxt230ReviewRows(item,rows,kind){
     const a=gxt228Identity(item);if(!a)return [];
-    return rows.filter(row=>{if(gxt243HardConflict(item,row))return false;const b=gxt228Identity({...row,region:gxt228Region(item)});return b&&b.kind===a.kind&&b.id===a.id&&b.part===a.part;}).slice(0,6);
+    return rows.filter(row=>{if(gxt243HardConflict(item,row))return false;if(gxt228Region(item)==='jp'&&gxt2049SepConflict(item,row))return false;const b=gxt228Identity({...row,region:gxt228Region(item)});return b&&b.kind===a.kind&&b.id===a.id&&b.part===a.part;}).slice(0,6);
   }
   function gxt228Key(item,kind){
     const id=gxt228Identity(item);

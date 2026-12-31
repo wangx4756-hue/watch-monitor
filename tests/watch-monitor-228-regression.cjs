@@ -281,7 +281,7 @@ if(is239){
   assert.equal(call('gxt239MatchEvidence',original,cand,'magnet').reason,'完整编号及标准化主体标题一致');
  });
  await test('known alias spelling, repeated publisher, different separators and technical tags normalize',()=>{
-  for(const title of ['[H.265 1080p] 122824-100-PACO パコパコママ 同じ作品の長い日本語タイトル','PACO-122824.100 同じ作品の長い日本語タイトル','122824 100 PACOPACOMAMA パコパコママ 同じ作品の長い日本語タイトル 2024/12/28','122824_100-CARIB カリビアンコム 同じ作品の長い日本語タイトル']){
+  for(const title of ['[H.265 1080p] 122824-100-PACO パコパコママ 同じ作品の長い日本語タイトル','PACO-122824.100 同じ作品の長い日本語タイトル','122824 100 PACOPACOMAMA パコパコママ 同じ作品の長い日本語タイトル 2024/12/28']){
     assert(call('gxt228Match',original,make(title),'magnet'),title);
   }
   assert(!call('gxt228Match',original,make('122824_100 同じ作品の長い日本語タイトル PACO other'), 'magnet'));
@@ -483,7 +483,8 @@ if(/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
   assert(!match(ref,{...r,releaseDate:'2024-02-11'}));assert(!match(ref,{...r,title:'ABC-124 '+title}));
   assert(!match(ref,{...r,title:title+' trailer'}));
   const pair={...ref,title:'121526-001 '+title};
-  assert(match(pair,{...r,title:'121526_001 '+title+'篇'}));
+  assert(match(pair,{...r,title:'121526-001 '+title+'篇'}));
+  assert(!match(pair,{...r,title:'121526_001 '+title+'篇'}));
   assert(!match(pair,{...r,title:'121526_001 違う話'}));
   const generic={...r,title:'file.mp4',siteTitle:'ABC-123 '+title+' 1080p'};
   assert(match(ref,generic));assert(!match(ref,{...generic,title:'ABC-999 1080p'}));
@@ -508,7 +509,8 @@ if(/@version\s+(?:1\.9\.(?:24[3456789]|250|251|252)|2\.0\.\d+)\b/.test(src)){
   const result=await queryRows([variant,exact]);
   assert.equal(result.status,'ready');assert.equal(result.targetTitle,exact.title);
   assert(call('gxt237QueryHit','121526-001','121526–001 720p'));
-  assert(call('gxt228Match',item243,{...exact,title:exact.title.replace('_001','–001')},'magnet'));
+  assert(call('gxt228Match',{...item243,title:item243.title.replace('_001','-001')},{...exact,title:exact.title.replace('_001','–001')},'magnet'));
+  assert(!call('gxt228Match',item243,{...exact,title:exact.title.replace('_001','–001')},'magnet'));
   assert.equal(call('gxt238Seeds','0'),0);assert.equal(call('gxt238Seeds',''),null);
  });
  await test('221 multi-person aliases and missing fields, exact hit ahead of review-only large version',async()=>{
