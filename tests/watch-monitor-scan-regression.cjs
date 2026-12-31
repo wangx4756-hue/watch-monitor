@@ -18,6 +18,7 @@ const context=vm.createContext({GM_getValue:(k,d)=>gxt244Store.get(k)??d,GM_setV
  fetchHtml:async()=>{requests++;throw Error('No live calls in offline tests');}
 });
 const testSource=[
+ take("  const beforeScan244=", "  const readTargets244="),
  take('  function selectedCoverageSource(state,e){','  function scanInfoHtml(state,e){'),
  take('  function datedTitleDay(title){','  // Conservative identity:'),
  take('  // Conservative identity:', '  function globalStats(state) {'),
@@ -54,6 +55,16 @@ test('changed query cannot silently mark unknown discoveries as NEW',()=>{let s=
 test('partial query change retains old query key and old checkpoint',()=>{let s=base(),rows=[row(1)];rows.unparsedRows=1;const f=complete(s,rows,'changed');assert(f.coverage.gap);call('mergeResults',s,entry,f.results,false,sourceName,f.coverage);assert.equal(s.jpScanSnapshots[sk].queryKey,'query');assert.equal(s.jpScanSnapshots[sk].at,previous);assert.deepEqual(arr(s.jpScanSnapshots[sk].ids),['1337x:a','1337x:b'])});
 test('same day before verified historical anchor is NEW',()=>{let s=base();s.jpScanSnapshots[sk].at=time-3600000;const f=complete(s,[row(1),row('a','Previous project 2026-12-26 1080p','2026-12-26'),row('b','Other project 2026-12-25 1080p','2026-12-25')]);assert(!f.coverage.gap);assert.equal(call('mergeResults',s,entry,f.results,false,sourceName,f.coverage).fresh,1)});
 test('same day after anchor needs review',()=>{let s=base();s.jpScanSnapshots[sk].at=time-3600000;const f=complete(s,[row('a','Previous project 2026-12-26 1080p','2026-12-26'),row(1),row('b','Other project 2026-12-25 1080p','2026-12-25')]);call('mergeResults',s,entry,f.results,false,sourceName,f.coverage);assert.equal(s.items['1337x:1'].monitorReview.kind,'review')});
+test('244 old work with verified recent upload, already viewed and upgrade',()=>{
+ for(const [viewed,res,fresh] of [[false,720,1],[true,720,0],[true,1080,1]]){
+   const s=base(),r={...row(83,'Demo project 2023-01-01 '+res+'p'),seedPosted244:'2026-12-26'};
+   gxt244Store.set('gxt-before-scan244',viewed?[['1337x:83',720]]:[]);
+   const f=complete(s,[r,row('a'),row('b')]);
+   const result=call('mergeResults',s,entry,f.results,false,sourceName,f.coverage);
+   assert.equal(result.fresh,fresh);assert.equal(s.items['1337x:83'].seen,!fresh);
+ }
+ gxt244Store.delete('gxt-before-scan244');
+});
 test('older contradictory title is review, not silently discarded',()=>{let s=base();const f=complete(s,[row(1,'Demo project 2024-01-01 1080p'),row('a'),row('b')]);call('mergeResults',s,entry,f.results,false,sourceName,f.coverage);assert.equal(s.items['1337x:1'].monitorReview.kind,'review')});
 test('explicit date with time is parsed, missing year not invented',()=>{assert.equal(call('monitorDay',"9:30am Dec. 26th '26"),'2026-12-26');assert.equal(call('monitorDay','Dec 26'),'')});
 test('exact hash normalisation matches base32 and hexadecimal',()=>{assert.equal(call('scanExactHash',{url:'magnet:?xt=urn:btih:'+'A'.repeat(32)}),'0'.repeat(40));assert.equal(call('scanExactHash',{url:'magnet:?xt=urn:btih:'+'a'.repeat(40)}),'a'.repeat(40))});
