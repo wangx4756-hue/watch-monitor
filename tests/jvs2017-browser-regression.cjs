@@ -157,7 +157,7 @@ function response(raw,detailFetch=false){
   }
 
   assert.match(code,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(code,/\/\/ @version\s+2\.0\.46\b/);
+  assert.match(code,/\/\/ @version\s+2\.0\.47\b/);
   assert.match(code,/^\/\/ @connect\s+blogjav\.net$/m);
   await open(base+'/416-av-uncensored-cn.html');
   let row=await openRow(2);
@@ -366,7 +366,14 @@ function response(raw,detailFetch=false){
   await row.locator('[data-jvs2017-mode="full"][data-pic222="retry"]').waitFor({timeout:7000});
   assert.equal(await row.locator('[data-gxt-slot]').count(),1);
   assert.equal(await row.locator('[data-gxt2027-note]').textContent(),'搜索异常');
-  console.log('PASS provider access error exposes retry without disturbing the original cover');
+  const status47=row.locator('[data-gxt2027-note]');
+  await status47.click();
+  const trace47=row.locator('[data-gxt2029-trace]');
+  assert.match(await trace47.innerText({timeout:2500}),/Blogjav 搜索 · HTTP 503/);
+  await status47.click();
+  assert.equal(await trace47.count(),0);
+  await shown(row.locator('[data-gxt229-native]'),img+'original.jpg');
+  console.log('PASS provider access error opens and closes HTTP trace without disturbing the original cover');
   const singular='https://avsox.shop/cn/movie/abc700';
   await open(singular);
   row=page.locator('section.movie-detail');

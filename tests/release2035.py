@@ -9,8 +9,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2.0.46\n", raw)
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.46-review/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2.0.47\n", raw)
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.47-review/watch-monitor.user.js" in raw
 
 names = "previewCandidates,previewDisplayRoles2031,gxt200PreviewControls,drawPreview,previewDetail,gxt201PreviewData,gxt201ImageCandidates,freshPreview"
 cut = raw.rindex("})();")

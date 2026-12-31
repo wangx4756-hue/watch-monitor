@@ -9,8 +9,8 @@ from playwright.sync_api import sync_playwright
 SCRIPT = Path("watch-monitor.user.js")
 raw = SCRIPT.read_text(encoding="utf-8")
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name mismatch"
-assert re.search(r"// @version\s+2.0.46\n", raw), "@version mismatch"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.46-review/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2.0.47\n", raw), "@version mismatch"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.47-review/watch-monitor.user.js" in raw
 
 names = (
     "previewDisplayRoles2031,previewRoles221,gxt200PreviewControls,gxt2029MergeSlots,"
