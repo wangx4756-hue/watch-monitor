@@ -7,9 +7,9 @@ let n=0;const test=(name,fn)=>Promise.resolve().then(fn).then(()=>{n++;console.l
 (async()=>{
 await test('header stays original name and points at v2.0.22-review',()=>{
   assert.match(src,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-  assert.match(src,/\/\/ @version\s+2\.0\.45\b/);
-  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.45-review\/watch-monitor\.user\.js/);
-  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.45-review\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @version\s+2\.0\.46\b/);
+  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.46-review\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.46-review\/watch-monitor\.user\.js/);
 });
 
 await test('lookups return slot 1 without awaiting four-slot enrichment',()=>{
