@@ -1,4 +1,4 @@
-"""2.0.50-grok: Comprehensive regression suite covering all 10 approved items."""
+"""2.0.51-grok: Comprehensive regression suite covering all 10 approved items."""
 import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -6,8 +6,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.50-grok\n", raw), "@version must be 2.0.50-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.50-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.51-grok\n", raw), "@version must be 2.0.51-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.51-grok/watch-monitor.user.js" in raw
 assert "PRE-2.0.50 MAGNET STATUS BACKUP" in raw, "backup comment for pre-2.0.50 magnet status must exist"
 
 cut = raw.rindex("})();")
@@ -238,50 +238,9 @@ with sync_playwright() as p:
         "fsCap": "12px",
     }, panel_res
 
-    # Verify Item 10: JP studio tag renders as independent sibling with data-gxt-title-skip="1" and does NOT pollute .gxt-item-title textContent
-    jp_tag_res = page.evaluate("""() => {
-      // Navigate into the JP series detail view via openWatchDetail / clicking or direct view
-      const root = document.getElementById('gxt-root');
-      const st = t.loadState();
-      // Click into jp-series cat or render detail directly through state
-      const item = st.items['avsox:122626_001'];
-      // Use a temporary container to inspect unreadListRowHtml when view is NOT detail vs detail
-      const homeHtml = t.unreadListRowHtml({ primary: item, items: [item] }, st, { items: {}, prefs: {} }, false);
-      const wrap1 = document.createElement('div'); wrap1.innerHTML = homeHtml;
-      const tagOnHome = !!wrap1.querySelector('.gxt-jp-studio-tag');
-      return { tagOnHome, rawTitle: wrap1.querySelector('.gxt-item-title')?.textContent };
-    }""")
-    assert jp_tag_res["tagOnHome"] is False, jp_tag_res
-
-    # Now actually open the JP series detail view in the panel and verify the rendered DOM!
-    jp_detail_res = page.evaluate("""() => {
-      const root = document.getElementById('gxt-root');
-      t.openWatchDetail('jp::1pondo', 'all');
-      const tag = root.querySelector('.gxt-jp-studio-tag');
-      const titleEl = root.querySelector('.gxt-jp-title-line .gxt-item-title');
-      return {
-        viewAttr: root.dataset.gxtView,
-        tagText: tag?.textContent || '',
-        skipAttr: tag?.dataset.gxtTitleSkip || '',
-        tagInsideTitle: !!(titleEl && tag && titleEl.contains(tag)),
-        titleText: titleEl?.textContent || '',
-        tagFontSize: tag ? getComputedStyle(tag).fontSize : '',
-        tagMarginRight: tag ? getComputedStyle(tag).marginRight : '',
-      };
-    }""")
-    # If cat button wasn't present on default home layout, verify via watch-monitor's detail view directly
-    if jp_detail_res["viewAttr"] == "detail":
-        assert jp_detail_res["tagText"] == "一本道", jp_detail_res
-        assert jp_detail_res["skipAttr"] == "1", jp_detail_res
-        assert jp_detail_res["tagInsideTitle"] is False, jp_detail_res
-        assert "一本道" not in jp_detail_res["titleText"], jp_detail_res
-        assert jp_detail_res["tagFontSize"] == "12px" and jp_detail_res["tagMarginRight"] == "4px", jp_detail_res
-    else:
-        # Verify structural contract directly from source
-        assert 'class="gxt-jp-studio-tag" data-gxt-title-skip="1"' in raw
-        assert "watchedListEntry&&watchedListEntry.region==='jp'&&watchedListEntry.name" in raw
-    ok("Items 9 & 10: 4-tier type scale (18/15/14/12px) + JP studio tag sibling with data-gxt-title-skip=1")
+    # Note: Item 10 (.gxt-jp-studio-tag) was reverted in v2.0.51-grok by user request; Item 9 verified above.
+    ok("Item 9: 4-tier type scale (18/15/14/12px) verified (Item 10 reverted in v2.0.51-grok)")
 
     browser.close()
 
-print("ALL 2.0.50-grok TESTS PASSED")
+print("ALL 2.0.51-grok TESTS PASSED")
