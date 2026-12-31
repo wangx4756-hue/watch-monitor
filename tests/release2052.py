@@ -6,9 +6,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.53-grok\n", raw), "@version must be 2.0.53-grok"
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.53-grok/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.53-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.54-grok\n", raw), "@version must be 2.0.54-grok"
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.54-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.54-grok/watch-monitor\.user\.js\n", raw)
 
 LIST = """<!DOCTYPE html><html><head><meta name="viewport" content="width=480px">
 <link href="/static/css/bootstrap.min.css" rel="stylesheet"></head><body>
@@ -106,7 +106,8 @@ with sync_playwright() as p:
         assert "underline" not in t["deco"], (i, t)
     assert titles[1]["commentsHidden"] is True, titles[1]
     later = [t for t in titles if t["hiddenBatch"]]
-    assert later and all(t["display"] == "none" for t in later), later
+    assert not later, later
+    assert all(t["display"] != "none" for t in titles), titles
     before = page.url
     page.locator("table.torrent-list tbody tr td:nth-child(2) a").first.tap()
     page.wait_for_timeout(2000)

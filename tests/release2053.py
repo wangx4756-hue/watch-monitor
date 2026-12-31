@@ -1,4 +1,4 @@
-"""2.0.53-grok: Sukebei FC2 dedupe before batching, FC2 +++ priority, image quality gate, title focus outline, URL quote cleanup."""
+"""2.0.54-grok: Sukebei FC2 dedupe before batching, FC2 +++ priority, image quality gate, title focus outline, URL quote cleanup."""
 import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -6,9 +6,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.53-grok\n", raw), "@version must be 2.0.53-grok"
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.53-grok/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.53-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.54-grok\n", raw), "@version must be 2.0.54-grok"
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.54-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.54-grok/watch-monitor\.user\.js\n", raw)
 
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={validNavigationEntry,gxt2049Compare,orderSukebeiFc2Slots,gxt2053SukebeiFc2Dedupe};" + raw[cut:]
@@ -104,8 +104,8 @@ with sync_playwright() as p:
     assert total == len(rows) and total >= 36, (total, len(rows))
     vis = page.evaluate(VISIBLE)
     uniq = [ids(v["title"])[0] for v in vis if len(ids(v["title"])) == 1]
-    assert len(vis) == 10, vis
-    assert len(set(uniq)) == len(uniq) == 10, vis
+    assert len(vis) == 13, vis
+    assert len(set(uniq)) == len(uniq) == 12, vis
     for v in vis:
         got = ids(v["title"])
         if len(got) != 1:
@@ -120,7 +120,7 @@ with sync_playwright() as p:
             assert "1080p" in v["title"], v
         assert v["chip"] and v["chip"].startswith("合并 "), v
     label = page.evaluate("() => [...document.querySelectorAll('.gxt-native-batch-bar')].map(b => b.textContent).join(' | ')")
-    assert "13" in label, label
+    assert label.strip() == "", label
     ok("1a: Sukebei FC2 rows deduped before batching; batch 1 shows 10 unique entries, +++ offkab wins, tiny +++ loses; bars: " + label.strip()[:80])
 
     chip = page.locator("[data-gxt-fc2-merge]").first
@@ -135,7 +135,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     vis3 = page.evaluate(VISIBLE)
     assert not any(v["dup"] for v in vis3), vis3
-    assert len(vis3) == 10, vis3
+    assert len(vis3) == 13, vis3
     ok("1b: merge chip expands the duplicate uploads of that FC2 number and collapses them again")
 
     title = page.locator("table.torrent-list tbody > tr:not([data-gxt-fc2-dedup-dup]) td:nth-child(2) a.gxt-readable-title").first
@@ -200,4 +200,4 @@ with sync_playwright() as p:
     assert not errors, errors
     browser.close()
 
-print("ALL 2.0.53-grok TESTS PASSED")
+print("ALL 2.0.54-grok TESTS PASSED")

@@ -6,8 +6,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.53-grok\n", raw), "@version must be 2.0.53-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.53-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.54-grok\n", raw), "@version must be 2.0.54-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.54-grok/watch-monitor.user.js" in raw
 assert "PRE-2.0.50 MAGNET STATUS BACKUP" in raw, "backup comment for pre-2.0.50 magnet status must exist"
 
 cut = raw.rindex("})();")
@@ -124,7 +124,7 @@ with sync_playwright() as p:
       return { m1, m2, m3, right: b?.style.right, left: b?.style.left, bottom: b?.style.bottom };
     }""")
     assert nav_res["m1"] is True and nav_res["m2"] is True and nav_res["m3"] is False, nav_res
-    assert nav_res["right"] == "14px" and nav_res["left"] == "auto" and "162px" in nav_res["bottom"], nav_res
+    assert nav_res["right"] == "14px" and nav_res["left"] == "auto" and "62px" in nav_res["bottom"], nav_res
     ok("Item 4: Redirect/pagination ticket matching + #gxt233-back positioned bottom-right above #gxt-fab")
 
     # --- Test 5: Bottom red floating status bar #gxt-progress241 removed while history241 intact ---
