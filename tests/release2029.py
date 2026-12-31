@@ -7,8 +7,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 raw = (ROOT / 'watch-monitor.user.js').read_text('utf-8')
 assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw)
-assert re.search(r'// @version\s+2\.0\.42\n', raw)
-assert re.search(r'// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.42-review/watch-monitor\.user\.js\n', raw)
+assert re.search(r'// @version\s+2\.0\.43\n', raw)
+assert re.search(r'// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.43-review/watch-monitor\.user\.js\n', raw)
 
 names = (
     'loadState,saveState,normalizeState,emptyState,previewRoles221,gxt200PreviewControls,'
@@ -278,7 +278,7 @@ def run():
         assert res4['afterOffState'] is False and res4['lookupLen'] == 0 and res4['reqsWhenOff'] == 0, res4
         assert res4['calKept'] == H + 'orig1.jpg', res4
         assert res4['hasStrategyMenu'] is True, res4
-        assert res4['canOriginOnly'] is False and res4['stratBf'] == 'backfill-first' and res4['preemptBf'] is True, res4
+        assert res4['canOriginOnly'] is False and res4['stratBf'] == 'backfill-first' and res4['preemptBf'] is False, res4
         assert res4['snapAutoBackfill'] is True and res4['snapStrat'] == 'backfill-first', res4
         saved_store = page.evaluate('() => window.__store')
         boot(saved_store)

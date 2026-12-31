@@ -10,8 +10,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2.0.42\n", raw)
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.42-review/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2.0.43\n", raw)
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.43-review/watch-monitor.user.js" in raw
 
 names = (
     "previewRoles221,previewDisplayRoles2031,gxt2031IsCollageByDim,gxt2033IsPlainSingleByDim,"
@@ -268,10 +268,13 @@ with sync_playwright() as pw:
     boot(url="https://1337x.to/sort-search/listing/time/desc/1/")
     p.click("#gxt-title-mode")
     p.locator('[data-gxt-inline-preview="903"] img').wait_for()
+    # 2.0.43: existing original singles only request an extra sheet on explicit retry.
+    assert not any('xx0day.com' in u for u in ev('()=>gm'))
+    p.locator('[data-gxt-inline-preview="903"] [data-picture-retry]').click()
     p.wait_for_function("""()=>{const b=document.querySelector('[data-gxt-inline-preview="903"] [data-gxt200-preview-controls]');return b&&b.images222.some(x=>x.src.endsWith("/bf_collage.jpg"));}""")
     s903 = ev("""()=>{const b=document.querySelector('[data-gxt-inline-preview="903"] [data-gxt200-preview-controls]');return b.roles2027().map(i=>i<0?null:b.images222[i].src);}""")
     assert any(s and s.endswith("/bf_collage.jpg") for s in s903), s903
-    ok("1337x plain 1920x1080 slot 4 still triggers sheet-only xx0day collage lookup")
+    ok("1337x plain 1920x1080 slot 4 manual retry triggers sheet-only xx0day collage lookup")
 
     # direct img tail in browser
     rows.clear(); rows[904] = 1

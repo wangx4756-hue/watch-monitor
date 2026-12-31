@@ -10,11 +10,12 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.42\n", raw)
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.42-review/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.43\n", raw)
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.43-review/watch-monitor.user.js" in raw
 
-names = "fb2012AfterDraw,fb2012Normalize,fb2012TinyImage,drawPreview,previewRoles221,previewCandidates,gxt2034NeedsViewer,gxt2034ResolveViewer,gxt2034ViewerImage,gxt2034ViewerHost,gxt2034ThumbLike,fb2020ApplyImages"
+names = "gxt201ImageCandidates,gxt201PreviewData,fb2012AfterDraw,fb2012Normalize,fb2012TinyImage,drawPreview,previewRoles221,previewCandidates,gxt2034NeedsViewer,gxt2034ResolveViewer,gxt2034ViewerImage,gxt2034ViewerHost,gxt2034ThumbLike,fb2020ApplyImages"
 hook = r"""
+ cacheProbe:()=>{let details=0,external=0;fetchDetailShared=async url=>{details++;return {url,doc:new DOMParser().parseFromString('<div id="description"><a href="https://img.example.com/origin.jpg"><img src="https://img.example.com/origin.jpg"></a></div>','text/html')}};gxt2027Lookup=async()=>{external++;return []};return ()=>[details,external]},
  configure:(options,four)=>{
   window.calls2037=[];window.lookups2037=0;
   fb2012Memory.delete(options.key);
@@ -132,6 +133,23 @@ with sync_playwright() as pw:
     expected = ["https://img.example.com/jetm_cover.jpg", "https://img.example.com/jetm_still1.jpg",
                 "https://img.example.com/jetm_still2.jpg", "https://xx0day.com/jetm_collage.jpg"]
 
+    for series in ('JacquieEtMichelTV','JM.TV','FreeUseFantasy','Other Studio JetM.TV'):
+        title=series+' 26 12 21 Alice Martin 1080p'
+        boot()
+        assert p.evaluate('gm.includes("https://www.imagevenue.com/ME12345") && !gm.some(u=>/xx0day|jacquie/i.test(u))'), (series,p.evaluate('gm'))
+        assert p.locator('[data-gxt-inline-preview="801"] img').first.get_attribute('src')==FULL,series
+    print('PASS 1337 non-JetM series use the single working original without supplements')
+    cached=p.evaluate("""async()=>{
+      const it={url:'https://1337x.to/torrent/818/demo/',source:'1337x',title:'JacquieEtMichelTV 26 12 21 Alice Martin'};
+      const old=[{src:'https://img.example.com/old.jpg',fallback2012:true}];
+      t.gxt201PreviewData(it,old,undefined,true);
+      const counts=t.cacheProbe();
+      const first=await t.gxt201ImageCandidates(it),second=await t.gxt201ImageCandidates(it);
+      return [...counts(),first[0].src,second[0].src]
+    }""")
+    assert cached==[1,0,'https://img.example.com/origin.jpg','https://img.example.com/origin.jpg'],cached
+    print('PASS internal JacquieEtMichelTV supplement-only cache rechecked once and original reused')
+    title=JETM
     boot(direct=True)
     assert p.locator('[data-gxt-inline-preview="801"] img').first.get_attribute('src')==expected[0]
     assert p.evaluate("lookups2037===1&&!gm.some(x=>x.includes('imagevenue.com'))")

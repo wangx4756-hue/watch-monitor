@@ -9,9 +9,9 @@ from perf204 import SETUP
 
 raw = Path('watch-monitor.user.js').read_text()
 assert re.search(r'// @name\s+1337x & JAVDB 本地新种监控导航\n', raw)
-assert re.search(r'// @version\s+2\.0\.42\n', raw)
-assert re.search(r'// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.42-review/watch-monitor\.user\.js\n', raw)
-assert re.search(r'// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.42-review/watch-monitor\.user\.js\n', raw)
+assert re.search(r'// @version\s+2\.0\.43\n', raw)
+assert re.search(r'// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.43-review/watch-monitor\.user\.js\n', raw)
+assert re.search(r'// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.43-review/watch-monitor\.user\.js\n', raw)
 names = 'previewCandidates,previewRoles221,gxt201PreviewData,freshPreview,fb2012AfterDraw,gxt2029MergeSlots'
 cut = raw.rindex('})();')
 code = raw[:cut] + 'window.t={' + names + '};' + raw[cut:]
@@ -160,7 +160,7 @@ with sync_playwright() as pw:
       const item={row,title:a,cell:g.parentElement,id:'703',url:new URL((a.getAttribute('href')||a.getAttribute('data-gxt-href')),location.href).href,sourceHref:(a.getAttribute('href')||a.getAttribute('data-gxt-href')),source:'1337x',scope:'en'};
       const before=g.querySelector('[data-gxt200-preview-controls]').images222.map(x=>x.src);
       gm.length=0;
-      const out=await t.fb2012AfterDraw(item,g.querySelector('[data-gxt200-preview-controls]').images222,'shown',undefined,null);
+      const out=await t.fb2012AfterDraw({...item,retry238:true},g.querySelector('[data-gxt200-preview-controls]').images222,'shown',undefined,null);
       const now=document.querySelector('[data-gxt-inline-preview="703"]');
       return {out,same:now===window.__g703,before,after:now?.querySelector('[data-gxt200-preview-controls]')?.images222?.map(x=>x.src)||[],gm:gm.filter(u=>u.includes('xx0day')).length,cache:Object.keys(store).filter(k=>/fallback|xx0day/i.test(k)).map(k=>[k,JSON.stringify(store[k]).slice(0,300)]),src:now?.querySelector('img')?.src}}""")
     print('F3 detail', r3)
@@ -196,6 +196,7 @@ with sync_playwright() as pw:
     assert r4['shown'] and r4['shown'].endswith('frame0.jpg'), r4
     for n in ('o2.jpg', 'o3.jpg', 'scene_collage.jpg'):
         assert any(s.endswith(n) for s in r4['list']), r4
+    assert len(r4['list'])==3 and not any('xx0day' in url for url in ev('()=>gm')), r4
     assert not any(s.endswith('frame0.jpg') for s in r4['list']), r4
     ok('F4 tiny displayed image excluded alone; other original slots preserved')
     assert not errors, errors

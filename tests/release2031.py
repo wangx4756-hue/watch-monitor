@@ -11,9 +11,9 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.42\n", raw)
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.42-review/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.42-review/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.43\n", raw)
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.43-review/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.43-review/watch-monitor\.user\.js\n", raw)
 names = "gxt2027Noise,gxt2031IsSiteNoise,gxt2031TrackList,gxt2031SiteNoiseStore,previewRoles221,previewDisplayRoles2031,gxt2031IsCollageByDim,isSheetOrDim2031,gxt2029MergeSlots,knownOfficialStills,knownOfficialStillsSpec,jvs2017Resolve,gxt2027Origin,gxt2027AnySite,gxt200PreviewControls,jvs2017MountReady"
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={" + names + "};" + raw[cut:]
@@ -218,6 +218,9 @@ with sync_playwright() as pw:
     boot(url="https://1337x.to/sort-search/listing/time/desc/1/", mode="with-collage")
     p.click("#gxt-title-mode")
     p.locator('[data-gxt-inline-preview="804"] img').wait_for()
+    # 2.0.43: existing original singles only request an extra sheet on explicit retry.
+    assert not any('xx0day.com' in u for u in ev('()=>gm'))
+    p.locator('[data-gxt-inline-preview="804"] [data-picture-retry]').click()
     p.wait_for_function("""()=>{const b=document.querySelector('[data-gxt-inline-preview="804"] [data-gxt200-preview-controls]');return b&&b.images222.some(x=>x.src.endsWith("/bf_collage.jpg"));}""")
     s804 = ev("""()=>{const b=document.querySelector('[data-gxt-inline-preview="804"] [data-gxt200-preview-controls]');return b.roles2027().slice(0,4).map(i=>i<0?null:b.images222[i].src);}""")
     assert s804[0].endswith("/t3_01.jpg") and s804[1].endswith("/t3_02.jpg") and s804[2].endswith("/t3_03.jpg") and s804[3].endswith("/bf_collage.jpg"), s804
