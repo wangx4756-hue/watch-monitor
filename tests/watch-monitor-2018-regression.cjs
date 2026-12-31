@@ -4,9 +4,9 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const src=fs.readFileSync('watch-monitor.user.js','utf8');
 const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,a);return src.slice(i,j)};
 assert.match(src,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
-assert.match(src,/\/\/ @version\s+2\.0\.52-grok\b/);
-assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.52-grok\/watch-monitor\.user\.js/);
-assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.52-grok\/watch-monitor\.user\.js/);
+assert.match(src,/\/\/ @version\s+2\.0\.53-grok\b/);
+assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.53-grok\/watch-monitor\.user\.js/);
+assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.53-grok\/watch-monitor\.user\.js/);
 assert(!/\/\/ @name\s+.*\(Grok\)/.test(src));
 const gm=new Map();
 class RequestError extends Error{}

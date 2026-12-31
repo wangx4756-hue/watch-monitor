@@ -6,9 +6,9 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.52-grok\n", raw), "@version must be 2.0.52-grok"
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.52-grok/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.52-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.53-grok\n", raw), "@version must be 2.0.53-grok"
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.53-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.53-grok/watch-monitor\.user\.js\n", raw)
 
 # Item 1 source check: .gxt-jp-studio-tag & .gxt-jp-title-line completely removed
 assert "gxt-jp-studio-tag" not in raw, ".gxt-jp-studio-tag must be removed"
