@@ -47,6 +47,15 @@ with sync_playwright() as pw:
     assert any('启动验证等待' in line for line in logs) and any('验证暂停' in line for line in logs) and any('恢复页面' in line for line in logs),logs
     print("PASS verification history includes boot, pause and page restoration")
     print("PASS native verification before boot and during use, no request while blocked, single resume + scroll")
+    ev("""()=>{const f=document.createElement('iframe');f.id='probe44';f.src='https://challenges.cloudflare.com/test';f.hidden=true;document.body.append(f)}""")
+    p.wait_for_timeout(250)
+    assert not ev('q239.paused()')
+    ev("document.querySelector('#probe44').hidden=false")
+    p.wait_for_function("q239.paused()")
+    ev("""()=>{document.querySelector('#probe44').style.display='none';window.tick44=setInterval(()=>document.body.append(document.createTextNode(' ')),40)}""")
+    p.wait_for_function("!q239.paused()",timeout=1800)
+    ev("clearInterval(tick44)")
+    print('PASS visible challenge frame, hidden widget and busy-page recovery')
     got=ev("""async()=>{
       let count=0;window.GM_xmlhttpRequest=o=>{
         count++;const timer=setTimeout(()=>o.onload({status:200,finalUrl:o.url,responseText:'<article><h3><a>ABC-123 Garden</a></h3><button data-magnet="magnet:?xt=urn:btih:'+'a'.repeat(40)+'"></button></article>'}),80);

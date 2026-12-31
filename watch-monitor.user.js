@@ -186,7 +186,7 @@
 (function watchMonitor239() {
   'use strict';
   // A challenge document belongs to the site. Do not install styles, UI or jobs until it is gone.
-  const challenge239='#challenge-form,#cf-challenge-running,#challenge-stage,form[action*="/cdn-cgi/challenge"],#captcha-form,form[action*="/challenge-platform/"]';
+  const challenge239='#challenge-form,#cf-challenge-running,#challenge-stage,form[action*="/cdn-cgi/challenge"],#captcha-form,form[action*="/challenge-platform/"],#cf-chl-widget,#cf-chl-bypass,#challenge-running,.cf-turnstile,iframe[src*="challenges.cloudflare.com/"],iframe[src*="/recaptcha/api2/bframe"],iframe[src*="hcaptcha.com"][src*="frame=challenge"]';
   function verify241(event){
     try{
       const key='gxt-verify241',list=GM_getValue(key,[]);
@@ -198,10 +198,10 @@
     try{if(!sessionStorage.getItem('gxt-boot241')){sessionStorage.setItem('gxt-boot241',String(Date.now()));}}catch{}
     let timer;
     const observer=new MutationObserver(()=>{
-      clearTimeout(timer);
-      timer=setTimeout(()=>{if(!pageNeedsHands()&&document.body){observer.disconnect();watchMonitor239();}},180);
+      if(timer)return;
+      timer=setTimeout(()=>{timer=0;if(!pageNeedsHands()&&document.body){observer.disconnect();watchMonitor239();}},180);
     });
-    observer.observe(document,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','id','action']});
+    observer.observe(document,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','id','action','src','style','class','aria-hidden','value']});
     return;
   }
   let paused239=null,resume239=null;
@@ -297,11 +297,11 @@
       void runScan(saved.scope);
     }else verify241('未自动续扫 · 无可续任务、站点不符或扫描锁占用');
   }
-  function watchChallenge239(){
+  function watchChallenge239(external=false){
     let timer=0,hidden=[];
     const check=()=>{
-      clearTimeout(timer);
       if(pageNeedsHands()){
+        clearTimeout(timer);timer=0;
         if(paused239)return;
         paused239=new Promise(resolve=>{resume239=resolve;});
         const scope=scanning&&!stopScan?activeScope:null;
@@ -312,7 +312,7 @@
         if(scope)requestStop(true);
         clearTimeout(gxt252CloudTimer);clearTimeout(gxt242Timer);
         gxt243BackgroundController?.abort();
-        for(const node of document.querySelectorAll('#gxt-root,#gxt-fab,#gxt-title-mode,#gxt-dock,#gxt-progress241,#gxt-avsox-plain,#gxt-227-browse,[data-gxt-row-tools],#gxt-221-viewer,style[id^="gxt-"]')){
+        for(const node of document.querySelectorAll('#gxt-root,#gxt-fab,#gxt-title-mode,#gxt-dock,#gxt-progress241,#gxt233-back,#gxt230-dialog,#gxt-221-modal,#gxt-avsox-plain,#gxt-227-browse,[data-gxt-row-tools],#gxt-221-viewer,style[id^="gxt-"]')){
           if(node.matches('style')){
             if(node.sheet&&!node.sheet.disabled){node.sheet.disabled=true;hidden.push(()=>{if(node.sheet)node.sheet.disabled=false;});}
           }else if(!node.querySelector(challenge239)){
@@ -321,14 +321,16 @@
             hidden.push(()=>node.style.setProperty('display',display,priority));
           }
         }
-      }else if(paused239){
+      }else if(paused239&&!timer){
         timer=setTimeout(()=>{
+          timer=0;
           if(pageNeedsHands()||!document.body)return;
           for(const restore of hidden)restore();
           hidden=[];
           gxt233VerifyCooldown.delete(location.origin);
           paused239=null;resume239();resume239=null;paint241();
           if(root&&!root.isConnected)root=null;
+          if(external){gxt233NativeBack();continue239();return;}
           injectFab();ensureTitleMode();refreshNativeToolbar();refreshNativeRows();
           if(root?.style.display==='flex')render();
           gxt252CloudWake(15000);jvs2017Pump();gxt242Wake(400);
@@ -337,12 +339,13 @@
       }
     };
     const observer=new MutationObserver(records=>{
+      if(paused239&&timer)return;
       if(paused239||records.some(m=>m.target.nodeName==='TITLE'||m.target.parentNode?.nodeName==='TITLE'||
-        (m.type==='attributes'&&m.target.matches(challenge239))||
+        (m.type==='attributes'&&(m.target.matches(challenge239)||m.target.querySelector(challenge239)))||
         [...m.addedNodes].some(n=>n.nodeType===1&&!n.closest('#gxt-root,[data-gxt-row-tools]')&&
           (n.matches('title,'+challenge239)||n.querySelector(challenge239)))))check();
     });
-    observer.observe(document,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['id','action','hidden']});
+    observer.observe(document,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['id','action','hidden','src','aria-hidden','class','style']});
     check();
     if(!paused239)continue239();
   }
@@ -9414,7 +9417,17 @@
     const scroll=Math.max(0,Number(bodyEl?.scrollTop)||0);
     const positions=[...scrollPositions.entries()].slice(-40).filter(x=>typeof x[0]==='string'&&Number.isFinite(Number(x[1])));
     positions.push([key,scroll]);
-    let anchor=null;try{const box=bodyEl.getBoundingClientRect(),row=document.elementFromPoint?.(box.left+Math.min(50,box.width/2),box.top+12)?.closest?.('[data-open-key]');if(row&&bodyEl.contains(row))anchor={id:row.getAttribute('data-open-key'),delta:row.getBoundingClientRect().top-box.top};}catch{}
+    let anchor=null;
+    try{
+      const box=bodyEl.getBoundingClientRect();
+      const row=[...bodyEl.querySelectorAll('[data-open-key],[data-unread-row],.gxt-card[data-key],.gxt-card [data-action][data-key]')].find(node=>{
+        const r=node.getBoundingClientRect();return r.height&&r.bottom>box.top&&r.top<box.bottom;
+      });
+      if(row){
+        const attr=['data-open-key','data-unread-row','data-key'].find(k=>row.hasAttribute(k));
+        anchor={attr,id:row.getAttribute(attr),delta:row.getBoundingClientRect().top-box.top};
+      }
+    }catch{}
     return {view:v,key,scroll,anchor,positions,openIds:[...titleOpenIds].slice(0,1000),watchQuery,catQuery,catPage,collectionQuery,collectionPage,collectionStatus,collectionSort,showExt,detailManage,sourceBarOpen,extScope:view.type==='ext-edit'?extScope:undefined};
   }
   function gxt226ClearPanel(){
@@ -9470,11 +9483,12 @@
       // Restore a visible row anchor when the asynchronously loaded pictures
       // change heights. Stop as soon as the user touches or scrolls deliberately.
       let touched=false,restoredTimer=0;
-      const cancel=()=>{touched=true;clearTimeout(restoredTimer);};
+      const cancel=()=>{touched=true;clearTimeout(restoredTimer);for(const e of ['touchstart','pointerdown','wheel'])element.removeEventListener(e,cancel);};
       for(const event of ['touchstart','pointerdown','wheel'])element.addEventListener(event,cancel,{once:true,passive:true});
+      setTimeout(cancel,7600);
       const retry=()=>{
         if(touched||view!==target||root?.style.display!=='flex')return;
-        if(s.anchor?.id){try{const row=element.querySelector('[data-open-key="'+CSS.escape(s.anchor.id)+'"]');if(row){const delta=row.getBoundingClientRect().top-element.getBoundingClientRect().top-(Number(s.anchor.delta)||0);if(Math.abs(delta)>2)element.scrollTop+=delta;return;}}catch{}}
+        if(s.anchor?.id){try{const attr=['data-key','data-unread-row'].includes(s.anchor.attr)?s.anchor.attr:'data-open-key';const row=element.querySelector('['+attr+'="'+CSS.escape(s.anchor.id)+'"]');if(row){const delta=row.getBoundingClientRect().top-element.getBoundingClientRect().top-(Number(s.anchor.delta)||0);if(Math.abs(delta)>2)element.scrollTop+=delta;return;}}catch{}}
         if(element.scrollTop<offset)element.scrollTop=offset;
       };
       const imageLoaded=()=>{clearTimeout(restoredTimer);restoredTimer=setTimeout(retry,120);};
@@ -11490,11 +11504,12 @@ function paintListTitles(candidates,region){
   function gxt235Url(raw){try{const u=new URL(raw,location.href);if(!/^https?:$/.test(u.protocol))return '';u.hash='';return u.href;}catch{return '';}}
   function gxt235StartBrowse(raw){
     if(root?.style.display!=='flex'||scanning||handoffBusy||foreignLease())return false;
-    const url=new URL(raw,location.href);if(url.hash||!sourceFromUrl(url.href)&&!/(^|\.)knaben\.org$/i.test(url.hostname))return false;
+    const url=new URL(raw,location.href);if((url.hash&&url.hash!==ENTRY_HASH)||!sourceFromUrl(url.href)&&!/(^|\.)knaben\.org$/i.test(url.hostname))return false;
     if(gxt235Url(url.href)===gxt235Url(location.href))return false;
     try{
       gxt227FlushScrollPass();if(pendingReads.size)flushPendingReads();if(pendingReads.size)return false;
       const snapshot=gxt222Snapshot();if(!snapshot)return false;
+      gxt226SavePanel(true);
       const token=leaseToken(),tickets=gxt235Tickets();
       tickets[token]={from:gxt235Url(location.href),to:gxt235Url(url.href),snapshot,expires:Date.now()+12*3600000};
       GM_setValue(GXT235_RETURN,tickets);url.hash=GXT235_PREFIX+token;location.assign(url.href);return true;
@@ -14282,7 +14297,14 @@ function paintListTitles(candidates,region){
   }
   function pageNeedsHands(doc=document){
     return /Just a moment|Checking your browser|Attention Required|Age Verification|年龄验证|年齢確認|Verify (?:that )?you are human|Human Verification|Security Verification|人机验证|安全验证|ロボットではない/i.test(doc.title||'')
-      ||!![...doc.querySelectorAll(challenge239)].some(el=>!el.closest('[hidden]'));
+      ||[...doc.querySelectorAll(challenge239)].some(el=>{
+        if(el.closest('[hidden],[aria-hidden="true"]'))return false;
+        if(doc!==document)return true;
+        if(!el.getClientRects().length&&!el.querySelector('iframe')||getComputedStyle(el).visibility==='hidden')return false;
+        const widget=el.closest('.cf-turnstile')||el.parentElement;
+        if(el.matches('.cf-turnstile,iframe')&&widget?.querySelector('input[name="cf-turnstile-response"]')?.value)return false;
+        return true;
+      });
   }
   function finishVerifyReturn(){return false;}
   function watchVerifyReturn(){try{GM_setValue(VERIFY_RETURN_KEY,null);}catch{}}
@@ -22775,6 +22797,10 @@ function paintListTitles(candidates,region){
     };
     const layout=()=>{
       if(viewport){
+        const inverse=1/Math.max(1,viewport.scale||1);
+        for(const control of [bar,back,wrap.querySelector('[data-jvs2018-close]')]){
+          if(control)control.style.setProperty('zoom',String(inverse),'important');
+        }
         Object.assign(wrap.style,{left:viewport.offsetLeft+'px',top:viewport.offsetTop+'px',
           width:viewport.width+'px',height:viewport.height+'px',right:'auto',bottom:'auto'});
       }
@@ -22932,7 +22958,7 @@ function paintListTitles(candidates,region){
       .gxt-221-stage{flex:1;min-height:0;min-width:0;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:none}
       #gxt-221-viewer img{display:block;flex:none;max-width:none;max-height:none;object-fit:contain;transform-origin:center;user-select:none;-webkit-user-select:none;pointer-events:none}
       .gxt-221-viewbar{display:flex;justify-content:center;gap:8px;padding:10px}
-      #gxt-221-viewer button{background:#273344;color:#fff;min-width:46px}
+      #gxt-221-viewer button{white-space:nowrap;flex-shrink:0;background:#273344;color:#fff;min-width:46px}
       html #gxt-root .gxt-unread-tools .gxt-115-unavailable,html [data-gxt-115-slot] .gxt-115-unavailable,html .gxt-magnet-state.is-none{box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;min-height:40px!important;padding:7px 12px!important;min-width:84px!important;border-radius:999px!important;border:1px solid #dce2e8!important;background:#f1f5f9!important;color:#64748b!important;font:650 15px/1.2 system-ui,sans-serif!important;box-shadow:none!important;cursor:default!important}
       html #gxt-root .gxt-unread-tools .gxt-115-link{min-width:84px!important}
       html #gxt-root .gxt-unread-tools button.gxt-magnet-state.is-wait,html [data-gxt-115-slot] button.gxt-magnet-button.is-off{background:#f1f5f9!important;color:#475569!important;border-color:#dce2e8!important;min-width:84px!important}
@@ -23567,6 +23593,7 @@ html.gxt-ui-219 .gxt-pager2019>span:not(.gxt-pager2019-jump){flex-basis:100%;tex
   if(!gxt235Resume&&!history.state?.gxt235Return&&!gxt222HasResume()&&!pageNeedsHands()&&!GM_getValue(VERIFY_RETURN_KEY,null)&&ensureNewestList())return;
   const externalSelectionHosts=["knaben.org","javbus.com","theporndb.net","iafd.com","data18.com","babepedia.com","freeones.com"];
   if(externalSelectionHosts.some(h=>location.hostname===h||location.hostname.endsWith('.'+h))){
+    watchChallenge239(true);
     gxt233NativeBack();
     initSelectionWatchShortcut();
     window.addEventListener('popstate',()=>{gxt230HandleBack();});
