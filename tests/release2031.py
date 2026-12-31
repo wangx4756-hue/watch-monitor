@@ -11,9 +11,9 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.47\n", raw)
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.47-review/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.47-review/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.48-grok\n", raw)
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.48-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.48-grok/watch-monitor\.user\.js\n", raw)
 names = "gxt2027Noise,gxt2031IsSiteNoise,gxt2031TrackList,gxt2031SiteNoiseStore,previewRoles221,previewDisplayRoles2031,gxt2031IsCollageByDim,isSheetOrDim2031,gxt2029MergeSlots,knownOfficialStills,knownOfficialStillsSpec,jvs2017Resolve,gxt2027Origin,gxt2027AnySite,gxt200PreviewControls,jvs2017MountReady"
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={" + names + "};" + raw[cut:]
@@ -252,7 +252,7 @@ with sync_playwright() as pw:
       return {out, queriedAfter, anySite10: t.gxt2027AnySite("https://www.10musume.com/movies/123026_01/")};
     }""")
     assert t4["anySite10"] == "10musume", t4
-    assert len(t4["out"][0]["srcs"]) == 3 and "caribbeancom.com/moviepages/010124-001/images/l/001.jpg" in t4["out"][0]["srcs"][0], t4
+    assert len(t4["out"][0]["srcs"]) == 6 and "caribbeancom.com/moviepages/010124-001/images/l/001.jpg" in t4["out"][0]["srcs"][0], t4
     assert set(t4["out"][0]["origins"]) == {"Caribbeancom"}, t4
     assert len(t4["out"][1]["srcs"]) == 2 and all("priv1" not in s for s in t4["out"][1]["srcs"]), t4
     assert set(t4["out"][1]["origins"]) == {"1Pondo"}, t4

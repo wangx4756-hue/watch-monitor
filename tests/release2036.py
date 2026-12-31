@@ -10,8 +10,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.47\n", raw)
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.47-review/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.48-grok\n", raw)
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.48-grok/watch-monitor.user.js" in raw
 
 names = "knownOfficialStillsSpec,jvs2017Resolve,jvs2017Code,fb2012AfterDraw,fb2012Normalize,drawPreview,gxt201PreviewData"
 cut = raw.rindex("})();")
@@ -118,7 +118,7 @@ with sync_playwright() as pw:
     assert spec["pon2"] and spec["pon2"]["site"] == "1Pondo" and spec["pon2"]["code"] == "122826_001", spec
     assert spec["car"] and spec["car"]["site"] == "Caribbeancom" and spec["car"]["code"] == "122826-001", spec
     assert spec["car2"] and spec["car2"]["site"] == "Caribbeancom", spec
-    assert spec["prem"] is None, spec
+    assert spec["prem"] and spec["prem"]["site"] == "Caribbeancompr" and spec["prem"]["code"] == "122826_001", spec
     assert spec["paco"] and spec["paco"]["site"] == "Pacopacomama", spec
     assert spec["mus"] and spec["mus"]["site"] == "10musume", spec
     ok("knownOfficialStillsSpec requires explicit studio and never guesses Caribbeancom from a dash")

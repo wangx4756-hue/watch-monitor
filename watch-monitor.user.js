@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.47
+// @version      2.0.48-grok
 // 2.0.47 恢复图片诊断展开，修复统计溢出，补充取图和过滤原因。
 // 2.0.46 自动补图开关和原站优先检查，慢源调度、超时及缓存恢复。
 // 2.0.45 日本区列表补图同步、AVSOX 详情保留原图、合并重复请求。
@@ -94,8 +94,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.47-review/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.47-review/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.48-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.48-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -1190,7 +1190,12 @@
           /^[a-z]{2,10}[-_]\d{3,5}(?:[-_./]|$)/i.test(file))return true;
       }
       if(code.kind==='date'){
-        const studio=item.jvsStudio||jvs2017ItemStudio(item),got=jvs2017Studio(u.hostname+' '+path);
+        const studio=item.jvsStudio||jvs2017ItemStudio(item);
+        let got=jvs2017Studio(u.hostname+' '+path);
+        if(/(?:^|\.)netcdn\.space$/i.test(u.hostname)&&/\/storage\/caribbeancom\//i.test(path)){
+          const cdn=path.match(/\/moviepages\/(\d{6})([_-])(\d{2,3})(?!\d)/i);
+          if(cdn)got=cdn[2]==='_'?'caribbeancompr':'caribbeancom';
+        }
         if(studio&&got&&studio!==got)return true;
       }
     }
@@ -1391,7 +1396,7 @@
       const variants=[code.code];
       if(code.kind==='date'){
         const a=code.key.split(':');
-        variants.push(a[1]+(code.code.includes('_')?'-':'_')+a[2],a[1]+a[2]);
+        variants.push(a[1]+a[2]);
       }else if(code.kind==='fc2')variants.push(code.code.replace('FC2-PPV-','FC2PPV-'));
       else variants.push(code.code.replace(/[-_]/g,''));
       let candidates=[],partial=false;
@@ -12508,14 +12513,18 @@ function paintListTitles(candidates,region){
       let st='';
       if(direct==='caribbeancompr')st='caribbeancompr';
       else if(direct==='caribbeancom'||direct==='1pondo'||direct==='pacopacomama'||direct==='10musume')st=direct;
-      else st=jvs2017Studio(raw);
+      else if(/netcdn\.space/i.test(raw)&&/\/storage\/caribbeancom\//i.test(raw)){
+        // AVSOX serves both Caribbean studios from /storage/caribbeancom/. The folder is not a studio signal.
+        const cdn=raw.match(/\/moviepages\/(\d{6})([_-])(\d{2,3})(?!\d)/i);
+        st=cdn?(cdn[2]==='_'?'caribbeancompr':'caribbeancom'):'';
+      }else st=jvs2017Studio(raw);
       if(!st&&/カリビアン/.test(raw)&&!/プレミアム|premium/i.test(raw))st='caribbeancom';
       if(st==='conflict')return '';
       if(st)found.add(st);
     }
     if(found.size!==1)return '';
     const only=[...found][0];
-    return only==='caribbeancompr'?'':only;
+    return only;
   }
   function knownOfficialHostStudio2036(x){
     const site=String(x?.origin2027||'');
@@ -12567,7 +12576,11 @@ function paintListTitles(candidates,region){
       const dash=pair3[1]+'-'+pair3[3],under=pair3[1]+'_'+pair3[3];
       if(st==='caribbeancom'){
         return {studio:'caribbeancom',site:'Caribbeancom',code:dash,pageUrl:'https://www.caribbeancom.com/moviepages/'+dash+'/index.html',
-          direct:[1,2,3].map(n=>'https://www.caribbeancom.com/moviepages/'+dash+'/images/l/00'+n+'.jpg')};
+          direct:[1,2,3,4,5,6].map(n=>'https://www.caribbeancom.com/moviepages/'+dash+'/images/l/00'+n+'.jpg')};
+      }
+      if(st==='caribbeancompr'){
+        return {studio:'caribbeancompr',site:'Caribbeancompr',code:under,pageUrl:'https://www.caribbeancompr.com/moviepages/'+under+'/index.html',
+          direct:[1,2,3,4,5,6].map(n=>'https://www.caribbeancompr.com/moviepages/'+under+'/images/l/00'+n+'.jpg')};
       }
       if(st==='pacopacomama'){
         return {studio:'pacopacomama',site:'Pacopacomama',code:under,pageUrl:'https://www.pacopacomama.com/movies/'+under+'/',
@@ -12595,17 +12608,24 @@ function paintListTitles(candidates,region){
     if(!spec)return [];
     const mk=src=>({src,type:'sample',url:spec.pageUrl,source:'avsox',original223:true,officialSample224:true,origin2027:spec.site});
     if(spec.direct){
-      const headOk=await new Promise((resolve,reject)=>{
+      const probe=url=>new Promise((resolve,reject)=>{
         if(typeof GM_xmlhttpRequest!=='function')return reject(new Error('no GM_xmlhttpRequest'));
         GM_xmlhttpRequest({
-          method:'HEAD',url:spec.direct[0],timeout:6000,anonymous:true,
+          method:'HEAD',url,timeout:6000,anonymous:true,
           onload:res=>res.status===404?resolve(false):res.status>=200&&res.status<300?resolve(true):reject(new Error('HTTP '+res.status)),
           onerror:()=>reject(new Error('network')),
           onabort:()=>reject(new Error('abort')),
           ontimeout:()=>reject(new Error('timeout'))
         });
       });
-      return headOk?spec.direct.map(mk):[];
+      const checks=await Promise.all(spec.direct.map(url=>probe(url).then(ok=>({ok}),err=>({err}))));
+      if(checks[0]?.err)throw checks[0].err;
+      const kept=[];
+      for(let i=0;i<checks.length;i++){
+        if(checks[i].err)throw checks[i].err;
+        if(checks[i].ok)kept.push(spec.direct[i]);
+      }
+      return kept.map(mk);
     }
     if(!spec.galleryJson)return [];
     const text=await new Promise((resolve,reject)=>{
