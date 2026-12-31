@@ -31,7 +31,7 @@ await test('lookups return slot 1 without awaiting four-slot enrichment',()=>{
 await test('cold lookup returns official cover before slow collage finishes',async()=>{
   const block=take('  // 2.0.20: first paint returns slot 1 only.','  async function fb2019PreferOfficial')+'\n'+take('  async function fb2019PreferOfficial','  function fb2015Shown');
   const lookup=take('  async function fb2012Lookup','  function fb2012Eligible');
-  let collageCalls=0, release;
+  let collageCalls=0, release, enabled=true;
   const gate=new Promise(r=>release=r);
   const official={src:'https://t1.jacquieetmicheltv.net/media/cover.jpg',fallback2012:true,fb2016Source:'official',link:'https://www.jacquieetmicheltv.net/fr/content/abc/x'};
   const store=new Map();
@@ -52,6 +52,7 @@ await test('cold lookup returns official cover before slow collage finishes',asy
     fb2016OffWaiting:[],
     window:{innerHeight:800},
     fb2012Eligible:()=>true,
+    gxt2029CanAutoBackfill:()=>enabled,
     gxt200PreviewList:x=>x,
     gxt201PreviewIdentity:()=> '1337x:1',
     gxt201PreviewData:()=>({preferred:''}),
@@ -74,6 +75,9 @@ await test('cold lookup returns official cover before slow collage finishes',asy
   assert.equal(collageCalls,0,'collage started before first image returned');
   assert(dt<800);
   store.clear();
+  enabled=false;
+  assert.equal((await ctx.fb2012Lookup(item)).length,0);
+  enabled=true;
   const second=await Promise.race([
     ctx.fb2012Lookup(item),
     new Promise((_,rej)=>setTimeout(()=>rej(new Error('lookup blocked')),800))
