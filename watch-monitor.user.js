@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.54-grok
+// @version      2.0.55-grok
+// 2.0.55-grok 三站视觉统一（以 AVSOX 16px/1.45 为基准）：Sukebei 列表页修正 width=480px 视口并把标题调回 16px，1337x 列表标题 17px 做英文视觉补偿；标题配色统一为蓝＝核心标识（日系/Sukebei 完整番号、1337x 女优名）、绿＝日期、红＝分辨率，1337x 厂牌回到深色正文。
 // 2.0.54-grok 列表体验统一按 1337x 紧凑纯列表：默认列表、去掉 Sukebei 页内分批和自动预览横条、Sukebei 顶部浏览来源/去重/预处理本页、列表态不显示多余含磁力、显示图下无图卡片收紧、返回按钮贴在导航上方；修复 FC2 补图把残留拼图地址当成 JAVStore 结果而跳过后续来源，以及续查完成后残留异常中断。
 // 2.0.53-grok Sukebei FC2 按编号先去重再分批（+++ offkab 优先，合并 N 条可展开）、FC2 补种同档优先 +++、Sukebei FC2 图片质量把关、去掉列表标题焦点黑框、入口网址自动清理误粘引号。
 // 2.0.52-grok 仅修 Sukebei：列表标题统一为普通深色文字并保留「详情页」入口、修正分批隐藏被列表样式覆盖、同一行只保留一套图片区/按钮条/状态胶囊、/view/ 详情页手机自适应排版。
@@ -99,8 +100,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.54-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.54-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.55-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.55-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -19352,6 +19353,9 @@ function paintListTitles(candidates,region){
       ranges.push({start:pos,end:pos+part.text.length,kind:part.kind,person,inferred:!!part.inferred});pos+=part.text.length;
     }
     const colors={person:'var(--wm-person1)',series:'var(--wm-series)',date:'var(--wm-date)',res:'var(--wm-res)'};
+    // 2.0.55: 1337x list titles use one grammar: blue performer, neutral studio/series, green date, red resolution.
+    const gxt2055EnList=region==='en'&&isEnSite()&&!/^\/torrent\//i.test(location.pathname)&&!anchor.closest?.('#gxt-root');
+    if(gxt2055EnList){colors.person='var(--wm-series)';colors.series='var(--gxt-ui-ink)';}
     for(const n of nodes){
       const parts=ranges.filter(r=>r.start<n.end&&r.end>n.start);
       if(!parts.some(r=>r.kind))continue;
@@ -19361,7 +19365,7 @@ function paintListTitles(candidates,region){
         if(!r.kind){fragment.appendChild(document.createTextNode(value));continue;}
         const span=document.createElement('span');span.className='gxt-title-'+r.kind;span.textContent=value;
         if(r.inferred)span.setAttribute('title',r.kind==='person'?'按标题格式推断的姓名':'按标题格式推断的系列');
-        span.style.setProperty('color',r.person?r.person<=3?'var(--wm-person'+r.person+')':'inherit':colors[r.kind],'important');
+        span.style.setProperty('color',r.person?(gxt2055EnList?colors.person:r.person<=3?'var(--wm-person'+r.person+')':'inherit'):colors[r.kind],'important');
         if(r.kind==='date'){
           span.style.setProperty('font','inherit','important');
           span.style.setProperty('font-size','var(--gxt252-title-size,inherit)','important');
@@ -19375,6 +19379,78 @@ function paintListTitles(candidates,region){
       }
       n.node.replaceWith(fragment);
     }
+    if(region==='jp'||isSukebeiSite())gxt2055HighlightLeadingCode(anchor);
+  }
+  // 2.0.55: JP / Sukebei list titles mark the whole leading code (FC2-PPV-4894083, SSIS-123, 123126-001) in blue.
+  function gxt2055HighlightLeadingCode(anchor){
+    try{
+      if(!anchor||anchor.querySelector?.('.gxt-title-code'))return;
+      if(anchor.closest?.('#gxt-root'))return;
+      const path=location.pathname;
+      if(isSukebeiSite()){if(/^\/view\//i.test(path))return;}
+      else if(isJpSite()){if(/^\/v\//i.test(path))return;}
+      else if(isAvsoxSite()||isJvs2017Site()){if(/\/movies?\/[a-z0-9_-]+\/?$/i.test(path)&&!anchor.closest?.('#gxt-avsox-plain,#gxt-avsox-own'))return;}
+      else if(!anchor.closest?.('#gxt-avsox-plain,#gxt-avsox-own'))return;
+      const walker=document.createTreeWalker(anchor,NodeFilter.SHOW_TEXT);
+      const nodes=[];let all='';
+      for(let t=walker.nextNode();t;t=walker.nextNode()){
+        if(t.parentElement?.closest?.('.gxt-sukebei-date,.gxt-avsox-date,.gxt-title-date'))continue;
+        const v=t.nodeValue||'';
+        nodes.push({node:t,start:all.length,end:all.length+v.length});all+=v;
+      }
+      const m=all.match(/^\s*(?:(?:\+{1,3}|\[[^\]]{0,40}\]|【[^】]{0,40}】|\([^)]{0,40}\))\s*)*(FC2[-_ ]?PPV[-_ ]?\d{3,10}|\d{6}[-_]\d{2,4}|[A-Za-z]{1,12}[-_]\d{2,6}[A-Za-z]?)(?![A-Za-z0-9])/i);
+      if(!m)return;
+      const start=m.index+m[0].length-m[1].length,end=start+m[1].length;
+      // Split boundary text nodes so the code range starts and ends on node edges.
+      for(const n of nodes){
+        for(const cut of [start,end]){
+          if(cut>n.start&&cut<n.end){
+            const tail=n.node.splitText(cut-n.start);
+            const left={node:n.node,start:n.start,end:cut};
+            const right={node:tail,start:cut,end:n.end};
+            nodes.splice(nodes.indexOf(n),1,left,right);
+            break;
+          }
+        }
+      }
+      // Re-split pass for a node that contains both boundaries.
+      for(let i=0;i<nodes.length;i++){
+        const n=nodes[i];
+        for(const cut of [start,end]){
+          if(cut>n.start&&cut<n.end){
+            const tail=n.node.splitText(cut-n.start);
+            nodes.splice(i,1,{node:n.node,start:n.start,end:cut},{node:tail,start:cut,end:n.end});
+            i--;break;
+          }
+        }
+      }
+      const inside=nodes.filter(n=>n.start>=start&&n.end<=end&&n.end>n.start);
+      if(!inside.length)return;
+      const tops=[];
+      for(const n of inside){
+        let top=n.node;
+        while(top.parentNode&&top.parentNode!==anchor)top=top.parentNode;
+        if(top.parentNode!==anchor)return;
+        // A wrapper element that also holds text outside the code must not be swallowed whole.
+        if(top.nodeType===1){
+          const inner=[];
+          const w=document.createTreeWalker(top,NodeFilter.SHOW_TEXT);
+          for(let t=w.nextNode();t;t=w.nextNode())inner.push(t);
+          if(inner.some(t=>!inside.some(n=>n.node===t)))return;
+        }
+        if(!tops.includes(top))tops.push(top);
+      }
+      // Only wrap when the covered top-level nodes are contiguous siblings.
+      const kids=[...anchor.childNodes];
+      const a=kids.indexOf(tops[0]),b=kids.indexOf(tops[tops.length-1]);
+      if(a<0||b<a||b-a+1!==tops.length)return;
+      const span=document.createElement('span');
+      span.className='gxt-title-code';
+      span.style.setProperty('color','var(--wm-series)','important');
+      span.style.setProperty('font-weight','700','important');
+      anchor.insertBefore(span,tops[0]);
+      for(const top of tops)span.appendChild(top);
+    }catch{}
   }
   function rowSeedCount(row){
     const cell=row?.querySelector?.('td.seeds');
@@ -23209,13 +23285,20 @@ function paintListTitles(candidates,region){
       }
     }
   }
+  function gxt2055SukebeiListViewport(){
+    if(!isSukebeiListPage())return;
+    // 2.0.55: Sukebei ships <meta viewport content="width=480px">, which shrinks phones to ~81% on list pages too.
+    for(const meta of document.querySelectorAll('meta[name="viewport" i]')){
+      if(/width\s*=\s*\d{3,}px/i.test(meta.content||''))meta.content='width=device-width, initial-scale=1, viewport-fit=cover';
+    }
+  }
   function gxt2052SukebeiListStyle(){
     if(!isSukebeiListPage()||document.getElementById('gxt-sukebei-align-style'))return;
     const style=document.createElement('style');style.id='gxt-sukebei-align-style';
     style.textContent=`
       html body table.torrent-list tbody>tr>td:nth-child(2) a:is([href*="/view/"],[data-gxt-href*="/view/"],.gxt-readable-title):not(.comments):not([href*="#comments"]),
       html body table.torrent-list tbody>tr>td:nth-child(2) a:is([href*="/view/"],[data-gxt-href*="/view/"],.gxt-readable-title):not(.comments):visited{
-        color:#172033!important;text-decoration:none!important;text-decoration-line:none!important;font-weight:700!important;font-size:15px!important;line-height:1.45!important;cursor:text!important;
+        color:#172033!important;text-decoration:none!important;text-decoration-line:none!important;font-weight:700!important;font-size:16px!important;line-height:1.45!important;cursor:text!important;
         white-space:normal!important;overflow-wrap:anywhere!important;word-break:break-word!important;
       }
       html body table.torrent-list tbody>tr>td:nth-child(2) a:is([href*="/view/"],[data-gxt-href*="/view/"],.gxt-readable-title):not(.comments) :is(span,b,strong,font){text-decoration:none!important}
@@ -23269,6 +23352,7 @@ function paintListTitles(candidates,region){
     try{
       if(gxt2052SukebeiDetailPage()){gxt2052SukebeiDetailStyle();return;}
       if(isSukebeiListPage()){
+        gxt2055SukebeiListViewport();
         gxt2052SukebeiListStyle();
         gxt2052SukebeiPlainTitles();
         for(const tr of document.querySelectorAll('table.torrent-list tbody tr'))gxt2052SukebeiSingleMedia(tr);
@@ -24558,6 +24642,13 @@ html.gxt-ui-219 #gxt-root .gxt-name-row .gxt-item-title[data-key^="en_series::"]
 html.gxt-ui-219 #gxt-root .gxt-name-row .gxt-item-title[data-key^="jp_series::"]{color:var(--wm-series)!important}
 html.gxt-ui-219 #gxt-root .gxt-name-row .gxt-item-title[data-key^="en_actress::"],
 html.gxt-ui-219 #gxt-root .gxt-name-row .gxt-item-title[data-key^="jp_actress::"]{color:var(--wm-person1)!important}
+/* 2.0.55: 1337x list titles 17px (+1px optical compensation for Latin text vs 16px CJK). */
+html.gxt-ui-219.gxt-ui-219.gxt-list-mode table.table-list td.coll-1>a:is([href*="/torrent/"],[data-gxt-href*="/torrent/"]),
+html.gxt-ui-219.gxt-ui-219.gxt-list-mode table.table-list td.name>a:is([href*="/torrent/"],[data-gxt-href*="/torrent/"]){
+  --gxt252-title-size:17px;
+  font-size:17px!important;line-height:1.45!important;
+}
+html.gxt-ui-219.gxt-ui-219 .gxt-title-code{color:var(--wm-series)!important;background:none!important;font-weight:700!important}
 html.gxt-ui-219.gxt-ui-219 .gxt-title-series{color:var(--wm-series)!important;background:none!important;font-weight:700!important}
 html.gxt-ui-219.gxt-ui-219 .gxt-title-person{color:var(--wm-person1)!important;background:none!important;font-weight:700!important}
 html.gxt-ui-219.gxt-ui-219 :is(.gxt-title-date,.gxt-avsox-date,.gxt-sukebei-date){color:var(--wm-date)!important;background:none!important;font:inherit!important;font-size:inherit!important;line-height:inherit!important;vertical-align:baseline!important}
