@@ -7,8 +7,8 @@ SCRIPT_PATH = os.path.join(ROOT, "watch-monitor.user.js")
 raw = open(SCRIPT_PATH, "r", encoding="utf-8").read()
 
 assert "// @name         1337x & JAVDB 本地新种监控导航" in raw
-assert re.search(r"// @version\s+2\.0\.60-grok\n", raw), "@version must be 2.0.60-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.60-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.61-grok\n", raw), "@version must be 2.0.61-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.61-grok/watch-monitor.user.js" in raw
 assert "// @connect      blogjav.net" not in raw, "@connect blogjav.net must be removed"
 
 cut = raw.rindex("})();")
@@ -174,14 +174,14 @@ with sync_playwright() as p:
         }))
       };
     }""")
-    assert f6["backupUrl"] == "https://sukebei.nyaa.si/?q=fc2&f=0&c=2_2", f6
+    assert f6["backupUrl"] == "https://sukebei.nyaa.si/?q=fc2&f=0&c=0_0", f6
     assert f6["isFc2Query"] is True, f6
     by_href = {r["href"]: r for r in f6["rows"]}
     assert by_href["/view/9001"]["noiseHidden"] is None and by_href["/view/9001"]["display"] != "none", by_href
     assert by_href["/view/9002"]["noiseHidden"] is None and by_href["/view/9002"]["display"] != "none", by_href
     assert by_href["/view/9003"]["noiseHidden"] == "1" and by_href["/view/9003"]["display"] == "none", by_href
     assert by_href["/view/9004"]["noiseHidden"] == "1" and by_href["/view/9004"]["display"] == "none", by_href
-    ok("Fix 6: FC2_BACKUP_URL uses c=2_2 and q=fc2 hides non-FC2 junk rows while keeping valid FC2 rows")
+    ok("Fix 6: FC2_BACKUP_URL uses c=0_0 and q=fc2 hides non-FC2 junk rows while keeping valid FC2 rows")
 
     # --- Fix 5: Bottom floating bar middle button is 返回, no separate floating #gxt233-back ---
     f5 = page.evaluate("""() => {
@@ -490,4 +490,4 @@ with sync_playwright() as p:
 
     browser.close()
 
-print("ALL 2.0.60-grok CHECKS PASSED")
+print("ALL 2.0.61-grok CHECKS PASSED")

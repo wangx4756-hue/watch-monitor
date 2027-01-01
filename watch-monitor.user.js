@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.60-grok
+// @version      2.0.61-grok
+// 2.0.61-grok 修复安卓火狐预览图空白；Sukebei FC2 入口恢复 c=0_0 并保留杂种过滤；列表顶部新增仅当前页有效的「本页补图」开关。
 // 2.0.60-grok 7 项稳定性与体验修复：根治 gxt2027Paint 隐藏死锁及列表样式导致的「有按钮无图」；无可见图卡片强制收折为单行紧凑条；Sukebei 死原图仅试一轮后即排入限并发补图队列不再死循环；彻底砍掉 Blogjav 请求与误报；底栏中间「单图」换成「返回」并移除独立悬浮返回键；Sukebei FC2 默认切至真人视频分类并过滤杂种；1337x 与 Sukebei 抓图队列支持呼吸式「正在抓图…」提示与 1337x 单路错峰流水线预读。
 // 2.0.59-grok 3 项功能修复：加勒比/加勒比PR 串图封口（补全 PR 厂牌识别、强制 -/_ 分隔符硬校验、日期缓存键区分 -/_，并兼容无 PPV 的 FC2 番号提取）；Sukebei 抓图队列放开 10 条上限至整页；日区固定入口放行跨站 Sukebei 地址、HEYZO 默认直达 Sukebei 并接入 Sukebei 同编号去重、自动补图与官网直链封面/样图（404 优雅回退）。
 // 2.0.58-grok 短图集自动续补：1337x 非 JetM 原站不足 4 个有效图槽时首次加载继续原位补缺；日区缓存仅有封面和拼图、中间单图不足时不再因「缓存含拼图地址」停手，AVSOX 缺中间单图的预览缓存会重新读取原站样图。
@@ -105,8 +106,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.60-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.60-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.61-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.61-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -2130,7 +2131,7 @@
   const isFc2 = e => /fc2/i.test(e.name);
   const isHeyzo = e => /^heyzo$/i.test(String(e?.name||'').trim())||/^heyzo$/i.test(String(e?.keyword||'').trim());
   const FC2_URL = 'https://fc2db.com/new';
-  const FC2_BACKUP_URL = 'https://sukebei.nyaa.si/?q=fc2&f=0&c=2_2';
+  const FC2_BACKUP_URL = 'https://sukebei.nyaa.si/?q=fc2&f=0&c=0_0';
   const HEYZO_SUKEBEI_URL = 'https://sukebei.nyaa.si/?f=0&c=0_0&q=HEYZO';
   const SUKEBEI_TEMPLATE = 'https://sukebei.nyaa.si/?q={keyword}&f=0&c=0_0&s=id&o=desc';
   const LIST_ENTRY_DEFAULTS={
@@ -3493,9 +3494,12 @@
     const w=gxt2029FindWatch(item,state);
     return (w?.imageStrategy==='origin-only'||w?.imageStrategy==='backfill-first')?w.imageStrategy:'origin-first';
   }
+  let gxt2061PageBackfill=null;
   function gxt2029CanAutoBackfill(item){
     if(item?.detailOnly245)return false;
     if(item?.retry238&&jobs238.get(gxt201PreviewIdentity(item))?.manual)return true;
+    if(gxt2061PageBackfill===true)return true;
+    if(gxt2061PageBackfill===false)return false;
     try{
       const st=loadState();
       if(st?.autoBackfill===false)return false;
@@ -4833,7 +4837,7 @@
         toggleAvsoxPlainRow(plainRow);
         return;
       }
-      if(t.closest('button,a.gxt-115-link,[data-row-action],input,textarea,select,#gxt-title-mode,#gxt-fab,#gxt-native-toolbar,#gxt-avsox-plain-toggle,#gxt-avsox-back'))return;
+      if(t.closest('button,.gxt-preview-open,a.gxt-115-link,[data-row-action],input,textarea,select,#gxt-title-mode,#gxt-fab,#gxt-native-toolbar,#gxt-avsox-plain-toggle,#gxt-avsox-back'))return;
       if(t.closest('[data-gxt-row-tools]')&&!t.closest('img,.gxt-preview-gallery,.poster,.gxt-cover'))return;
       if(t.closest('#gxt-root')||onDetailDocument())return;
       if(isBt4gSite()||isBtsowSite())return;
@@ -8229,6 +8233,7 @@
       if(row.hasAttribute('data-gxt-res-hidden')||row.hasAttribute('data-gxt-fc2-dedup-hidden'))continue;const entry=gxt242Entry(row,{source:id.source,fullId:id.id,url,title:String(current?.title?.dataset.gxtOriginalTitle||current?.title?.textContent||c.title||'').replace(/\s+/g,' ').trim().slice(0,180)},state,rowMagnet(row),prefs);if(entry)entries.push(entry);}
     const first=entries[0]?.row;
     gxt242Attach(entries,first?.closest('table,.movie-list')||first);
+    try{if(isSukebeiSite()&&previewSession)gxt2061MountPageBackfill(previewSession);}catch{}
   }
   function gxt242AttachNav(state){
     if(root?.style.display!=='flex'||!bodyEl)return;
@@ -22111,7 +22116,14 @@ function paintListTitles(candidates,region){
   }
   function fb2012Usable(images){return (images||[]).filter(x=>x&&!x.buried&&previewSafeUrl(x.src,location.href));}
   // 列表行：原图缺失 / 加载失败 / 显示为占位图时，换用备用源图片重画一次。
+  const gxt2061WestActive=new WeakMap(),gxt2061WestSkipped=new WeakSet();
   async function fb2012AfterDraw(item,images,outcome,revision,signal=null){
+    if(!item||typeof item!=='object')return gxt2061WestAfterDraw(item,images,outcome,revision,signal);
+    gxt2061WestActive.set(item,(gxt2061WestActive.get(item)||0)+1);
+    try{return await gxt2061WestAfterDraw(item,images,outcome,revision,signal);}
+    finally{const n=(gxt2061WestActive.get(item)||1)-1;if(n)gxt2061WestActive.set(item,n);else gxt2061WestActive.delete(item);}
+  }
+  async function gxt2061WestAfterDraw(item,images,outcome,revision,signal=null){
     try{
       if(!fb2012Eligible(item)||signal?.aborted)return outcome;
       if(!['shown','fallback','failed','unmatched'].includes(outcome))return outcome;
@@ -22172,6 +22184,7 @@ function paintListTitles(candidates,region){
       }
       if(!forceJetM2037&&!missing&&!tiny&&outcome!=='failed'&&outcome!=='unmatched'&&!needPartial&&!needSheetOnly){if(typeof gxt2027SetStatus==='function'&&!(images||[]).some(x=>x?.fallback2012))gxt2027SetStatus(item,'');return outcome;}
       if(typeof gxt2029CanAutoBackfill==='function'&&!gxt2029CanAutoBackfill(item)){
+        gxt2061WestSkipped.add(item);
         if(missing||outcome==='unmatched')gxt2029SetSlotState(item,0,'原站缺图','已关闭自动补图');
         else if(tiny||outcome==='failed')gxt2029SetSlotState(item,0,'图片加载失败','已关闭自动补图');
         return outcome;
@@ -22746,7 +22759,7 @@ function paintListTitles(candidates,region){
             if(sc<bestSc){bestSc=sc;best=i;if(sc===0)break;}
           }
           const job=gxt2060SukebeiBfQueue.splice(best,1)[0];
-          if(!job?.item?.cell?.isConnected||job.signal?.aborted)continue;
+          if(!job?.item?.cell?.isConnected||job.signal?.aborted){if(job?.item)gxt2061SukebeiSkipped.add(job.item.key||job.item.url||'');continue;}
           try{await watch238(job.item,sukebeiFc2Backfill(job.item,job.originImages,job.revision,job.signal));}catch{}
         }
       }finally{gxt2060SukebeiBfRunning=false;}
@@ -22812,7 +22825,8 @@ function paintListTitles(candidates,region){
     const gallery=document.createElement('div');gallery.className='gxt-preview-gallery';
     gallery.setAttribute('data-gxt-inline-preview',item.id);gallery.dataset.gxtLoadState='pending';
     const label=document.createElement('div');label.className='gxt-preview-label';label.textContent='图片加载中…';gallery.appendChild(label);
-    const button=document.createElement('button');button.type='button';button.className='gxt-preview-open';button.setAttribute('aria-label','查看原图');
+    const button=document.createElement('div');button.setAttribute('role','button');button.tabIndex=0;button.className='gxt-preview-open';button.setAttribute('aria-label','查看原图');
+    button.addEventListener('keydown',e=>{if(e.target!==button)return;if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();e.stopPropagation();if(!e.repeat)button.click();}});
     let activePreview={src:url,link};button.addEventListener('click',()=>{const full=imagetwistFullUrl(activePreview.src)||imagetwistFullUrl(activePreview.link)||'';openUrl(full?(imageProxyUrl(full)||full):(activePreview.link||activePreview.src));});
     const img=document.createElement('img');img.alt='全片预览';img.className='gxt-row-pic';img.decoding='async';img.referrerPolicy=(images||[]).some(x=>x?.fallback2012)?'no-referrer':'strict-origin-when-cross-origin';
     button.appendChild(img);gallery.appendChild(button);cell.appendChild(gallery);moveRowToolsLast(cell);arrangeNativeLayout(cell,item.title);
@@ -22898,8 +22912,152 @@ function paintListTitles(candidates,region){
     try{park115(item.cell);}catch{}
     return loaded.fallback?'fallback':'shown';
   }
+  // 2.0.61-grok: temporary list-page backfill override; never persisted.
+  const gxt2061SukebeiSkipped=new Set();
+  let gxt2061WestQueue=[],gxt2061WestRunning=false;
+  function gxt2061EffectiveBackfill(){
+    if(gxt2061PageBackfill!==null)return gxt2061PageBackfill;
+    try{
+      const st=loadState();
+      return st?.autoBackfill!==false&&st?.[isSukebeiSite()?'autoBackfillJp':'autoBackfillEn']!==false;
+    }catch{return false;}
+  }
+  function gxt2061RowAvailable(item){
+    const row=item?.row||item?.cell;
+    if(!row?.isConnected||!item.cell?.isConnected||!previewItemCurrent(item))return false;
+    if(row.closest('[data-gxt-batch-hidden="1"],[data-gxt-res-hidden="1"],[data-gxt-fc2-dedup-hidden="1"],[data-gxt-fc2-noise-hidden="1"]'))return false;
+    return row.getClientRects().length>0;
+  }
+  function gxt2061CachedImages(item){
+    const bar=item.cell?.querySelector('[data-gxt200-preview-controls]');
+    const cached=gxt201PreviewData(item);
+    const images=bar?.images222?.length?bar.images222:(cached.images||[]);
+    return {images:[...images],manual:!!(cached.preferred||item.manualImages244)};
+  }
+  function gxt2061BackfillWestItem(item){
+    if(!gxt2061RowAvailable(item)||!fb2012Eligible(item)||gxt2061WestActive.has(item))return null;
+    const gallery=item.cell.querySelector('[data-gxt-inline-preview]');
+    if(gallery?.dataset.gxtLoadState==='pending')return null;
+    const id=gxt201PreviewIdentity(item);
+    if(id&&jobs238.has(id))return null;
+    const {images,manual}=gxt2061CachedImages(item);
+    if(manual)return null;
+    const state=gallery?.dataset.gxtLoadState;
+    const outcome=state==='loaded'?'shown':state==='fallback'?'fallback':state==='failed'?'failed':gallery?'failed':'unmatched';
+    const usable=fb2012Usable(images);
+    const valid=previewRoles221(usable,item).filter(i=>i>=0).length;
+    const img=gallery?.querySelector('img');
+    if(!jetTitle243(item)&&usable.length&&outcome!=='failed'&&outcome!=='unmatched'&&valid>=4&&!fb2012TinyImage(img))return null;
+    if(images.some(x=>x?.fallback2012)&&valid>=4&&outcome!=='failed')return null;
+    gxt2061WestSkipped.delete(item);
+    return watch238(item,fb2012AfterDraw(item,images,outcome,previewRules('en').revision,null));
+  }
+  function gxt2061StartPageBackfill(){
+    const s=previewSession;
+    if(!s||s.stopped)return;
+    const vh=window.innerHeight||800;
+    const score=item=>{const r=(item.row||item.cell).getBoundingClientRect();return r.bottom>0&&r.top<vh?Math.max(0,r.top):1e6+Math.abs(r.top);};
+    const candidates=[];
+    for(let i=0;i<s.items.length;i++){
+      const item=s.items[i];
+      try{
+        if(!gxt2061RowAvailable(item))continue;
+        // Unprocessed rows will use the new page setting when the normal queue reaches them.
+        if(i>=s.index){
+          if(!(i===s.index&&gxt2061WestSkipped.has(item)))continue;
+        }
+        candidates.push(item);
+      }catch{}
+    }
+    candidates.sort((a,b)=>score(a)-score(b));
+    if(isSukebeiSite()){
+      for(const item of candidates){
+        try{
+          if(!isSukebeiFc2Item(item))continue;
+          const k=item.key||item.url||'';
+          if(!k||gxt2060SukebeiBfQueue.some(j=>(j.item?.key||j.item?.url||'')===k))continue;
+          const id=gxt201PreviewIdentity(item);
+          if(id&&jobs238.has(id))continue;
+          const gallery=item.cell.querySelector('[data-gxt-inline-preview]');
+          if(gallery?.dataset.gxtLoadState==='pending')continue;
+          const {images,manual}=gxt2061CachedImages(item);
+          if(manual)continue;
+          if(gxt2060BackfillDone.has(k)&&!gxt2061SukebeiSkipped.has(k))continue;
+          if(gxt2061SukebeiSkipped.has(k)){
+            gxt2061SukebeiSkipped.delete(k);
+            gxt2060BackfillDone.delete(k);
+            const prev=jvs2017Rows.get(item.cell);
+            if(prev?.settled246)jvs2017Rows.delete(item.cell);
+          }
+          gxt2060EnqueueSukebeiBackfill(item,images,previewRules('sukebei').revision,null);
+        }catch{}
+      }
+      return;
+    }
+    if(!isEnSite())return;
+    for(const item of candidates)if(!gxt2061WestQueue.includes(item))gxt2061WestQueue.push(item);
+    if(gxt2061WestRunning||!gxt2061WestQueue.length)return;
+    gxt2061WestRunning=true;
+    void (async()=>{
+      try{
+        while(gxt2061WestQueue.length){
+          if(!gxt2061EffectiveBackfill()){gxt2061WestQueue=[];break;}
+          const item=gxt2061WestQueue.shift();
+          try{const job=gxt2061BackfillWestItem(item);if(job)await job;}catch{}
+        }
+      }finally{gxt2061WestRunning=false;}
+    })();
+  }
+  function gxt2061SyncBackfillButton(button){
+    const on=gxt2061EffectiveBackfill();
+    const text=on?'本页补图：开':'本页补图：关';
+    if(button.textContent!==text)button.textContent=text;
+    if(button.getAttribute('aria-pressed')!==String(on)){
+      button.setAttribute('aria-pressed',String(on));
+      button.style.setProperty('background',on?'#6ee2b5':'#fff','important');
+      button.style.setProperty('color',on?'#14543c':'#475569','important');
+      button.style.setProperty('border-color',on?'#34b98a':'#cbd5e1','important');
+    }
+  }
+  function gxt2061MountPageBackfill(s=previewSession){
+    if(!s||s.stopped||document===undefined)return;
+    let host=null;
+    if(isSukebeiSite()){
+      if(!isSukebeiListPage())return;
+      const table=document.querySelector('table.torrent-list');
+      if(!table?.parentElement)return;
+      host=table.parentElement.querySelector(':scope > [data-gxt242-preprocess]')||table.parentElement.querySelector(':scope > #gxt-227-browse');
+      let fallback=document.getElementById('gxt2061-page-backfill-bar');
+      if(host){if(fallback){const existing=fallback.querySelector('[data-gxt-page-backfill]');if(existing)host.append(existing);fallback.remove();}}
+      else{
+        if(!fallback){fallback=document.createElement('div');fallback.id='gxt2061-page-backfill-bar';fallback.style.cssText='display:flex;align-items:center;margin:6px 8px';table.before(fallback);}
+        host=fallback;
+      }
+    }else if(isEnSite()){
+      host=s.status?.closest('.gxt-preview-toolbar')||null;
+    }
+    if(!host)return;
+    let button=host.querySelector(':scope > [data-gxt-page-backfill]');
+    if(!button){
+      button=document.createElement('button');button.type='button';
+      button.setAttribute('data-gxt-page-backfill','1');
+      button.title='仅对当前页生效，不改变设置中的自动补图开关';
+      button.style.cssText='flex:0 0 auto;border:1px solid #cbd5e1;border-radius:8px;padding:5px 10px;font:600 13px system-ui,sans-serif;cursor:pointer;white-space:nowrap';
+      button.addEventListener('click',e=>{
+        e.preventDefault();e.stopPropagation();
+        gxt2061PageBackfill=!gxt2061EffectiveBackfill();
+        if(!gxt2061PageBackfill)gxt2061WestQueue=[];
+        for(const b of document.querySelectorAll('[data-gxt-page-backfill]'))gxt2061SyncBackfillButton(b);
+        toast(gxt2061PageBackfill?'本页自动补图已开启（仅当前页有效）':'本页自动补图已关闭（仅当前页有效）');
+        if(gxt2061PageBackfill){try{gxt2061StartPageBackfill();}catch(err){console.warn('[gxt] page backfill',err);}}
+      });
+      host.append(button);
+    }
+    gxt2061SyncBackfillButton(button);
+  }
   function previewStatus(s,message=''){
     if(!s||s.stopped)return;
+    try{if(isEnSite()||isSukebeiSite()){const b=document.querySelector('[data-gxt-page-backfill]');if(b)gxt2061SyncBackfillButton(b);}}catch{}
     const stage=s.paused?(s.reason||'已暂停'):s.index>=s.items.length?(s.unmatched||s.originalOnly||s.fallbackShown||s.imageFailed||s.networkErrors||s.skippedRows?'完成（有未完整显示项）':'已完成'):message||'准备加载';
     const statusText='自动预览 '+s.index+'/'+s.items.length+' · '+stage+' · 已加载图片 '+s.shown+(s.fallbackShown?' · 备用缩略图 '+s.fallbackShown:'')+(s.originalOnly?' · 仅原封面 '+s.originalOnly:'')+(s.unmatched?' · 无可用图片 '+s.unmatched:'')+(s.imageFailed?' · 图片未加载 '+s.imageFailed:'')+(s.networkErrors?' · 读取失败 '+s.networkErrors:'')+(s.skippedRows?' · 已离开页面的项目 '+s.skippedRows:'');
     const waitingForPage=s.paused&&s.reason==='等待当前显示批次';
@@ -23179,12 +23337,14 @@ function paintListTitles(candidates,region){
   }
   async function sukebeiFc2Backfill(item,originImages,revision,signal){
     if(!isSukebeiFc2Item(item)||!item.cell?.isConnected||signal?.aborted)return 'skipped';
-    if(typeof gxt2029CanAutoBackfill==='function'&&!gxt2029CanAutoBackfill(item))return 'skipped';
+    if(typeof gxt2029CanAutoBackfill==='function'&&!gxt2029CanAutoBackfill(item)){gxt2061SukebeiSkipped.add(item.key||item.url||'');return 'skipped';}
+    gxt2061SukebeiSkipped.delete(item.key||item.url||'');
     const fc2=jvs2017Code(String(item.code||item.title?.textContent||item.title||''));
     if(!fc2||!(fc2.kind==='fc2'||(fc2.kind==='std'&&fc2.key.startsWith('std:heyzo:'))))return 'skipped';
     const enriched={...item,source:'sukebei',code:fc2.code,hasSheet238:false,missingStills224:2,stillKeys225:(originImages||[]).map(x=>avsoxImageKey(x?.src||''))};
     if(typeof gxt2027SetStatus==='function')gxt2027SetStatus(enriched,'running');
     const result=await jvs2017Request(item.cell,enriched,true);
+    if(gxt2061PageBackfill===false)gxt2061SukebeiSkipped.add(item.key||item.url||'');
     if(!item.cell?.isConnected||signal?.aborted)return 'cancelled';
     if(typeof gxt2027SetStatus==='function'){
       gxt2027MarkProvider(result,enriched,originImages||[]);
@@ -23559,6 +23719,7 @@ function paintListTitles(candidates,region){
     const tip=document.createElement('span');tip.textContent='图片不对？可在当前条目校准';tip.style.fontSize='12px';
     bar.append(status,toggle,verify,tip);table.before(bar);
     const s=previewSession={items,index:0,shown:0,unmatched:0,failures:0,running:false,paused:false,stopped:false,reason:'',verifyUrl:'',status,toggle,verify,observer:previewObserver,homepage:/^\/(?:index\.php)?$/i.test(location.pathname)};
+    try{gxt2061MountPageBackfill(s);}catch{}
     toggle.addEventListener('click',()=>{
       if(s.paused){s.paused=false;s.reason='';s.verifyUrl='';s.failures=0;previewStatus(s);void runPreviewQueue(s);}
       else {s.paused=true;s.reason='手动暂停';s.imageAbort?.abort();previewStatus(s);}
@@ -23870,6 +24031,7 @@ function paintListTitles(candidates,region){
     if(browse&&browse.parentElement===parent)parent.insertBefore(browse,table);
     if(dedupe)parent.insertBefore(dedupe,table);
     if(realPre&&realPre.parentElement===parent)parent.insertBefore(realPre,table);
+    try{if(previewSession)gxt2061MountPageBackfill(previewSession);}catch{}
   }
 
   function initSukebeiPreviews(){
@@ -23942,6 +24104,7 @@ function paintListTitles(candidates,region){
         gxt2060MountQueuePending(item.cell);
       }
     }
+    try{gxt2061MountPageBackfill(s);}catch{}
     previewStatus(s);void runPreviewQueue(s);
   }
 
@@ -25376,6 +25539,26 @@ html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls][data-gxt-co
 }
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls][data-gxt-compact-empty="1"] > [data-supplement244]{
   margin:0!important;
+}
+
+/* 2.0.61-grok: keep loaded preview images visible on Android Firefox */
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 .gxt-preview-open.gxt-preview-open:not([hidden]):not(:where(:is([data-gxt-load-state="failed"],[data-gxt-no-image="1"]) *)){
+  display:block!important;width:100%!important;max-width:100%!important;height:auto!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer!important;
+}
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 .gxt-preview-open.gxt-preview-open > img.gxt-row-pic:not([hidden]):not(:where(:is([data-gxt-load-state="failed"],[data-gxt-no-image="1"]) *)),
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 .gxt-preview-gallery > img.gxt-row-pic:not([hidden]):not(:where(:is([data-gxt-load-state="failed"],[data-gxt-no-image="1"]) *)){
+  display:block!important;width:100%!important;max-width:100%!important;height:auto!important;min-height:0!important;
+}
+/* Preserve the existing list/title-only modes */
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-list-mode:not(.gxt-pics-all) tr:not(.gxt-force-pic) .gxt-preview-gallery .gxt-preview-open.gxt-preview-open,
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-list-mode:not(.gxt-pics-all) tr:not(.gxt-force-pic) .gxt-preview-gallery .gxt-preview-open.gxt-preview-open > img.gxt-row-pic,
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-list-mode:not(.gxt-pics-all) tr:not(.gxt-force-pic) .gxt-preview-gallery.gxt-preview-gallery > img.gxt-row-pic,
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-list-mode table.table-list tr.gxt-force-list .gxt-preview-gallery .gxt-preview-open.gxt-preview-open,
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-list-mode table.table-list tr.gxt-force-list .gxt-preview-gallery .gxt-preview-open.gxt-preview-open > img.gxt-row-pic,
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-list-mode table.table-list tr.gxt-force-list .gxt-preview-gallery.gxt-preview-gallery > img.gxt-row-pic,
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-force-list.gxt-force-list .gxt-preview-gallery .gxt-preview-open.gxt-preview-open > img.gxt-row-pic,
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-force-list.gxt-force-list .gxt-preview-gallery.gxt-preview-gallery > img.gxt-row-pic{
+  display:none!important;
 }
 
 /* 2.0.56-grok: hide redundant 含磁力 on expanded rows (115 controls already visible) & Sukebei; keep inline in AVSOX tool bar */
