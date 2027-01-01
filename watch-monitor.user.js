@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.66-grok
+// @version      2.0.67-grok
+// 2.0.67-grok 进列表自动滚动不再全页扫描和强制重排，监听在完成后断开；刷新后命中已查完缓存或跳过补图时恢复「原图正常 · 已查完无更多补图」；磁力胶囊恢复 2.0.63 的样式。
 // 2.0.64-grok AVSOX 下划线番号不再落到普通加勒比；本站磁力并入可点胶囊；长按「搜索」管理磁力源；BT4G 验证提示并统一 bt4gprx.com；BTSOW 后台默认关闭；屏外列表图 lazy；进入列表滚到第一条。
 // 2.0.63-grok 六项提速与清理：已查完缓存或已满 8 槽的 Sukebei 条目刷新时不再重排补图（手动「补图」不受影响）；Sukebei 第一步抓详情页队列改为视口优先；Sukebei 补图并发调回 1；图片高度塌陷检测改为加载后一次性轻量检查，去掉 ResizeObserver 与逐次祖先样式遍历；每张卡只保留图下一个状态胶囊，补回来的图加载时显示「补图加载中」；清理 Sukebei 行里预览框之外残留的重复封面图。
 // 2.0.62-grok 图片状态胶囊按红绿灰显示大白话结论，Sukebei 后台补图并发提高到 3 并即时显示排队状态；修复原站无图后补图被父级状态隐藏。
@@ -23380,6 +23381,16 @@ function paintListTitles(candidates,region){
     if(!k||gxt2060BackfillDone.has(k))return;
     if(gxt2063SkipAutoBackfill(item)){
       item.cell.querySelector('[data-gxt-sukebei-pending]')?.remove();
+      // 2.0.67-grok: skipping a clean cached or already-complete backfill must restore the in-memory checked mark.
+      // The suffix is painted only when the preliminary status text is non-empty; a finished lookup records status "none".
+      if(typeof gxt2029CanAutoBackfill!=='function'||gxt2029CanAutoBackfill(item)){
+        const d=gxt2062Data(item,true);
+        if(d)d.checked=true;
+        const id=gxt201PreviewIdentity(item);
+        const st=id?gxt2027Mem.status.get(id):'';
+        if(st!=='error'&&st!=='running')gxt2027SetStatus(item,'none');
+        else gxt2062Refresh(item);
+      }
       return;
     }
     gxt2060BackfillDone.add(k);
@@ -25917,11 +25928,11 @@ html.gxt-ui-219.gxt-ui-219 .gxt-k-item{padding:10px 8px!important;border-bottom:
 
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button:not(:is(.gxt-stat-card,.gxt-overview-cell,.gxt-close,.gxt-arrow,.gxt-card,.gxt-link-row,.gxt-badge,.gxt-unread-count,.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-preview-open,.gxt-item-title)):not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-native-toolbar button:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-row-tools] button:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open,.gxt250-magnet-pill)),
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-row-tools] button:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-rescue] button:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-rescue-toggle]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-follow-bar] button:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-115-slot] button:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open,.gxt250-magnet-pill)),
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-115-slot] button:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-115-slot] a.gxt-found-link:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 .gxt-watch-quick:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 .gxt-copy-title-inline:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
@@ -25974,13 +25985,13 @@ html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-action="save-keyword
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-action="save-name"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-rescue-ask button[type="submit"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-selection-watch:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-row-tools] button[data-row-action="page"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open,.gxt250-magnet-pill)),
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-row-tools] button[data-row-action="page"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 button[data-gxt-detail]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 button[data-gxt-avsox-detail]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 button[data-gxt-sukebei-detail]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-active="1"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-seen="1"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-row-tools] button[data-active="1"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open,.gxt250-magnet-pill)){
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-row-tools] button[data-active="1"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)){
   background:var(--gxt-ui-mint)!important;color:var(--gxt-ui-mint-ink)!important;border-color:transparent!important;
 }
 
@@ -25994,7 +26005,7 @@ html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-action="lookup-magne
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-action="retry-magnet"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-rescue-kind="default"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-rescue] button[data-gxt-kind="default"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-row-tools] button[data-row-action="reference"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open,.gxt250-magnet-pill)),
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-row-tools] button[data-row-action="reference"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 a.movie-card [data-gxt-avsox-resource]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)){
   background:var(--gxt-ui-blue)!important;color:var(--gxt-ui-blue-ink)!important;border-color:transparent!important;
 }
@@ -26148,7 +26159,7 @@ html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 :is(#gxt-root,#gxt-avsox-plain,
 :is([data-gxt-en-save],[data-gxt-avsox-save],[data-action="collection-delete"],[data-action="feed-save221"],[data-action="unread-save"],[data-action="feed-unavailable"]){--primary-column:4}
 html.gxt-ui-219 [data-gxt-115-main]>.gxt-source-note,html.gxt-ui-219 [data-primary222]>.gxt-source-note{grid-column:1/-1!important}
 /* Native magnet reports follow the visibility of their collapsed list row. */
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 :is(
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219:not(.gxt-pics-all):not(.gxt-avsox-pics) :is(
  .gxt-avsox-row:not(.gxt-open,.gxt-row-open,.gxt-func-open),
  .gxt-func-host.gxt-force-list:not(.gxt-func-open,.gxt-row-open,.gxt-open),
  :is(tr,.movie-list .item,.gxt-jp-card).gxt-func-host:not(.gxt-func-open,.gxt-row-open,.gxt-force-pic,.gxt-open),
@@ -26312,20 +26323,6 @@ html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-force
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-force-list.gxt-force-list .gxt-preview-gallery.gxt-preview-gallery > img.gxt-row-pic{
   display:none!important;
 }
-
-/* Restore the original 2.0.63-grok magnet capsule inside card toolbars. */
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 :is([data-gxt-row-tools],[data-gxt-115-slot]) [data-gxt228-note] > button.gxt-btn.gxt250-magnet-pill.gxt250-magnet-pill,
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt228-note][data-gxt2064-native] > button.gxt-btn.gxt250-magnet-pill.gxt250-magnet-pill{
- width:fit-content!important;max-width:100%!important;min-width:0!important;min-height:32px!important;height:auto!important;
- justify-self:start!important;align-self:center!important;padding:4px 12px!important;border-radius:999px!important;
- text-align:left!important;font-size:13px!important;line-height:1.35!important;white-space:normal!important;
-}
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 :is([data-gxt-row-tools],[data-gxt-115-slot]) [data-gxt228-note] > button.gxt-btn.gxt250-magnet-pill.gxt250-magnet-pill.is-hit,
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt228-note][data-gxt2064-native] > button.gxt-btn.gxt250-magnet-pill.gxt250-magnet-pill.is-hit{background:#e4f8ef!important;color:#14532d!important;border:1px solid #bce8d2!important}
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 :is([data-gxt-row-tools],[data-gxt-115-slot]) [data-gxt228-note] > button.gxt-btn.gxt250-magnet-pill.gxt250-magnet-pill.is-empty,
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt228-note][data-gxt2064-native] > button.gxt-btn.gxt250-magnet-pill.gxt250-magnet-pill.is-empty{background:#f1f5f9!important;color:#64748b!important;border:1px solid #cbd5e1!important}
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 :is([data-gxt-row-tools],[data-gxt-115-slot]) [data-gxt228-note] > button.gxt-btn.gxt250-magnet-pill.gxt250-magnet-pill:not(.is-hit):not(.is-empty),
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt228-note][data-gxt2064-native] > button.gxt-btn.gxt250-magnet-pill.gxt250-magnet-pill:not(.is-hit):not(.is-empty){background:#fef3c7!important;color:#92400e!important;border:1px solid #fcd34d!important}
 
 /* 2.0.56-grok: hide redundant 含磁力 on expanded rows (115 controls already visible) & Sukebei; keep inline in AVSOX tool bar */
 html.gxt-ui-219.gxt-ui-219 :is(.gxt-func-open,.gxt-row-open,.gxt-avsox-row:has([data-gxt-115-slot])) [data-gxt242-status],
@@ -26581,6 +26578,19 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
     if(/\/torrent\//i.test(path)||/\/view\//i.test(path)||/\/v\//i.test(path)||/\/movies?\/[a-z0-9_-]+/i.test(path))return false;
     return !!gxt2064FirstListItem();
   }
+  function gxt2064TopOffset(){
+    let offset=0;
+    for(const el of document.querySelectorAll('body > header, body > nav, header.navbar, nav.navbar, .navbar-fixed-top, [role="banner"]')){
+      if(el.hidden)continue;
+      const cs=getComputedStyle(el);
+      if(cs.display==='none'||cs.visibility==='hidden')continue;
+      if(cs.position!=='fixed'&&cs.position!=='sticky')continue;
+      const r=el.getBoundingClientRect();
+      if(r.width<=0||r.height<=0)continue;
+      if(r.top<=1&&r.height>0&&r.height<180&&r.bottom>offset)offset=r.bottom;
+    }
+    return offset;
+  }
   function gxt2064AutoScroll(){
     if(gxt2064ScrollDone||gxt2064UserScrolled)return;
     if(!gxt2064IsListPage())return;
@@ -26590,13 +26600,7 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
     if(window.scrollY>=40){gxt2064ScrollDone=true;return;}
     const first=gxt2064FirstListItem();
     if(!first)return;
-    let offset=0;
-    for(const el of document.querySelectorAll('body *')){
-      const cs=getComputedStyle(el);
-      if(cs.position!=='fixed'&&cs.position!=='sticky')continue;
-      const r=el.getBoundingClientRect();
-      if(r.top<=1&&r.height>0&&r.height<180&&r.bottom>offset)offset=r.bottom;
-    }
+    const offset=gxt2064TopOffset();
     const top=first.getBoundingClientRect().top+window.scrollY-offset;
     if(top<=8){gxt2064ScrollDone=true;return;}
     gxt2064ScrollDone=true;
@@ -26608,18 +26612,10 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
       if(gxt2064UserScrolled)return;
       const again=gxt2064FirstListItem();
       if(!again)return;
-      let off=0;
-      for(const el of document.querySelectorAll('body *')){
-        const cs=getComputedStyle(el);
-        if(cs.position!=='fixed'&&cs.position!=='sticky')continue;
-        const r=el.getBoundingClientRect();
-        if(r.top<=1&&r.height>0&&r.height<180&&r.bottom>off)off=r.bottom;
-      }
-      const want=again.getBoundingClientRect().top+window.scrollY-off;
+      const want=again.getBoundingClientRect().top+window.scrollY-gxt2064TopOffset();
       if(Math.abs(window.scrollY-want)>12)window.scrollTo(0,Math.max(0,want));
     };
-    setTimeout(settle,350);
-    setTimeout(settle,900);
+    setTimeout(settle,450);
     setTimeout(()=>{document.documentElement.style.overflowAnchor=anchorStyle;},1200);
     setTimeout(()=>{gxt2064ProgramScroll=false;},50);
   }
@@ -26635,14 +26631,22 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
     gxt2064BindScrollGuard();
     gxt2064WatchVerifyReturn();
     gxt2064Bt4gPageCheck();
-    const kick=()=>{gxt2064AutoScroll();gxt2064Bt4gPageCheck();};
+    const kick=()=>{
+      if(!gxt2064ScrollDone&&!gxt2064UserScrolled)gxt2064AutoScroll();
+      gxt2064Bt4gPageCheck();
+    };
     kick();
     setTimeout(kick,400);
     setTimeout(kick,1200);
     setTimeout(kick,2500);
     if(typeof MutationObserver==='function'){
-      const mo=new MutationObserver(()=>{if(!gxt2064ScrollDone)gxt2064AutoScroll();});
+      const mo=new MutationObserver(()=>{
+        if(gxt2064ScrollDone||gxt2064UserScrolled){mo.disconnect();return;}
+        gxt2064AutoScroll();
+        if(gxt2064ScrollDone||gxt2064UserScrolled)mo.disconnect();
+      });
       mo.observe(document.documentElement,{childList:true,subtree:true});
+      setTimeout(()=>mo.disconnect(),4000);
     }
   }
 
