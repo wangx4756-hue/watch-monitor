@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.57-grok
+// @version      2.0.58-grok
+// 2.0.58-grok 短图集自动续补：1337x 非 JetM 原站不足 4 个有效图槽时首次加载继续原位补缺；日区缓存仅有封面和拼图、中间单图不足时不再因「缓存含拼图地址」停手，AVSOX 缺中间单图的预览缓存会重新读取原站样图。
 // 2.0.57-grok 精细收尾 8 项：编号图槽工具栏固定两行（移除冗余单图/全片/上一张/下一张）、Sukebei 补齐「补图」并默认露于无图单行紧凑条、当前槽位图失效/被滤除时自动切换下一张有效图、Sukebei 显示图模式优先抓取屏幕可见行并先挂轻量排队状态、番号正则兼容无 PPV 的 FC2 数字、← 返回动态抬高避开底部导航重叠、移除 Sukebei 卡片「合并 N 条」按钮（保留去重与顶部统计及全片预览提示）、显示层根治已有图卡片的旧缓存「异常中断」残留。
 // 2.0.56-grok 三站交互与细节统一：1337x 展开图按钮文案统一「显示列表」并补齐顶栏「浏览来源」切换；Sukebei「预处理本页」接入真实 gxt242 流程与外查磁力（跳过去重隐藏行、不自动下载）；标题配色修正（日站/Sukebei 番号暖琥珀 #b45309、1337x 蓝还给系列/厂牌、全站女优统一紫色）；三站「详情页」按钮统一绿色；三站无图/图失败压成单行紧凑条（左状态胶囊点开看诊断与校准、右重新找图，彻底隐藏裂图图标）；展开层隐藏重复「含磁力」、Sukebei 全模式隐藏、AVSOX 看图态并入工具行不单独占行。
 // 2.0.55-grok 三站视觉统一（以 AVSOX 16px/1.45 为基准）：Sukebei 列表页修正 width=480px 视口并把标题调回 16px，1337x 列表标题 17px 做英文视觉补偿；标题配色统一为蓝＝核心标识（日系/Sukebei 完整番号、1337x 女优名）、绿＝日期、红＝分辨率，1337x 厂牌回到深色正文。
@@ -102,8 +103,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.57-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.57-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.58-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.58-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -1499,8 +1500,10 @@
     const demand246={sheet:!item.hasSheet238,stills:needed};
     const covered=!cached?.demand246||((!demand246.sheet||cached.demand246.sheet)&&needed<=cached.demand246.stills);
     if(cached&&item.failed246?.includes(cached.collage))cached={...cached,collage:'',checked225:false};
-    if(!item.retry238&&cached&&(cached.checked225&&cached.blog225&&!cached.partial224&&covered&&!item.failed246||
-      (cached.collage||item.hasSheet238)&&providerStillCount225(item,cached)>=needed)){
+    // 2.0.58: a cached collage is not complete when the card still lacks the middle stills it asked for.
+    const cachedStills2058=providerStillCount225(item,cached);
+    if(!item.retry238&&cached&&cachedStills2058>=needed&&(cached.checked225&&cached.blog225&&!cached.partial224&&covered&&!item.failed246||
+      (cached.collage||item.hasSheet238)&&cachedStills2058>=needed)){
       gxt2029SetSlotState(item,-1,'',cached.collage?'缓存含拼图地址':'缓存无拼图，未重复查询');
       return cached;
     }
@@ -17615,7 +17618,8 @@ function paintListTitles(candidates,region){
       return native;
     }
     const hasStills=source==='avsox'&&cache.originals223&&previewRoles221(cache.images,item).slice(1,3).every(index=>index>=0);
-    if(!item.retry238&&freshPreview(cache,source==='1337x'?item:null)&&(source!=='avsox'||cache.originals223&&(cache.avsoxChecked225||hasStills))){
+    // 2.0.58: an AVSOX preview cache that is missing middle stills is not reusable on initial load.
+    if(!item.retry238&&freshPreview(cache,source==='1337x'?item:null)&&(source!=='avsox'||cache.originals223&&hasStills)){
       return is1337Media(item)||source==='avsox'||!seed.length?cache.images:gxt200PreviewList([...cache.images,...knownOfficialCleanList2036(item,seed).list]);
     }
     let found=[],complete=false,checkedOrigin=false;
@@ -22115,8 +22119,9 @@ function paintListTitles(candidates,region){
           return fb2012AfterDraw(item,others,next,revision,signal);
         }
       }
-      // A short gallery is still a successful origin. Only explicit reruns may fill gaps.
-      if(!jetTitle243(item)&&!item.retry238&&!missing&&!tiny&&outcome!=='failed'){
+      // 2.0.58: a short origin gallery (validSlots < 4) is incomplete. Initial load may fill missing middle stills or collage in place.
+      // A gallery that already has 4 valid slots still stops here, so complete origin galleries do not query external sources.
+      if(!jetTitle243(item)&&!item.retry238&&!missing&&!tiny&&outcome!=='failed'&&validSlots>=4){
         if(!usable.some(x=>x.fallback2012))gxt2027SetStatus(item,'');
         const id238=gxt201PreviewIdentity(item);
         if(id238&&result238(id238)?.includes('异常中断')){saveEnd238(id238,false);refresh238(id238);}
@@ -22159,7 +22164,7 @@ function paintListTitles(candidates,region){
         return outcome;
       }
       if((images||[]).some(x=>x?.fallback2012)){try{fb2020ScheduleCell(item,images);}catch{}return outcome;}
-      gxt2029SetSlotState(item,needSheetOnly?3:0,missing?'原站缺图':'等待补图',needSheetOnly?'补第4位拼图':needPartial?'手动补齐缺位':missing?'原站没有有效候选':tiny?'占位图':'原图加载失败');
+      gxt2029SetSlotState(item,needSheetOnly?3:0,missing?'原站缺图':'等待补图',needSheetOnly?'补第4位拼图':needPartial?(item.retry238?'手动补齐缺位':'自动补齐缺位'):missing?'原站没有有效候选':tiny?'占位图':'原图加载失败');
       let extra=typeof gxt2027Lookup==='function'?await gxt2027Lookup(item,item.cell):await fb2012Lookup(item);
       if(!extra.length||signal?.aborted||!previewItemCurrent(item))return outcome;
       const info2037=fb2012Normalize(fb2012TitleText(item));
