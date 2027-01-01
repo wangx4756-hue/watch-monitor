@@ -66,7 +66,11 @@ def function(text, name):
     assert end, name
     return text[m.start():m.end() + end.end()]
 for name in ("gxt2063SkipAutoBackfill", "gxt2063BackfillCacheDone", "gxt2060EnqueueSukebeiBackfill", "gxt2062Conclusion", "gxt2027Paint", "loadDisplayedImage"):
-    assert function(raw, name) == function(stable, name), name
+    assert function(port68, name) == function(stable, name), name
+    if name in ("gxt2062Conclusion","loadDisplayedImage"):
+        assert function(raw, name) == function(stable, name), name
+    if name=="gxt2027Paint":
+        assert function(raw,name).replace("pictureTone2070(note,conclusion2062.tone,gxt2062Data(bar.record222),bar);","gxt2062SetTone(note,conclusion2062.tone);")==function(stable,name)
 def css_lines(text):
     return [l for l in text.splitlines() if ("!important" in l or l.lstrip().startswith(("html.", ":is(", "."))) and "gxt2064" not in l]
 sm = difflib.SequenceMatcher(None, css_lines(stable), css_lines(port68), autojunk=False)
@@ -76,7 +80,7 @@ for tag, i1, i2, j1, j2 in sm.get_opcodes():
         assert len(o) == len(n) and all(any(k in a and a.replace(k, ALLOWED_LINE_EDITS[k]) == b for k in ALLOWED_LINE_EDITS) for a, b in zip(o, n)), (o, n)
         continue
     assert tag in ("equal", "insert"), (tag, css_lines(stable)[i1:i2], css_lines(port68)[j1:j2])
-print("PASS static: URLs, no body* scan, no lazy, diff vs 2.0.63 = header + six features + the 2 approved visual fixes only; status/loader functions identical to 2.0.63", flush=True)
+print("PASS static: URLs, no body* scan, no lazy, diff vs 2.0.63 = header + six features + the 2 approved visual fixes only; historical 68 status/loader identical to 63, current conclusion/loader unchanged", flush=True)
 
 cut = raw.rindex("})();")
 exposed = raw[:cut] + """
@@ -218,7 +222,7 @@ with sync_playwright() as p:
             n.textContent=text;t.gxt2062SetTone(n,k);return [n.textContent===text,getComputedStyle(n).color];
           });
         }""")
-        assert result==[[True,'rgb(22, 101, 52)']]*2+[[True,'rgb(185, 28, 28)']]*2,result
+        assert result==[[True,'rgb(22, 101, 52)']]*2+[[True,'rgb(185, 28, 28)'],[True,'rgb(22, 101, 52)']],result
         page.context.close()
         ok("FC2" if fc else "HEYZO")
     ok("Single title open, close, reopen, isolated gallery, one card border, red/green status with unchanged text")

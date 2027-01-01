@@ -1549,7 +1549,12 @@
           let rows;
           try{rows=await jvs2017SearchRows(q,item.retry238);}catch(err){partial=true;jvsNetErr=true;pictureLog247(item,'JAVStore 搜索',pictureReason247(err),tJvs);break;}
           const audit=pictureFilter247(item,'JAVStore '+q);
-          candidates=rows.filter(row=>jvs2017Match(target,row.title,'',audit.reject));
+          candidates=rows.filter(row=>jvs2017Match(target,row.title,'',why=>{
+            audit.reject(why);
+            if(why==='未匹配目标番号'&&!jvs2017Code(row.title))return;
+            const suspect=suspect2070(target,row.title,why);
+            if(suspect)gxt2062Data(item,true).rejected2070=suspect;
+          }));
           audit.report();
           if(candidates.length)break;
         }
@@ -1647,7 +1652,9 @@
       const diagData2062=gxt2062Data(item,true);
       const diagErrors2062=filledAll?{}:{...(diagData2062?.errors||{})};
       gxt2029SetSlotState(item,-1,'',filledAll?'已补齐':hasPartialError?'搜索异常':'完成');
-      const diag2062={errors:diagErrors2062,noStills:!!diagData2062?.noStills};
+      if(candidates.length||filledAll)diagData2062.rejected2070='';
+      const diag2062={errors:diagErrors2062,noStills:!!diagData2062?.noStills,
+        rejected2070:diagData2062.rejected2070,report2070:imageReport2070(item,diagData2062,filledAll)};
       return jvs2017CacheSet(key,{collage:'',url:'',...last,blog225,demand246,checked225:true,partial224:hasPartialError,diag2062});
     },item.retry238);
   }
@@ -1660,6 +1667,7 @@
         const reason=pictureReason247(err);
         d.errors={};d.checking=false;d.previous={};d.checked=true;
         if(gxt2062ReasonKind(reason)==='error')d.errors['日区补图']=reason;
+        imageReport2070(item,d,false);
       }
       throw err;
     }
@@ -1668,6 +1676,8 @@
       if(result?.diag2062){
         d.errors={...(result.diag2062.errors||{})};
         d.noStills=!!result.diag2062.noStills;
+        d.report2070=result.diag2062.report2070||'';
+        d.rejected2070=result.diag2062.rejected2070||'';
         gxt2062Finish(d);
       }else if(result?.partial224){
         // Older cached records did not store the reason; do not claim that the source has no images.
@@ -3126,6 +3136,7 @@
   }
   function gxt2062Start(d){
     d.previous=Object.keys(d.errors).length?{...d.errors}:(d.previous||{});
+    d.rejected2070='';d.report2070='';
     d.errors={};d.checking=true;d.noStills=false;d.waitingVisible=false;d.normalMissing=false;
   }
   function gxt2062Finish(d){
@@ -3147,6 +3158,12 @@
     }
     if(st==='补图加载中'&&detail){d.loadingBackfill=true;d.loadingSrc=detail;}
     else if(st==='原图加载中'&&/^https?:/.test(detail)){d.loadingBackfill=false;d.loadingSrc=detail;}
+    if(st==='图片加载失败'&&/^https?:/.test(detail)&&slotIdx>=0)
+      d.displayReport2070=report2070('display:'+id+'|'+slotIdx,[{source:site241(detail),reason:'第'+(slotIdx+1)+'图加载失败'}]);
+    if((detail==='显示成功'||detail==='加载成功')&&slotIdx>=0){
+      d.displayReport2070='';
+      report2070('display:'+id+'|'+slotIdx,[]);
+    }
     if(st==='图片加载失败'&&(d.loadingBackfill||(!/^原/.test(st)&&d.urls.includes(detail)))){
       d.imageFail=detail.startsWith('http')?detail:(d.loadingSrc||'补图');
     }
@@ -3182,9 +3199,87 @@
       gxt2027Paint(bar);
     }
   }
+  // Only completed operations contribute evidence. Painting, opening diagnostics,
+  // cache hits and retrying a query variant do not constitute separate incidents.
+  const reportStore2070='gxt2070-issues';
+  let recent2070;
+  function report2070(key,issues,now=Date.now()){
+    const active=issues.filter(x=>x?.reason&&!/验证|限流|冷却|取消|HTTP (401|403|429)/.test(x.reason));
+    const hard=active.find(x=>x.hard);
+    let reason=hard?hard.source+' · '+hard.reason:'';
+    if(!key)return reason;
+    try{
+      recent2070??=GM_getValue(reportStore2070,{})||{};
+      if(!active.length&&!recent2070[key])return '';
+      const rows=GM_getValue(reportStore2070,{})||{};
+      const old=rows[key],prev=old&&now-old.at<7*86400000?old:null;
+      const causes=[...new Set(active.map(x=>x.source+' · '+x.reason))].sort().slice(0,12);
+      if(causes.length){
+        const since={};
+        for(const cause of causes){
+          since[cause]=prev?.since?.[cause]||now;
+          if(!reason&&now-since[cause]>=60000)reason=cause+' · 多轮未恢复';
+        }
+        rows[key]={at:now,since};
+      }else delete rows[key];
+      recent2070=Object.fromEntries(Object.entries(rows).filter(([,x])=>now-x.at<7*86400000)
+        .sort((a,b)=>b[1].at-a[1].at).slice(0,120));
+      GM_setValue(reportStore2070,recent2070);
+    }catch{}
+    return reason;
+  }
+  function imageReport2070(item,d,filled){
+    if(!d)return '';
+    const errors=Object.entries(d.errors||{}).map(([source,reason])=>({source,reason,
+      hard:/^(解析异常|图片接口格式异常|跨域访问异常|访问权限异常)$/.test(reason)}));
+    if(d.rejected2070)errors.push({source:'JAVStore',reason:d.rejected2070,hard:true});
+    const id=gxt201PreviewIdentity(item);
+    return d.report2070=report2070(id?'image:'+id:'',filled?[]:errors);
+  }
+  function magnetReport2070(key,result){
+    const errors=[];
+    if(['none','fail','uncertain'].includes(result.status)){
+      for(const a of result.attempts||[]){
+        if(a.status==='verify'||a.errorCode==='COOLDOWN')continue;
+        const source=gxt228Label(a.source);
+        if(a.suspect2070)errors.push({source,reason:a.suspect2070,hard:true});
+        if(a.errorCode==='PARSE'||a.unparsedCount>0&&!a.count)
+          errors.push({source,reason:'搜索结果解析异常',hard:true});
+        else if(a.status==='fail')errors.push({source,reason:a.errorText||a.stage||a.errorCode||'请求失败',
+          hard:/Bitsearch 接口 HTTP (404|410)/.test(a.errorText||'')});
+      }
+    }
+    return report2070('magnet:'+key,errors);
+  }
+  function suspect2070(item,title,why){
+    if(!why||/冲突|不同|不符|不一致|合集|版本|厂牌不明且/.test(why))return '';
+    const own=String(item.title?.textContent||item.title||'');
+    const code=jvs2017Code(item.code)||jvs2017Code(own);
+    if(!code||jvs2017Code(title)?.key!==code.key||jpConflict238(item,title,code))return '';
+    const subject=v=>gxt239EvidenceTitle(v,true).toLowerCase().replace(/[^\p{L}]/gu,'');
+    const a=subject(own),b=subject(title);
+    if(Math.min(a.length,b.length)<(/[ぁ-ヿ一-龯]/.test(a)?6:12)||!(a.includes(b)||b.includes(a)))return '';
+    return '番号和主体标题相符但被过滤 · '+String(why).slice(0,45);
+  }
+  function reportLine2070(panel,reason){
+    if(!reason)return;
+    const line=document.createElement('div');
+    line.style.cssText='grid-column:1/-1;color:#b91c1c;font-weight:700;overflow-wrap:anywhere';
+    line.textContent='建议上报 · '+reason;
+    panel.append(line);
+  }
+  function pictureTone2070(note,tone,d,bar){
+    let reason='';
+    if(tone!=='pending'){
+      if(bar?.collapsed2062)reason='图片加载完成但显示高度异常';
+      else if(tone==='error'&&/显示失败/.test(note.textContent))reason=d?.displayReport2070||'';
+      else if(tone==='error'||d?.rejected2070)reason=d?.report2070||'';
+    }
+    note.dataset.gxtReport=reason;
+    gxt2062SetTone(note,reason?'error':tone==='error'?'ok':tone);
+  }
   function gxt2062SetTone(note,tone){
     // Keep the running class and the diagnostic text. Only actionable failures are red.
-    if(tone==='pending'&&/失效|失败|异常|超时|被拦|限流/.test(note.textContent))tone='error';
     note.dataset.gxtNoteTone=tone;
     note.classList.remove('is-working-origin','is-working-backfill','is-done-backfill','is-error','is-empty-result');
     note.classList.add(tone==='error'?'is-error':tone==='pending'?'is-working-backfill':'is-done-backfill');
@@ -3676,7 +3771,7 @@
     if(note.textContent!==text)note.textContent=text;
     note.dataset.gxt2027Status=text;note.dataset.gxt2027Source=site;
     gxt2032ApplyNoteClass(note,text,sourceLabel);
-    gxt2062SetTone(note,conclusion2062.tone);
+    pictureTone2070(note,conclusion2062.tone,gxt2062Data(bar.record222),bar);
     gxt2062Watch(bar);
     if(typeof gxt2029RenderTrace==='function')gxt2029RenderTrace(bar,note);
     try{gxt2056SyncMagnetBadgePlacement(host.closest('tr,.gxt-avsox-row,.gxt-jp-card')||host);}catch{}
@@ -3700,7 +3795,7 @@
     }
     note.textContent=plain2062;note.dataset.gxt2027Status=plain2062;
     gxt2032ApplyNoteClass(note,text,'');
-    gxt2062SetTone(note,tone2062);
+    pictureTone2070(note,tone2062,item&&gxt2062Data(item));
     if(!note.isConnected)host.append(note);
   }
   function gxt2027WestOutcome(item){
@@ -3741,7 +3836,10 @@
         if(extra.length){wd2062.errors={};wd2062.urls=extra.map(x=>x?.src).filter(Boolean);}
         if(!gxt2029CanAutoBackfill(item)&&wd2062.checking&&state!=='done'&&!Object.keys(wd2062.errors).length){
           wd2062.checking=false;
-        }else gxt2062Finish(wd2062);
+        }else{
+          imageReport2070(item,wd2062,!!extra.length);
+          gxt2062Finish(wd2062);
+        }
         if(item.retry238&&extra.length)wd2062.selectedFail='';
       }
       const actualSrc=extra.length?gxt2027WestSite(extra[0]):srcName;
@@ -4114,6 +4212,7 @@
     head.style.cssText='font:700 16px/1.4 system-ui,sans-serif;color:#0f172a;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0';
     head.textContent='图片诊断 · '+(rec?.label||c.item?.code||bar.record222||'当前条目');
     panel.append(head);
+    reportLine2070(panel,note.dataset.gxtReport);
     const badgeStyle=txt=>{
       if(/失败|异常|错误|403|挂了/.test(txt))return 'background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-weight:700';
       if(/冷却|限流|需验证|超时|空缺|未收录|未找到|未取得/.test(txt))return 'background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-weight:700';
@@ -7120,7 +7219,7 @@
       return {light:'gray',reason:'已关闭 · 未检测'};
     }
     if(source==='bt4g'&&(rec.verify||st.bt4gVerify))return {light:'yellow',reason:'需验证'};
-    if(rec.until>Date.now())return {light:'yellow',reason:'冷却中'};
+    if(rec.until>Date.now())return {light:'yellow',reason:source==='bitsearch'&&/^Bitsearch 接口 HTTP/.test(rec.reason)?rec.reason+' · 冷却中':'冷却中'};
     if(rec.fails>=1&&rec.ok===false)return {light:'red',reason:rec.reason||'失败'};
     if(rec.ok)return {light:'green',reason:rec.reason||'正常'};
     return {light:'yellow',reason:rec.reason||'未检测'};
@@ -7238,6 +7337,7 @@
           entry.incomplete=!!result.incomplete;
         }
       }
+      entry.report2070=magnetReport2070(key,entry);
       try{GM_setValue(GXT236_PREFIX+key,entry);if(gxt236Valid(entry)){gxt241ReleaseHold(key);gxt245RecordSupplement(key,entry);}}catch{}
       return entry;
     }
@@ -7331,12 +7431,13 @@
           const last=gxt236SourceCooldown.get(source)||prior;
           const timeout=err.code==='TIMEOUT',n=(last?.timeout===timeout?last.n:0)+1;
           const fails=((gxt2064SourceState().status?.[source]?.fails)||0)+1;
-          const cool=fails>=2||n>=2;
+          const absent=source==='bitsearch'&&/^Bitsearch 接口 HTTP (404|410)$/.test(err.message);
+          const cool=absent||fails>=2||n>=2;
           const next={n,timeout,until:cool?Date.now()+GXT2064_COOLDOWN_MS:0};
           gxt236SourceCooldown.set(source,next);
           if(cool||timeout||last?.timeout)GM_setValue(storage,cool||timeout?next:null);
           const verify=err?.code==='VERIFY'&&source==='bt4g';
-          gxt2064MarkSource(source,{ok:false,fails,until:next.until,verify,reason:verify?'需验证':cool?'冷却中':(err?.message||err?.code||'失败')});
+          gxt2064MarkSource(source,{ok:false,fails,until:next.until,verify,reason:verify?'需验证':absent?err.message:cool?'冷却中':(err?.message||err?.code||'失败')});
           if(verify)gxt2064Bt4gChallenge();
         }
         throw err;
@@ -7404,7 +7505,7 @@
       if(source==='bitsearch'){
         const response=await fetchWithTimeout(url,15000,false,false,signal);
         if([401,403,429].includes(response.status))throw new RequestError('来源需要授权或限流',url,'VERIFY');
-        if(!response.ok)throw new RequestError('搜索失败',url,'HTTP');
+        if(!response.ok)throw new RequestError('Bitsearch 接口 HTTP '+response.status,url,'HTTP');
         let data;try{data=JSON.parse(response.text);}catch{}
         if(data?.success!==true||!Array.isArray(data.results)||data.query&&String(data.query)!==query)throw new RequestError('搜索结构未识别',url,'PARSE');
         const rows=[];for(const x of data.results){const hash=String(x.infohash||x.info_hash||'');if(!/^[a-f0-9]{40}$/i.test(hash)||!x.title)continue;
@@ -8090,6 +8191,12 @@
         const count=siteRows.filter(matches).length;
         const diagnostic={queries,count,rejectedCount:siteRows.length-count,...(hasUnparsedCount?{unparsedCount}:{})};
         if(diagnostic.rejectedCount)diagnostic.mismatchReasons=gxt209MismatchCounts(item,siteRows,kind,assess);
+        if(isMagnet&&!count&&diagnostic.rejectedCount){
+          for(const row of siteRows){
+            const issue=suspect2070(item,row.title,assess(row)?.reason);
+            if(issue){diagnostic.suspect2070=issue;break;}
+          }
+        }
         // Do not alter strict candidate selection, resolution ranking or request count.
         if(reissueRows.size){
           diagnostic.reissueCount=reissueRows.size;
@@ -8410,6 +8517,12 @@
       const toggle=gxt228Button(note,compact+(wasOpen?' ▴':' ▾'),()=>{const open=panel.dataset.open!=='1';panel.dataset.open=open?'1':'0';panel.style.display=open?'grid':'none';toggle.textContent=compact+(open?' ▴':' ▾');toggle.setAttribute('aria-expanded',String(open));});
       toggle.className='gxt-btn gxt250-magnet-pill is-'+pillInfo.tone;
       toggle.style.cssText='grid-column:1/-1;width:fit-content;max-width:100%;min-width:0;min-height:32px;padding:4px 12px;border-radius:999px;text-align:left;font-size:13px;line-height:1.35;white-space:normal;'+(pillInfo.tone==='hit'?'background:#e4f8ef;color:#14532d;border:1px solid #bce8d2':pillInfo.tone==='empty'?'background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1':'background:#fef3c7;color:#92400e;border:1px solid #fcd34d');
+      if(!live&&!gxt236Valid(result)&&result.report2070){
+        toggle.style.setProperty('background','#fee2e2','important');
+        toggle.style.setProperty('color','#b91c1c','important');
+        toggle.style.setProperty('border-color','#fca5a5','important');
+        reportLine2070(panel,result.report2070);
+      }
       toggle.setAttribute('aria-expanded',String(wasOpen));note.append(panel);
     }
   }
@@ -9117,7 +9230,7 @@
     const openKey='c:'+x.id;
     const opened=!!detail||titleOpenIds.has(openKey);
     return `<article class="gxt-unread-list-row${opened?' gxt-row-open':''}" data-open-key="${esc(openKey)}" data-read-state="${readState}" data-gxt241-read-id="${esc(scan?.fullId||x.sourceId||'')}" data-gxt241-read-url="${esc(scan?.url||x.url||'')}" data-manage-collection="${esc(x.id)}" data-manage-key="${esc(key||'')}">
-      <div class="gxt-item-title" ${titleOpen}>${esc(x.title)}</div>
+      <div class="gxt-item-title"${uploadAttr2070(x)} ${titleOpen}>${esc(x.title)}</div>
       <div class="gxt-item-meta"><span class="gxt-pill">${esc(COLLECTION_STATUS[x.status]||'待整理')}</span>${scan?.seen?'<span class="gxt-pill">✓ 已读</span>':scan?.isNew?'<span class="gxt-new">NEW</span>':''}${x.date?`<span class="gxt-pill">${esc(x.date)}</span>`:''}${names.length?`<span class="gxt-pill">${esc(names.join(' · '))}</span>`:''}</div>
       ${bands}
     </article>`;
@@ -12110,11 +12223,29 @@
       }
     }
   }
-function paintListTitles(candidates,region){
+  // Display only, never inject the upload date into the searchable title.
+  function upload2070(item){
+    if(!item||item.source==='sukebei'||!item.seedPosted244)return '';
+    const raw=String(item.seedPosted244).trim();
+    if(/扫描|入库|更新|修改|浏览|抓取|updated|modified/i.test(raw))return '';
+    const day=/T\d\d:\d\d.*(?:Z|[+-]\d\d:?\d\d)$/i.test(raw)?scanDay(Date.parse(raw)):monitorDay(raw);
+    return day?'上传 '+(day.slice(0,4)===scanDay(Date.now()).slice(0,4)?day.slice(5):day):'';
+  }
+  function uploadAttr2070(item){
+    const label=upload2070(item);
+    return label?' data-gxt-upload="'+label+'"':'';
+  }
+  function paintListTitles(candidates,region){
 
     let patterns=null;
     for(const c of candidates){
       if(!c?.titleEl||c.titleEl.getAttribute('data-gxt-title-colors'))continue;
+      if(region==='en'){
+        const tr=c.titleEl.closest('tr'),cell=tr?.querySelector('td.coll-date');
+        const label=cell&&upload2070({seedPosted244:tr.dataset.gxt245Replacement?cell.textContent:posted241(cell)});
+        if(label)c.titleEl.dataset.gxtUpload=label;
+        else delete c.titleEl.dataset.gxtUpload;
+      }
       if(!patterns){try{patterns=titleMatchers(loadState().watchlist);}catch{patterns=[];}}
       try{decorateTitle(c.titleEl,patterns,region);}catch{}
     }
@@ -13533,7 +13664,7 @@ function paintListTitles(candidates,region){
     const id=it.fullId,scope=referenceForRecord(state,archive,it).scope,openKey='review:'+id,opened=titleOpenIds.has(openKey);
     const detail=detailButtonHtml(it.url)||(validNavigationEntry(it.url)?`<button type="button" class="gxt-detail-btn" data-action="open-url" data-url="${esc(it.url)}">打开原页</button>`:'');
     const bands=buttonBandsHtml({detail,preview:previewSlotHtml(it),source:it.source||'',scope,cloud:'',follow:'',settings:'',local:''});
-    return `<article class="gxt-unread-list-row${opened?' gxt-row-open':''}" data-open-key="${esc(openKey)}" data-review-row="${esc(id)}" data-read-state="normal"><div class="gxt-item-title" role="button" tabindex="0">${esc(it.title)}</div><div class="gxt-item-meta"><span class="gxt-pill">${esc(it.keyword||'')}</span><span class="gxt-pill">${esc(it.date||'未知日期')}</span><span class="gxt-pill">${esc(it.source||'')}</span></div><div class="gxt-history-failure">${esc(it.monitorReview.reason||'需要核对')}</div>${bands}<div class="gxt-btn-row"><button class="gxt-btn green" data-action="monitor-confirm" data-id="${esc(id)}">确认新增</button><button class="gxt-btn" data-action="monitor-ignore" data-id="${esc(id)}">不是新增</button></div></article>`;
+    return `<article class="gxt-unread-list-row${opened?' gxt-row-open':''}" data-open-key="${esc(openKey)}" data-review-row="${esc(id)}" data-read-state="normal"><div class="gxt-item-title"${uploadAttr2070(it)} role="button" tabindex="0">${esc(it.title)}</div><div class="gxt-item-meta"><span class="gxt-pill">${esc(it.keyword||'')}</span><span class="gxt-pill">${esc(it.date||'未知日期')}</span><span class="gxt-pill">${esc(it.source||'')}</span></div><div class="gxt-history-failure">${esc(it.monitorReview.reason||'需要核对')}</div>${bands}<div class="gxt-btn-row"><button class="gxt-btn green" data-action="monitor-confirm" data-id="${esc(id)}">确认新增</button><button class="gxt-btn" data-action="monitor-ignore" data-id="${esc(id)}">不是新增</button></div></article>`;
   }
   function unreadListRowHtml(group,state,archive,single=false){
     const it=group.primary,id=it.fullId,keys=recordKeys(state,id),saved=findCollection(archive,it);
@@ -13569,7 +13700,7 @@ function paintListTitles(candidates,region){
     const openKey='u:'+id;
     const opened=!!single||titleOpenIds.has(openKey);
     return `<article class="gxt-unread-list-row${opened?' gxt-row-open':''}" data-open-key="${esc(openKey)}" data-unread-row="${esc(id)}" data-read-state="${readState}">
-      <div class="gxt-item-title" ${single?'style="cursor:default"':`role="button" tabindex="0" data-action="record-open" data-kind="scan" data-id="${esc(id)}" data-key="${esc(key)}"`}>${unreadFlag}${esc(it.title)}</div>
+      <div class="gxt-item-title"${uploadAttr2070(it)} ${single?'style="cursor:default"':`role="button" tabindex="0" data-action="record-open" data-kind="scan" data-id="${esc(id)}" data-key="${esc(key)}"`}>${unreadFlag}${esc(it.title)}</div>
       <div class="gxt-item-meta">${readStatus}${it.variantUpgradeResolution?pill('画质升级 '+it.variantUpgradeResolution+'P'):''}${pill(it.date)}${pill(it.size)}${pill(source)}${count>1?pill('合并 '+count+' 条'):''}</div>
       ${bands}
     </article>`;
@@ -14141,9 +14272,9 @@ function paintListTitles(candidates,region){
       `<button data-action="copy" data-text="${esc(magnet)}">复制磁力</button>${seed}`:
       availability==='missing'?`${seed}<button data-action="retry-magnet" data-id="${esc(it.fullId)}">重新找种</button>`:seed;
 
-    if(view.type!=='record')return `<div class="gxt-item ${fresh?'fresh':''}"><div class="gxt-item-title" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">${esc(it.title)}</div><div class="gxt-item-meta">${fresh?'<span class="gxt-new">NEW</span>':it.seen?'<span class="gxt-pill">已读</span>':''}${unread&&groupSize>1?`<span class="gxt-pill">合并 ${groupSize} 条</span>`:''}${collected?'<span class="gxt-pill">☆ 已收藏</span>':''}${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}</div><div class="gxt-item-actions">${unread&&it.source==='1337x'?`<button class="primary" data-action="record-list" data-id="${esc(it.fullId)}">查看原列表 ›</button>`:`<button class="primary" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">查看详情 ›</button>`}${fresh?`<button data-action="seen-item" data-id="${esc(it.fullId)}" data-seen="0">标为已读</button>`:''}</div></div>`;
+    if(view.type!=='record')return `<div class="gxt-item ${fresh?'fresh':''}"><div class="gxt-item-title"${uploadAttr2070(it)} data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">${esc(it.title)}</div><div class="gxt-item-meta">${fresh?'<span class="gxt-new">NEW</span>':it.seen?'<span class="gxt-pill">已读</span>':''}${unread&&groupSize>1?`<span class="gxt-pill">合并 ${groupSize} 条</span>`:''}${collected?'<span class="gxt-pill">☆ 已收藏</span>':''}${it.date?`<span class="gxt-pill">${esc(it.date)}</span>`:''}</div><div class="gxt-item-actions">${unread&&it.source==='1337x'?`<button class="primary" data-action="record-list" data-id="${esc(it.fullId)}">查看原列表 ›</button>`:`<button class="primary" data-action="record-open" data-kind="scan" data-id="${esc(it.fullId)}" data-key="${esc(view.key||'')}">查看详情 ›</button>`}${fresh?`<button data-action="seen-item" data-id="${esc(it.fullId)}" data-seen="0">标为已读</button>`:''}</div></div>`;
     return `<div class="gxt-item ${fresh?'fresh':''}">
-      <div class="gxt-item-title">${fresh?'● ':''}${esc(it.title)}</div>
+      <div class="gxt-item-title"${uploadAttr2070(it)}>${fresh?'● ':''}${esc(it.title)}</div>
       <div class="gxt-item-meta">
         ${fresh?'<span class="gxt-new">NEW</span>':''}
         ${label?`<span class="gxt-pill gxt-download-state">${esc(label)}</span>`:''}
@@ -15227,7 +15358,7 @@ function paintListTitles(candidates,region){
       extra:''
     });
     const openKey='f:'+(row.url||title);
-    return `<article class="gxt-unread-list-row${titleOpenIds.has(openKey)?' gxt-row-open':''}" data-open-key="${esc(openKey)}" data-gxt241-read-id="${esc(hit?.fullId||'')}" data-gxt241-read-url="${esc(row.url||'')}"><div class="gxt-item-title">${esc(row.title)}</div><div class="gxt-item-meta">${row.date?`<span class="gxt-pill">${esc(row.date)}</span>`:''}${row.size?`<span class="gxt-pill">${esc(row.size)}</span>`:''}<span class="gxt-pill">${esc(label)}</span></div>${bands}</article>`;
+    return `<article class="gxt-unread-list-row${titleOpenIds.has(openKey)?' gxt-row-open':''}" data-open-key="${esc(openKey)}" data-gxt241-read-id="${esc(hit?.fullId||'')}" data-gxt241-read-url="${esc(row.url||'')}"><div class="gxt-item-title"${uploadAttr2070(row)}>${esc(row.title)}</div><div class="gxt-item-meta">${row.date?`<span class="gxt-pill">${esc(row.date)}</span>`:''}${row.size?`<span class="gxt-pill">${esc(row.size)}</span>`:''}<span class="gxt-pill">${esc(label)}</span></div>${bands}</article>`;
   }
   function siteFeedBlock(feed,rows){
     const open=`<div class="gxt-btn-row"><button class="gxt-btn" data-action="open-url" data-url="${esc(feed.open)}">打开 ${esc(feed.name)} ↗</button></div>`;
@@ -25618,6 +25749,7 @@ function paintListTitles(candidates,region){
       [data-pic222=empty]{--pic-bg:#EEEEEE;--pic-ink:#999999}
       [data-pic222=waiting],[data-pic222=retry]{--pic-bg:#FFF0D5;--pic-ink:#B77920}
       @keyframes gxt2032Pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
+      html:root body [data-gxt-upload][data-gxt-upload]::after{content:attr(data-gxt-upload)!important;display:inline-block!important;margin-inline-start:5px!important;font:400 11px/1.45 system-ui,sans-serif!important;color:#3688E8!important;background:none!important;border:0!important;white-space:nowrap!important;pointer-events:none}
       .gxt2027-note{display:flex;align-items:center;justify-content:center;gap:5px;position:static;clear:both;font:11px/1.45 system-ui,sans-serif;background:#e4f8ef;color:#14532d;border:1px solid #bce8d2;text-align:center;padding:3px 10px;margin:5px auto 2px;min-height:24px;box-sizing:border-box;width:fit-content;max-width:calc(100% - 16px);overflow-wrap:anywhere;cursor:pointer;border-radius:999px}
       .gxt2027-note.is-working-origin,.gxt2027-note.is-working-backfill{background:#e4f8ef;color:#14532d;border:1px solid #bce8d2;font-weight:500}
       .gxt2027-note.is-working-origin::before,.gxt2027-note.is-working-backfill::before{content:'';width:6px;height:6px;border-radius:50%;flex:none;background:currentColor;animation:gxt2032Pulse 1.1s ease-in-out infinite}
@@ -26639,7 +26771,7 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
   async function gxt2064RecheckSources(){
     for(const source of gxt2064OrderList()){
       try{
-        const rows=await gxt236SearchOnce(source,'SSIS-001',null);
+        const rows=await (source==='bitsearch'?gxt228Search(source,'SSIS-001',null,true):gxt236SearchOnce(source,'SSIS-001',null));
         const verify=false;
         gxt2064MarkSource(source,{ok:true,fails:0,until:0,verify,reason:Array.isArray(rows)&&rows.length?'正常':'正常'});
         if(source==='bt4g'){const st=gxt2064SourceState();st.bt4gVerify=false;gxt2064SaveSourceState(st);}
