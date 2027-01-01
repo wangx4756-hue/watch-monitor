@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.64-grok
+// @version      2.0.65-grok
 // 2.0.64-grok AVSOX 下划线番号不再落到普通加勒比；本站磁力并入可点胶囊；长按「搜索」管理磁力源；BT4G 验证提示并统一 bt4gprx.com；BTSOW 后台默认关闭；屏外列表图 lazy；进入列表滚到第一条。
 // 2.0.63-grok 六项提速与清理：已查完缓存或已满 8 槽的 Sukebei 条目刷新时不再重排补图（手动「补图」不受影响）；Sukebei 第一步抓详情页队列改为视口优先；Sukebei 补图并发调回 1；图片高度塌陷检测改为加载后一次性轻量检查，去掉 ResizeObserver 与逐次祖先样式遍历；每张卡只保留图下一个状态胶囊，补回来的图加载时显示「补图加载中」；清理 Sukebei 行里预览框之外残留的重复封面图。
 // 2.0.62-grok 图片状态胶囊按红绿灰显示大白话结论，Sukebei 后台补图并发提高到 3 并即时显示排队状态；修复原站无图后补图被父级状态隐藏。
@@ -109,8 +109,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.64-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.64-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.65-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.65-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -7099,7 +7099,14 @@
   function gxt2064SourceView(source){
     const st=gxt2064SourceState();
     const rec=st.status?.[source]||{};
-    if(!gxt2064SourceEnabled(source))return {light:'gray',reason:'已关闭'};
+    if(!gxt2064SourceEnabled(source)){
+      if(!(rec.at||rec.ok===true||rec.ok===false||rec.verify))return {light:'gray',reason:'已关闭 · 未检测'};
+      if(rec.verify)return {light:'yellow',reason:'已关闭 · 需验证'};
+      if(rec.until>Date.now())return {light:'yellow',reason:'已关闭 · 冷却中'+(rec.ok===false&&rec.reason?'（'+rec.reason+'）':'')};
+      if(rec.ok===true)return {light:'green',reason:'已关闭 · 正常'};
+      if(rec.ok===false)return {light:'red',reason:'已关闭 · 失败（'+(rec.reason||'未知原因')+'）'};
+      return {light:'gray',reason:'已关闭 · 未检测'};
+    }
     if(source==='bt4g'&&(rec.verify||st.bt4gVerify))return {light:'yellow',reason:'需验证'};
     if(rec.until>Date.now())return {light:'yellow',reason:'冷却中'};
     if(rec.fails>=1&&rec.ok===false)return {light:'red',reason:rec.reason||'失败'};
@@ -8650,14 +8657,31 @@
     }
     gxt242Attach(entries,entries[0]?.row,true);
   }
-  function gxt228Schedule(container,item,kind,apply){
-    if(kind!=='magnet'||!container?.isConnected||!item?.title)return false;
+  function gxt228Schedule(container,item,kind,apply,native=null){
+    if(kind!=='magnet'||!(container?.isConnected||container&&native?.initial)||!item?.title)return false;
     const key=gxt228Key(item,kind),existing=gxt228Targets.get(container);
-    if(!gxt228Order(item,kind).length&&!gxt228Read(key)?.manualLocked)return false;
+    if(!(native&&native.initial)&&!gxt228Order(item,kind).length&&!gxt228Read(key)?.manualLocked)return false;
+    if(native&&native.initial&&existing&&existing.key===key&&existing.kind===kind&&(existing.running||!existing.completed))return true;
     if(existing&&existing.key===key&&existing.kind===kind){const previous=gxt228Read(key);if(!existing.completed||existing.running||previous&&!item.gxt236Force&&!gxt237Due(key,previous))return true;existing.observer?.disconnect();gxt228Targets.delete(container);}
-    const task={key,kind,run:null,observer:null,images:new Map()};gxt228Targets.set(container,task);
+    if(native)existing?.observer?.disconnect();
+    const task={key,kind,run:null,observer:null,images:new Map(),native:!!native};gxt228Targets.set(container,task);
     const note=gxt228Status(container);
-    const retry=()=>{gxt233VerifyCooldown.clear();task.observer?.disconnect();gxt228Targets.delete(container);gxt228Schedule(container,{...item,gxt236Force:true,recheckPrimary:!!item.primaryError&&!jvs2017Catalog(item.source)},kind,apply);};
+    const retry=()=>{
+      gxt233VerifyCooldown.clear();task.observer?.disconnect();gxt228Targets.delete(container);
+      const next={...item,gxt236Force:true,recheckPrimary:!!item.primaryError&&!jvs2017Catalog(item.source)};
+      if(!native)return gxt228Schedule(container,next,kind,apply);
+      const host=container.isConnected?container:native.control?.parentElement;
+      if(!host)return false;
+      if(host!==container){gxt228Targets.get(host)?.observer?.disconnect();gxt228Targets.delete(host);}
+      const full=native.refresh?native.refresh():item;
+      const started=gxt228Schedule(host,{...full,gxt236Force:true},kind,apply,{...native,initial:false,manual:true});
+      if(!started){
+        gxt228Schedule(host,full,kind,apply,{...native,initial:true,manual:false});
+        toast('当前没有可查询的磁力来源');
+        return false;
+      }
+      return started;
+    };
     const review=rows=>gxt230ReviewDialog(item,kind,rows,row=>{if(gxt230ManualSave(item,kind,row))retry();});
     const openCandidates=result=>gxt238CandidateDialog(item,result,async row=>{
       // A read-state refresh can replace the row while its dialog is still open.
@@ -8701,12 +8725,14 @@
       const locked=gxt238Lock(key,result,row);if(!locked)return false;task.observer?.disconnect();task.completed=true;
       if(apply(locked,null)===false)return false;gxt243SyncRows(key,locked);gxt228Report(note.isConnected?note:gxt228Status(container),locked,kind,retry,review,openCandidates);return true;
     });
-    const alive=()=>gxt228Targets.get(container)===task&&gxt228Opened(container,kind)&&gxt229VisibleRow(container);
+    const manualNative=!!(native&&native.manual);
+    const visibleNow=()=>manualNative?container.isConnected&&!document.hidden:gxt229VisibleRow(container);
+    const alive=()=>gxt228Targets.get(container)===task&&gxt228Opened(container,kind)&&visibleNow();
     const run=async()=>{
       if(task.run)return;
-      if(!gxt228Opened(container,kind)||!note.isConnected)return;
+      if(!(manualNative?container.isConnected:gxt228Opened(container,kind))||!note.isConnected)return;
       if(document.hidden){note._gxt228Resume=run;return;}
-      if(!gxt229VisibleRow(container))return;
+      if(!visibleNow())return;
       const cached=!item.gxt236Force&&gxt228Read(key);
       if(cached&&!gxt237Due(key,cached)&&(cached.status!=='ready'||gxt236Valid(cached))){
         if(['ready','cleared'].includes(cached.status)&&apply(cached,null)===false){note.remove();return;}
@@ -8714,7 +8740,7 @@
         task.observer?.disconnect();task.completed=true;task.run=Promise.resolve();return;
       }
       if(scanning||foreignLease()){gxt228Report(note,{status:'paused'},kind,retry);return;}
-      if(!gxt229VisibleRow(container))return;
+      if(!visibleNow())return;
       task.running=true;gxt242Foreground++;gxt243BackgroundController?.abort();
       task.run=gxt228Turn.then(async()=>{
         if(!alive()){task.run=null;task.running=false;return;}
@@ -8731,6 +8757,18 @@
           note.hidden=false;note.style.display='grid';note.textContent=(kind==='magnet'?'找种':'找图')+'：正在核对';
           try{result=await gxt228Lookup(item,kind,alive,source=>{if(alive())note.textContent=(kind==='magnet'?'找种':'找图')+'：正在查 '+gxt228Label(source);},gxt228Search,gxt228Resource,verifyImage);}
           catch{result={status:'fail',attempts:[]};}
+          if(native&&result.status!=='cancelled'){
+            const seed=native.seed;
+            // Keep the site's own magnet as a selectable alternative without changing the chosen result.
+            const before=gxt228Read(key);
+            if(!before&&seed)gxt228Save(key,seed);
+            const candidates=Array.isArray(result.candidateResults)?result.candidateResults.slice():[];
+            if(seed){
+              const own=gxt238CandidateRows(seed)[0];
+              if(own&&!candidates.some(c=>gxt238Hash(c.value)===gxt238Hash(own.value)))candidates.push(own);
+              result={...result,candidateResults:candidates,candidateCount:Math.max(candidates.length,result.candidateCount||0)};
+            }
+          }
           if(result.status!=='cancelled'){result=gxt228Save(key,result);gxt243SyncRows(key,result);}
         }
         if(!alive()||result.status==='cancelled'){task.run=null;task.running=false;note._gxt228Resume=run;if(note.isConnected&&gxt228Opened(container,kind))gxt228Report(note,{status:'paused'},kind,retry);return;}
@@ -8742,13 +8780,43 @@
       }).catch(()=>{if(note.isConnected)gxt228Report(note,{status:'fail'},kind,retry);}).finally(()=>{task.running=false;gxt242Foreground=Math.max(0,gxt242Foreground-1);});
       gxt228Turn=task.run.catch(()=>{});
     };
+    if(native&&native.initial){
+      let cached=key?gxt228Read(key):null;
+      if(!cached&&key&&gxt236Durable(key)){
+        const stored=gxt236Stored(key);
+        if(stored&&(gxt236Valid(stored)||stored.manualLocked||stored.status==='cleared'||stored.candidateResults?.length||stored.attempts?.length))cached=stored;
+      }
+      const row=container.closest('.gxt-unread-list-row,tr,.movie-list .item,.gxt-avsox-row,.gxt-jp-card');
+      if(!cached&&row){
+        const rowKey=gxt242RowKeys.get(row),registered=gxt243RowItems.get(row);
+        if(rowKey&&rowKey!==key&&registered&&(!item.url||registered.url===item.url)){
+          const other=gxt228Read(rowKey)||gxt236Stored(rowKey);
+          if(other&&(gxt236Valid(other)||other.manualLocked||other.status==='cleared'||other.candidateResults?.length||other.attempts?.length))cached=other;
+        }
+      }
+      const initial=cached||native.seed;
+      task.completed=true;
+      note.dataset.gxt2064Native='1';
+      if(cached&&(gxt236Valid(cached)||cached.status==='cleared')){
+        const live=native.control?.isConnected?native.control:container.querySelector('a.gxt-115-control');
+        if(cached.status==='cleared'||(live&&gxt228StrictMagnet(live.dataset.magnet)!==gxt228StrictMagnet(cached.value)))apply(cached,null);
+      }
+      gxt228Report(note.isConnected?note:gxt228Status(container),cached?{...cached,fromCache:true}:initial,kind,retry,review,openCandidates);
+      return true;
+    }
     if(!key){gxt228Report(note,{status:'uncertain'},kind,null);return true;}
     note.textContent='';note.hidden=true;note.style.display='none';
     const observe=container.closest?.('.gxt-unread-list-row,tr,.movie-list .item,.gxt-jp-card,.gxt-avsox-row')||container;
     const onVisible=()=>{if(!task.running)void run();};
     task.observer={disconnect:()=>observe._gxt229Observe?.delete(onVisible)};
-    gxt229ObserveRow(container,onVisible);
-    if(document.hidden)note._gxt228Resume=run;
+    if(manualNative){
+      note.dataset.gxt2064Native='1';
+      void run();
+      if(document.hidden)note._gxt228Resume=run;
+    }else{
+      gxt229ObserveRow(container,onVisible);
+      if(document.hidden)note._gxt228Resume=run;
+    }
     return true;
   }
   function gxt228NodeItem(node){
@@ -14569,22 +14637,108 @@ function paintListTitles(candidates,region){
 
   function gxt2064NativeMagnetPill(parent,control,magnet,extra={}){
     if(!parent)return;
-    const uri=looseMagnet(magnet)||gxt228StrictMagnet(magnet)||'';
+    const uri=gxt228StrictMagnet(magnet)||gxt228StrictMagnet(looseMagnet(magnet))||looseMagnet(magnet)||'';
     if(!uri)return;
     parent.querySelectorAll('[data-gxt229-origin]').forEach(el=>el.remove());
-    const item=control?gxt228NodeItem(control):{};
-    const source=item.source||sourceFromUrl(item.url||'')||'';
-    const note=gxt228Status(parent);
-    if(note.querySelector('[data-gxt249-report]')&&note.dataset.gxt2064Native!=='1')return;
-    const result={status:'ready',nativeDefault:true,match:'原页一致',source:source||'本站',value:uri,res:gxt229ResolvedQuality(uri,item.title||''),sizeBytes:gxt237MagnetSize(uri),targetTitle:item.title||''};
-    const retry=()=>{
-      const host=parent.isConnected?parent:control?.parentElement;
-      if(!host)return;
-      gxt228Schedule(host,{...item,magnet:uri,gxt236Force:true},'magnet',()=>true);
+    const existingNote=parent.querySelector(':scope > [data-gxt228-note]');
+    if(existingNote?.querySelector('[data-gxt249-report]')&&existingNote.dataset.gxt2064Native!=='1')return;
+    const selector='.gxt-unread-list-row,tr,.movie-list .item,.gxt-avsox-row,.gxt-jp-card';
+    const text=v=>String(v?.nodeType?v.textContent:v||'').replace(/\s+/g,' ').trim();
+    const build=()=>{
+      const supplied=extra.item||{};
+      const row=supplied.row||parent.closest(selector)||control?.closest(selector)||null;
+      const node=control?gxt228NodeItem(control):{};
+      const registered=row?gxt243RowItems.get(row):null;
+      const titleLink=row?.querySelector('.gxt-avsox-title,.gxt-item-title,.gxt-readable-title,.video-title,.gxt-title-text,.title,a[data-gxt-href]');
+      let linkUrl='';
+      const href=titleLink?.getAttribute('href')||titleLink?.getAttribute('data-gxt-href')||'';
+      try{if(href&&!/^(magnet:|#|javascript:)/i.test(href))linkUrl=new URL(href,location.href).href;}catch{}
+      const base=Object.keys(supplied).length?supplied:node;
+      const preferredUrl=text(supplied.url||node.url||registered?.url||row?.dataset.url||row?.dataset.gxt241ReadUrl||linkUrl||location.href);
+      const same=registered&&(!registered.url||registered.url===preferredUrl||!base.url);
+      let linkTitle='';
+      if(titleLink){
+        linkTitle=titleLink.dataset.gxtOriginalTitle||'';
+        if(!linkTitle){const clone=titleLink.cloneNode(true);clone.querySelectorAll('.gxt-sukebei-date,[data-gxt242-status]').forEach(e=>e.remove());linkTitle=clone.textContent;}
+      }
+      const item={};
+      for(const [k,v] of Object.entries(node||{}))if(!['row','cell','titleEl'].includes(k))item[k]=v;
+      for(const [k,v] of Object.entries(supplied))if(!['row','cell','titleEl'].includes(k)&&v!==undefined&&v!=='')item[k]=v;
+      item.url=preferredUrl;
+      item.title=text(supplied.title)||text(node.title)||text(control?.dataset.title)||text(registered&&same?registered.title:'')||text(row?.dataset.title)||text(linkTitle)||text(row?.dataset.code)||text(gxt235ResourceName(uri,''));
+      item.source=text(supplied.source||node.source||control?.dataset.source||(same?registered?.source:'')||row?.dataset.source||sourceFromUrl(item.url)||sourceFromUrl(location.href));
+      // Preserve the canonical cache identity of the row when this is the same work.
+      if(same&&registered?.title){
+        const canonical={...registered,title:text(registered.title)};
+        const ownKey=gxt228Key(item,'magnet'),rowKey=gxt228Key(canonical,'magnet');
+        const rowStored=rowKey?(gxt228Read(rowKey)||gxt236Stored(rowKey)):null;
+        const ownStored=ownKey?(gxt228Read(ownKey)||gxt236Stored(ownKey)):null;
+        if((rowStored&&!ownStored)||(!ownStored&&(!node.title&&!supplied.title)))Object.assign(item,{title:canonical.title,code:canonical.code||'',url:canonical.url||item.url,source:canonical.source||item.source,region:canonical.region||item.region});
+      }
+      if(!item.code){
+        const identity=gxt228Identity(item);
+        // Derive a code only when it preserves the existing cache identity.
+        const derived=text(control?.dataset.code||row?.dataset.code||(same?registered?.code:'')||jvs2017Code(item.title)?.code||identity?.query||'');
+        const before=gxt228Key(item,'magnet');
+        for(const candidate of [derived,text(jvs2017Code(item.title)?.code),text(identity?.query)]){
+          if(candidate&&(!before||gxt228Key({...item,code:candidate},'magnet')===before)){item.code=candidate;break;}
+        }
+      }
+      item.code=text(item.code);
+      item.region=text(item.region||(same?registered?.region:'')||control?.dataset.region||row?.dataset.region)||gxt228Region(item);
+      item.magnet=uri;
+      delete item.gxt236Force;
+      return item;
     };
-    const pick=result0=>gxt238CandidateDialog(item,result0,null,retry,null);
-    note.dataset.gxt2064Native='1';
-    gxt228Report(note,result,'magnet',retry,null,pick);
+    const item=build();
+    const source=item.source;
+    const seed=extra.provenance||{status:'ready',nativeDefault:true,match:'原页一致',source:source||'本站',url:item.url,value:uri,res:gxt229ResolvedQuality(uri,item.title),sizeBytes:gxt237MagnetSize(uri),targetTitle:item.title,siteTitle:item.title,resourceTitle:gxt235ResourceName(uri,item.title)};
+    if(!extra.provenance){
+      seed.candidateResults=[{...gxt238Candidate({source:seed.source,title:item.title,siteTitle:item.title,url:item.url},seed,'ready','当前采用'),identityChecked221:true}];
+      seed.candidateCount=1;seed.attempts=[];
+    }
+    const apply=result=>{
+      const host=parent.isConnected?parent:control?.parentElement;
+      if(!host?.isConnected)return false;
+      let live=control?.isConnected?control:host.querySelector('a.gxt-115-control,button.gxt-magnet-button,button.gxt-magnet-state');
+      if(!live)return false;
+      const row=live.closest(selector)||host.closest(selector)||extra.item?.row||null;
+      const key=gxt228Key(build(),'magnet');
+      if(result.status==='cleared'){
+        const blank=document.createElement('button');blank.type='button';blank.disabled=true;blank.className='gxt-magnet-button gxt-115-unavailable is-off';blank.textContent='未选择';blank.dataset.gxt241Cleared='1';
+        for(const k of ['url','source','title','region','code','id'])if(live.dataset[k])blank.dataset[k]=live.dataset[k];
+        live.replaceWith(blank);control=blank;
+        const slot=blank.closest('[data-gxt-115-slot]');if(slot)slot._gxtLink='';
+        gxt231MarkMagnetRow(row,false);if(row&&gxt242RowKeys.has(row))gxt242Badge(row,'待查');
+        if(key)gxt243SyncRows(key,result);
+        return true;
+      }
+      if(!gxt236Valid(result))return false;
+      const value=result.value,href=cloud115Url(value)||value;
+      if(live.tagName!=='A'){
+        const link=document.createElement('a');
+        for(const k of ['url','source','title','region','code','id'])if(live.dataset[k])link.dataset[k]=live.dataset[k];
+        link.textContent='115下载';link.href='#';
+        link.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();openMagnet(link.dataset.magnet,'');});
+        live.replaceWith(link);live=link;
+      }
+      live.className='gxt-magnet-button gxt-115-control is-on';
+      live.dataset.magnet=live.dataset.magnet&&gxt228StrictMagnet(live.dataset.magnet)===gxt228StrictMagnet(value)?live.dataset.magnet:href;
+      if(live.closest('#gxt-root'))live.href=href;
+      mark115On(live);
+      control=live;
+      const slot=live.closest('[data-gxt-115-slot]');if(slot)slot._gxtLink=looseMagnet(value)||href;
+      gxt231MarkMagnetRow(row);
+      if(key){
+        if(row){
+          if(!gxt243VisibleRows.has(key))gxt243VisibleRows.set(key,new Set());
+          gxt243VisibleRows.get(key).add(row);
+        }
+        gxt243SyncRows(key,result);
+      }
+      return true;
+    };
+    return gxt228Schedule(parent,item,'magnet',apply,{initial:true,seed,control,refresh:build});
   }
 
   function paintMagnetNode(node,magnet,note,primaryError=null){
@@ -20757,9 +20911,8 @@ function paintListTitles(candidates,region){
       const res=gxt229ResolvedQuality(uri,String(item.title?.textContent||item.title||''));
       if((item.source||sourceFromUrl(item.url))!=='1337x'){
         if(prov){
-          const note=gxt228Status(main);
-          gxt228Report(note,prov,'magnet',()=>gxt228Schedule(main,{url:item.url,title:String(item.title?.textContent||item.title||''),source:item.source||sourceFromUrl(item.url),code:item.code||'',region:item.region||'jp',gxt236Force:true},'magnet',()=>true));
-        }else gxt2064NativeMagnetPill(main,control,uri,{provided});
+          gxt2064NativeMagnetPill(main,control,uri,{provided,item,provenance:prov});
+        }else gxt2064NativeMagnetPill(main,control,uri,{provided,item});
       }
     }else{
       const mark=document.createElement('button');
@@ -21057,7 +21210,6 @@ function paintListTitles(candidates,region){
   }
   function loadDisplayedImage(img,url,fallback='',signal=null,referers=[]){
     if(typeof paused239!=='undefined'&&paused239)return paused239.then(()=>loadDisplayedImage(...arguments));
-    if(typeof gxt2064LazyImage==='function')gxt2064LazyImage(img);
     const list=[];
     const push=value=>{
       const next=previewSafeUrl(value,location.href);
@@ -21075,7 +21227,6 @@ function paintListTitles(candidates,region){
       let settled=false;
       const finish=(ok,fallback=false,cancelled=false)=>{
         if(settled)return;settled=true;
-        if(typeof gxt2064LazyImage==='function')gxt2064LazyImage(img);
         img.onload=null;img.onerror=null;
         if(!ok)img.removeAttribute('src');
         done241?.(cancelled?'已取消':ok?'显示就绪':'图片加载失败',!cancelled&&!ok);
@@ -21098,7 +21249,6 @@ function paintListTitles(candidates,region){
         img.onerror=()=>end(false);
         const stop=()=>end(false);
         signal?.addEventListener('abort',stop,{once:true});
-        if(img.loading==='lazy')img.loading='eager';
         img.src=src;
       });
       void (async()=>{
@@ -25997,6 +26147,17 @@ html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 :is(#gxt-root,#gxt-avsox-plain,
 :is(.gxt-detail-btn,[data-gxt-detail],[data-gxt-avsox-detail]){--primary-column:3}
 :is([data-gxt-en-save],[data-gxt-avsox-save],[data-action="collection-delete"],[data-action="feed-save221"],[data-action="unread-save"],[data-action="feed-unavailable"]){--primary-column:4}
 html.gxt-ui-219 [data-gxt-115-main]>.gxt-source-note,html.gxt-ui-219 [data-primary222]>.gxt-source-note{grid-column:1/-1!important}
+/* Native magnet reports follow the visibility of their collapsed list row. */
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219.gxt-ui-219 :is(
+ .gxt-avsox-row:not(.gxt-open,.gxt-row-open,.gxt-func-open),
+ .gxt-func-host.gxt-force-list:not(.gxt-func-open,.gxt-row-open,.gxt-open),
+ :is(tr,.movie-list .item,.gxt-jp-card).gxt-func-host:not(.gxt-func-open,.gxt-row-open,.gxt-force-pic,.gxt-open),
+ .gxt-unread-list-row:not(.gxt-row-open)
+) [data-gxt228-note][data-gxt2064-native],
+html.gxt-ui-219.gxt-ui-219 [data-gxt228-note][data-gxt2064-native]:empty{
+ display:none!important;margin:0!important;padding:0!important;border:0!important;
+ min-height:0!important;background:none!important;
+}
 html.gxt-ui-219 :is([data-gxt-row-tools],.gxt-115-slot):has([data-gxt-115-main]){width:100%!important;box-sizing:border-box!important}
 html.gxt-ui-219 [data-gxt-row-tools] [data-gxt-band="above"]:has([data-gxt-line="1"]){margin:0!important}
 html.gxt-ui-219 :is(#gxt-root,#gxt-avsox-plain,body) img.gxt-229-image[hidden],html.gxt-ui-219 .gxt-preview-gallery img[hidden]{display:none!important}
@@ -26394,19 +26555,6 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
       if(t&&t.dataset.gxt2064Held==='1')e.preventDefault();
     },true);
   }
-  function gxt2064LazyImage(img){
-    if(!img||img.tagName!=='IMG')return;
-    img.decoding='async';
-    const card=img.closest('tr,.movie-list .item,.gxt-avsox-row,.gxt-jp-card,.gxt-unread-list-row,a.movie-card');
-    const rows=[...document.querySelectorAll('table.torrent-list tbody tr, table.table-list tbody tr, .movie-list .item, .gxt-avsox-row, a.movie-card')];
-    const idx=card?rows.indexOf(card):-1;
-    const rect=(card||img).getBoundingClientRect();
-    const off=rect.top>window.innerHeight+80||rect.bottom< -80;
-    img.loading=(idx>=0&&idx<2)||!off?'eager':'lazy';
-  }
-  function gxt2064ScanLazy(root=document){
-    for(const img of root.querySelectorAll?.('img.gxt-row-pic, .gxt-preview-gallery img, [data-gxt-inline-preview] img, .movie-list img, a.movie-card img, table.torrent-list img, table.table-list img, .gxt-unread-preview img')||[])gxt2064LazyImage(img);
-  }
   let gxt2064ScrollDone=false,gxt2064UserScrolled=false,gxt2064ProgramScroll=false;
   function gxt2064FirstListItem(){
     const sels=['table.torrent-list tbody tr','table.table-list tbody tr','.movie-list .item','#gxt-avsox-plain .gxt-avsox-row','a.movie-card','.gxt-jp-card'];
@@ -26473,13 +26621,13 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
     gxt2064BindScrollGuard();
     gxt2064WatchVerifyReturn();
     gxt2064Bt4gPageCheck();
-    const kick=()=>{gxt2064ScanLazy();gxt2064AutoScroll();gxt2064Bt4gPageCheck();};
+    const kick=()=>{gxt2064AutoScroll();gxt2064Bt4gPageCheck();};
     kick();
     setTimeout(kick,400);
     setTimeout(kick,1200);
     setTimeout(kick,2500);
     if(typeof MutationObserver==='function'){
-      const mo=new MutationObserver(()=>{gxt2064ScanLazy();if(!gxt2064ScrollDone)gxt2064AutoScroll();});
+      const mo=new MutationObserver(()=>{if(!gxt2064ScrollDone)gxt2064AutoScroll();});
       mo.observe(document.documentElement,{childList:true,subtree:true});
     }
   }
