@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""2.0.67-grok: light list auto-scroll, restored checked suffix after reload, magnet pill matches 2.0.63."""
+"""2.0.67-grok: light list auto-scroll, image status unchanged from 2.0.63, magnet pill matches 2.0.63."""
 import ast, os, re, subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -34,6 +34,20 @@ def historical(ref):
 
 STABLE = historical("v2.0.63-grok")
 assert STABLE
+
+def function(text, name):
+    m = re.search(r"^  (?:async )?function " + re.escape(name) + r"\(", text, re.M)
+    assert m, name
+    end = re.search(r"^  \}\n", text[m.end():], re.M)
+    assert end, name
+    return text[m.start():m.end() + end.end()]
+
+for name in ("gxt2063SkipAutoBackfill", "gxt2063BackfillCacheDone", "gxt2060EnqueueSukebeiBackfill",
+             "gxt2062Conclusion", "gxt2027Paint"):
+    assert function(RAW, name) == function(STABLE, name), name
+skip = function(RAW, "gxt2060EnqueueSukebeiBackfill")
+assert ".checked=" not in skip and "gxt2027SetStatus" not in skip
+ok("image status: skip-backfill and status rendering are identical to 2.0.63, no extra status mutation")
 
 def exposed(text):
     cut = text.rindex("})();")
@@ -131,8 +145,9 @@ with sync_playwright() as p:
     ok(f"back navigation does not auto-scroll {back}")
     ctx.close()
 
-    # ---- status suffix on reload with clean checked cache ----
-    for label, text in [("2.0.67", RAW), ("2.0.63", STABLE)]:
+    # ---- status on reload with clean checked cache matches 2.0.63 ----
+    status_results = {}
+    for label, text in [("2.0.63", STABLE), ("2.0.67", RAW)]:
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         ctx.route("**/*", lambda route: serve_status(route, 2))
         pg = ctx.new_page()
@@ -160,15 +175,12 @@ with sync_playwright() as p:
         again = pg.evaluate(NOTES)
         calls = pg.evaluate("()=>({calls:__jpCalls, peak:__peak})")
         print(label, "first", first, first_calls, "reload", again, calls, flush=True)
+        assert calls["calls"] == 0, calls
+        assert calls["peak"] in (0, 1), calls
+        status_results[label] = {"first": first, "reload": again, "calls": calls}
         if label == "2.0.67":
-            assert calls["calls"] == 0, calls
-            assert calls["peak"] in (0, 1), calls
-            assert all(n == ["原图正常 · 已查完无更多补图"] for n in again), again
-            assert not any(n == ["原图正常"] for n in again), again
-            ok("reload with clean checked cache shows 原图正常 · 已查完无更多补图 and makes 0 backfill lookups")
-        else:
-            assert calls["calls"] == 0, calls
-            ok(f"2.0.63 reload baseline notes={again} calls={calls['calls']}")
+            assert status_results["2.0.67"] == status_results["2.0.63"], status_results
+            ok("first visit and reload status with clean checked cache match 2.0.63, with 0 redundant backfill lookups")
         ctx.close()
 
     # concurrency stays 1 when backfill actually runs

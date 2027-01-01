@@ -2,7 +2,7 @@
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
 // @version      2.0.67-grok
-// 2.0.67-grok 进列表自动滚动不再全页扫描和强制重排，监听在完成后断开；刷新后命中已查完缓存或跳过补图时恢复「原图正常 · 已查完无更多补图」；磁力胶囊恢复 2.0.63 的样式。
+// 2.0.67-grok 进列表自动滚动只检查顶部页头和导航，监听在完成后断开；磁力胶囊恢复 2.0.63 的样式。
 // 2.0.64-grok AVSOX 下划线番号不再落到普通加勒比；本站磁力并入可点胶囊；长按「搜索」管理磁力源；BT4G 验证提示并统一 bt4gprx.com；BTSOW 后台默认关闭；屏外列表图 lazy；进入列表滚到第一条。
 // 2.0.63-grok 六项提速与清理：已查完缓存或已满 8 槽的 Sukebei 条目刷新时不再重排补图（手动「补图」不受影响）；Sukebei 第一步抓详情页队列改为视口优先；Sukebei 补图并发调回 1；图片高度塌陷检测改为加载后一次性轻量检查，去掉 ResizeObserver 与逐次祖先样式遍历；每张卡只保留图下一个状态胶囊，补回来的图加载时显示「补图加载中」；清理 Sukebei 行里预览框之外残留的重复封面图。
 // 2.0.62-grok 图片状态胶囊按红绿灰显示大白话结论，Sukebei 后台补图并发提高到 3 并即时显示排队状态；修复原站无图后补图被父级状态隐藏。
@@ -23381,16 +23381,6 @@ function paintListTitles(candidates,region){
     if(!k||gxt2060BackfillDone.has(k))return;
     if(gxt2063SkipAutoBackfill(item)){
       item.cell.querySelector('[data-gxt-sukebei-pending]')?.remove();
-      // 2.0.67-grok: skipping a clean cached or already-complete backfill must restore the in-memory checked mark.
-      // The suffix is painted only when the preliminary status text is non-empty; a finished lookup records status "none".
-      if(typeof gxt2029CanAutoBackfill!=='function'||gxt2029CanAutoBackfill(item)){
-        const d=gxt2062Data(item,true);
-        if(d)d.checked=true;
-        const id=gxt201PreviewIdentity(item);
-        const st=id?gxt2027Mem.status.get(id):'';
-        if(st!=='error'&&st!=='running')gxt2027SetStatus(item,'none');
-        else gxt2062Refresh(item);
-      }
       return;
     }
     gxt2060BackfillDone.add(k);
