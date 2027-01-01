@@ -2,6 +2,7 @@
 from pathlib import Path
 exec(Path('tests/mobile207.py').read_text().split('with sync_playwright()')[0])
 script=script[:script.rindex('})();')]+'''window.openFixtureViewer=(img,jp)=>gxt221ImageViewer(img,jp);
+window.avsoxSettled=()=>!!avsoxPlainKey&&!avsoxPlainBusy;
 window.fixtureAvsox=()=>{
   document.documentElement.classList.add('gxt-avsox-plain');
   ensureAvsoxPlainStyle();ensureAvsoxPlainToggle();
@@ -109,6 +110,8 @@ with sync_playwright() as pw:
     page.goto('https://avsox.shop/cn/search/demo')
     page.evaluate(SETUP,0)
     page.add_script_tag(content=script)
+    # The fixture GM request fails asynchronously and replaces the list on completion.
+    page.wait_for_function('window.avsoxSettled()')
     page.evaluate('fixtureAvsox()')
     page.locator('#gxt-avsox-plain .gxt-avsox-row').first.wait_for()
     page.wait_for_timeout(450)

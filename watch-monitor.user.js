@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.68-grok
+// @version      2.0.69-review
+// 2.0.69-review 单条标题按需读图、Sukebei 标题解析复用、卡片间距与边框统一、红绿图片状态、首条定位修正。
 // 2.0.68-grok 以 2.0.63-grok 为底重做 2.0.64 的六项：AVSOX 下划线番号厂牌隔离；本站磁力并入可点胶囊；长按「搜索」管理磁力源；BT4G 验证提示并统一 bt4gprx.com；BTSOW 后台默认关闭；进入列表滚到第一条（只查顶部页头和导航）。另加两项已确认的样式修正：去掉 1337x 与 Sukebei 卡片底部 8px 浅绿条；Sukebei 预览图左右居中（1337x 预览图不动）。其余与 2.0.63 一致。
 // 2.0.63-grok 六项提速与清理：已查完缓存或已满 8 槽的 Sukebei 条目刷新时不再重排补图（手动「补图」不受影响）；Sukebei 第一步抓详情页队列改为视口优先；Sukebei 补图并发调回 1；图片高度塌陷检测改为加载后一次性轻量检查，去掉 ResizeObserver 与逐次祖先样式遍历；每张卡只保留图下一个状态胶囊，补回来的图加载时显示「补图加载中」；清理 Sukebei 行里预览框之外残留的重复封面图。
 // 2.0.62-grok 图片状态胶囊按红绿灰显示大白话结论，Sukebei 后台补图并发提高到 3 并即时显示排队状态；修复原站无图后补图被父级状态隐藏。
@@ -109,8 +110,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.68-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.68-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.69-review/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.69-review/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -2564,6 +2565,7 @@
   function showAll1337Images(){
     if(!isEnSite()||/^\/torrent\//i.test(location.pathname))return;
     resume1337(document);
+    resume1337(document);
     const tables=gxt252PreviewTables();
     if(!tables.length)return;
     const rows=tables.flatMap(table=>[...table.querySelectorAll('tbody tr')]).filter(tr=>tr.querySelector('a:is([href*="/torrent/"],[data-gxt-href*="/torrent/"])')&&!tr.closest('[data-gxt-res-hidden="1"]'));
@@ -4329,6 +4331,7 @@
       if(key){if(next)titleOpenIds.add(key);else titleOpenIds.delete(key);}
     }else row.classList.toggle('gxt-row-shut',!next);
     if(inNav)syncPicButton();
+    if(next)resume1337(row);
     if(next&&row.querySelector?.('[data-gxt1337-deferred]'))resume1337(row);
     return next;
   }
@@ -5304,6 +5307,9 @@
         html body #gxt-avsox-plain-toggle{display:none!important}
         html [data-gxt1337-numbers][data-gxt200-preview-controls]{gap:6px!important;padding:5px 0!important;overflow-anchor:none}
         html [data-gxt1337-numbers][data-gxt200-preview-controls] button[aria-pressed]{display:inline-flex!important;align-items:center!important;justify-content:center!important;min-width:38px!important;min-height:38px!important;box-sizing:border-box!important;margin:0!important;touch-action:manipulation}
+        html [data-gxt1337-numbers][data-gxt200-preview-controls]{gap:6px!important;padding:5px 0!important;overflow-anchor:none}
+        html [data-gxt1337-numbers][data-gxt200-preview-controls] button[aria-pressed]{display:inline-flex!important;align-items:center!important;justify-content:center!important;min-width:38px!important;min-height:38px!important;box-sizing:border-box!important;margin:0!important;touch-action:manipulation}
+        html [data-gxt1337-numbers][data-gxt200-preview-controls] button[aria-pressed=true]{background:#14944f!important;color:#fff!important;border-color:#14944f!important}
         #gxt-dock{position:fixed!important;top:auto!important;bottom:calc(max(var(--dock-inset,0px),env(safe-area-inset-bottom,0px),100% - 100dvh) + var(--dock-lift,0px) + 6px)!important;left:0;right:auto!important;z-index:2147483647!important;display:flex;justify-content:center;align-items:center;gap:8px;background:transparent!important;padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;pointer-events:none!important;transition:none!important;animation:none!important;backdrop-filter:none!important;filter:none!important;box-sizing:border-box!important}
         html table.table-list .gxt-preview-gallery:has([data-gxt1337-numbers]) button::before,html table.table-list .gxt-preview-gallery:has([data-gxt1337-numbers]) button::after,
         #gxt-dock::before,#gxt-dock::after,#gxt-dock>button::before,#gxt-dock>button::after{content:none!important;display:none!important}
@@ -12150,6 +12156,7 @@ function paintListTitles(candidates,region){
     park115(item.cell);
     watch115(host);
     if(en)resume1337(host);
+    if(en)resume1337(host);
     if(isEnSite()&&(first||needButton))void loadOne1337(host);
     if(isJpSite()&&(first||needButton))void loadJavdbListMagnet(host,item);
     if(isJpSite())gxt228NativePreview(host,{...item,title:c.title,region:'jp'});
@@ -18529,6 +18536,18 @@ function paintListTitles(candidates,region){
     }
   }
 
+  function size1337(host,img){
+    const button=img.closest('.gxt-preview-open');
+    for(const node of [host,button,img]){
+      if(!node)continue;
+      node.style.cssText+=';box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;min-height:0!important;max-height:none!important;aspect-ratio:auto!important;margin-inline:0!important;padding:0!important;float:none!important';
+    }
+    if(button)button.style.cssText+=';display:block!important;line-height:0!important;border:0!important;border-radius:0!important;margin:0!important';
+    img.style.cssText+=';display:block!important;position:static!important;object-fit:contain!important;margin:0!important;overflow-anchor:none';
+  }
+  function resume1337(area){
+    for(const bar of area.querySelectorAll('[data-gxt1337-deferred]'))bar.selectDefault(mode1337());
+  }
   function fitPreviewImage(img,size=img){
     if(!img||!size.naturalWidth||!size.naturalHeight)return;
     // Use both constraints. A portrait gets a narrower box, a landscape a shorter one.
@@ -18820,6 +18839,10 @@ function paintListTitles(candidates,region){
       }
       if(numbered2017)return;
       if(numbered)return;
+      if(numbered){
+        for(const [n,b] of numbers.entries())b.setAttribute('aria-pressed',String(index===n));
+        return;
+      }
       count.textContent=(index+1)+' / '+list.length;
       if(modeButton)modeButton.textContent=isSheet206(list[index])?'看单图':'看全片';
     };

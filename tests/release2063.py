@@ -8,9 +8,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw
-assert re.search(r"// @version\s+2\.0\.63-grok\n", raw)
+assert re.search(r"// @version\s+2\.0\.69-review\n", raw)
 for field in ("updateURL", "downloadURL"):
-    assert re.search(r"// @" + field + r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.63-grok/watch-monitor\.user\.js", raw)
+    assert re.search(r"// @" + field + r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.69-review/watch-monitor\.user\.js", raw)
 assert "const limit=1;" in raw and "const limit=3;" not in raw
 assert "gxt2062Resize" not in raw and "gxt2062Observed" not in raw
 assert "if(curScore>=1e6)" not in raw
@@ -173,12 +173,13 @@ with sync_playwright() as p:
     pg.context.close()
 
     # ---- 2. stage-1 detail fetch is viewport-first ----
-    pg = boot(14)
+    # Compact cards fit 14 rows in the viewport. Keep a genuinely offscreen group.
+    pg = boot(24)
     DETAIL_LOG.clear()
     pg.evaluate("()=>{const rows=document.querySelectorAll('table.torrent-list tbody tr'); rows[rows.length-1].scrollIntoView({block:'end'}); GM_setValue('gxt-list-preview',true);}")
-    global START_RECTS
-    START_RECTS = pg.evaluate("()=>[...document.querySelectorAll('table.torrent-list tbody tr')].map(r=>{const b=r.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom)];})")
-    pg.evaluate("()=>{ t.applyTitleMode(); t.initSukebeiPreviews(); }")
+    # Pending indicators change row height. Read the viewport synchronously when
+    # the queue starts, before the first async detail response can expand a card.
+    START_RECTS = pg.evaluate("()=>{ t.applyTitleMode(); t.initSukebeiPreviews(); return [...document.querySelectorAll('table.torrent-list tbody tr')].map(r=>{const b=r.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom)];});}")
     pg.wait_for_timeout(6000)
     order = [int(p.rsplit("/", 1)[-1]) - 9300 for p in DETAIL_LOG]
     rects = pg.evaluate("()=>[...document.querySelectorAll('table.torrent-list tbody tr')].map(r=>{const b=r.getBoundingClientRect();return [Math.round(b.top),Math.round(b.bottom)];})")
@@ -296,4 +297,4 @@ with sync_playwright() as p:
     browser.close()
 
 assert not errors, errors
-print("ALL 2.0.63-grok CHECKS PASSED")
+print("ALL 2.0.63 SCENARIOS PASSED ON 2.0.69-review")

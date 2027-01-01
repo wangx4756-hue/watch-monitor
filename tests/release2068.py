@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw
-assert re.search(r"// @version\s+2\.0\.68-grok\n", raw)
+assert re.search(r"// @version\s+2\.0\.69-review\n", raw)
 jp = raw.split("const JP_EXT")[1].split("const esc")[0]
 assert "bt4g.org" not in jp
 assert "https://bt4gprx.com/search?q=${q}&orderby=time" in jp
@@ -18,7 +18,7 @@ print("PASS static: name, version, BT4G manual domain, static badge removed, no 
 
 import subprocess, difflib
 for field in ("updateURL", "downloadURL"):
-    assert re.search(r"// @" + field + r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.68-grok/watch-monitor\.user\.js", raw), field
+    assert re.search(r"// @" + field + r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.69-review/watch-monitor\.user\.js", raw), field
 assert "querySelectorAll('body *')" not in raw and "gxt2064LazyImage" not in raw and "gxt2064ScanLazy" not in raw
 assert "function gxt2064TopOffset()" in raw and "setTimeout(()=>mo.disconnect(),4000)" in raw
 assert "const limit=1;" in raw
@@ -709,4 +709,4 @@ with sync_playwright() as p:
     assert res["68"]["g13"] == res["63"]["g13"], (res["68"]["g13"], res["63"]["g13"])
     ok(f"visual fix 8: Sukebei preview gallery centered {[(round(g['galLeft'],1), round(g['galRight'],1)) for g in res['68']['gal']]} (2.0.63 {[(round(g['galLeft'],1), round(g['galRight'],1)) for g in res['63']['gal']]}); 1337x gallery unchanged {res['68']['g13']}")
     browser.close()
-print("ALL 2.0.68-grok CHECKS PASSED")
+print("ALL 2.0.68 SCENARIOS PASSED ON 2.0.69-review")
