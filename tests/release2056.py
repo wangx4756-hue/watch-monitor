@@ -1,12 +1,12 @@
-"""2.0.56-grok: 7-item cross-site UX & polish verification (mobile 390px)."""
+"""2.0.57-grok: 7-item cross-site UX & polish verification (mobile 390px)."""
 import pathlib, re
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path("/workspace/watch-monitor-2048")
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw, "@name must remain exact"
-assert re.search(r"// @version\s+2\.0\.56-grok\n", raw), "@version must be 2.0.56-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.56-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.57-grok\n", raw), "@version must be 2.0.57-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.57-grok/watch-monitor.user.js" in raw
 
 code = re.sub(r"^\s*//\s*==UserScript==[\s\S]*?//\s*==/UserScript==", "", raw)
 code = code.replace(
@@ -274,7 +274,7 @@ with sync_playwright() as p:
       const visBadges = [...document.querySelectorAll('table.torrent-list [data-gxt242-status]')].filter(el => getComputedStyle(el).display !== 'none').length;
       return { compact: bar.dataset.gxtCompactEmpty, visBtns, barHeight: Math.round(bar.getBoundingClientRect().height), visBadges };
     }""")
-    assert sk_img["compact"] == "1" and sk_img["visBtns"] == ["重新找图"] and sk_img["barHeight"] <= 48 and sk_img["visBadges"] == 0, sk_img
+    assert sk_img["compact"] == "1" and sk_img["visBtns"] == ["重新找图", "补图"] and sk_img["barHeight"] <= 48 and sk_img["visBadges"] == 0, sk_img
     ok(f"Item 6 & 7 (Sukebei image mode): compact single row ({sk_img['barHeight']}px), 含磁力 hidden")
     ps.close()
 

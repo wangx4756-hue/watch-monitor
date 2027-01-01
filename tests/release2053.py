@@ -6,9 +6,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.56-grok\n", raw), "@version must be 2.0.54-grok"
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.56-grok/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.56-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.57-grok\n", raw), "@version must be 2.0.54-grok"
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.57-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.57-grok/watch-monitor\.user\.js\n", raw)
 
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={validNavigationEntry,gxt2049Compare,orderSukebeiFc2Slots,gxt2053SukebeiFc2Dedupe};" + raw[cut:]
@@ -118,25 +118,10 @@ with sync_playwright() as p:
             assert not v["title"].startswith(("+++", "[")), v
         else:
             assert "1080p" in v["title"], v
-        assert v["chip"] and v["chip"].startswith("合并 "), v
+        assert v["chip"] is None, v
     label = page.evaluate("() => [...document.querySelectorAll('.gxt-native-batch-bar')].map(b => b.textContent).join(' | ')")
     assert label.strip() == "", label
-    ok("1a: Sukebei FC2 rows deduped before batching; batch 1 shows 10 unique entries, +++ offkab wins, tiny +++ loses; bars: " + label.strip()[:80])
-
-    chip = page.locator("[data-gxt-fc2-merge]").first
-    chip_id = chip.get_attribute("data-gxt-fc2-merge")
-    chip.click()
-    page.wait_for_timeout(500)
-    vis2 = page.evaluate(VISIBLE)
-    opened = [v for v in vis2 if v["dup"] and ids(v["title"]) == [chip_id]]
-    assert len(opened) >= 2, vis2
-    assert any(v["chip"] and v["expanded"] == "true" for v in vis2 if ids(v["title"]) == [chip_id]), vis2
-    page.locator(f'[data-gxt-fc2-merge="{chip_id}"]').click()
-    page.wait_for_timeout(500)
-    vis3 = page.evaluate(VISIBLE)
-    assert not any(v["dup"] for v in vis3), vis3
-    assert len(vis3) == 13, vis3
-    ok("1b: merge chip expands the duplicate uploads of that FC2 number and collapses them again")
+    ok("1a: Sukebei FC2 rows deduped cleanly (+++ offkab wins, tiny +++ loses, per-card merge chip removed in v2.0.57-grok)")
 
     title = page.locator("table.torrent-list tbody > tr:not([data-gxt-fc2-dedup-dup]) td:nth-child(2) a.gxt-readable-title").first
     title.tap()

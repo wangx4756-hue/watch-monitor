@@ -6,8 +6,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.56-grok\n", raw), "@version must be 2.0.54-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.56-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.57-grok\n", raw), "@version must be 2.0.54-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.57-grok/watch-monitor.user.js" in raw
 
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={jvs2017Resolve,result238,gxt201PreviewIdentity,saveEnd238,gxt2029Slots};" + raw[cut:]
@@ -132,16 +132,10 @@ with sync_playwright() as p:
     assert snap["dedupe"].startswith("去重 · 本页隐藏 "), snap
     assert "预处理本页" in snap["preprocess"] and "逐条处理，不自动下载" in snap["preprocess"], snap
     assert snap["pills"] == [], snap
-    assert snap["chips"] == 12, snap
+    assert snap["chips"] == 0, snap
     assert snap["mode"] == "显示图", snap
     assert snap["order"][:3] == ["gxt-227-browse", "gxt2054-dedupe", "gxt242-preprocess"], snap
-    chip = page.locator("[data-gxt-fc2-merge]").first
-    chip_id = chip.get_attribute("data-gxt-fc2-merge")
-    chip.click()
-    page.wait_for_timeout(400)
-    opened = page.evaluate("""(id) => [...document.querySelectorAll('table.torrent-list tbody > tr[data-gxt-fc2-dedup-dup]')].filter(tr => getComputedStyle(tr).display !== 'none' && (tr.textContent || '').includes(id)).length""", chip_id)
-    assert opened >= 2, opened
-    ok("1: Sukebei defaults to compact list, no in-page batches or auto-preview banner, no 含磁力, has browse/dedupe/preprocess, FC2 merge still expands")
+    ok("1: Sukebei defaults to compact list, no in-page batches or auto-preview banner, no 含磁力, has browse/dedupe/preprocess, per-card merge chips removed")
 
     page.locator("#gxt-title-mode").click()
     page.wait_for_timeout(5000)
@@ -174,7 +168,7 @@ with sync_playwright() as p:
       const br = b.getBoundingClientRect(), dr = dock.getBoundingClientRect();
       return {hidden: b.hidden, backBottom: Math.round(br.bottom), dockTop: Math.round(dr.top), right: Math.round(innerWidth - br.right), gap: Math.round(dr.top - br.bottom), fab: fab.textContent};
     }""")
-    assert back["gap"] >= 0 and back["gap"] <= 16, back
+    assert back["gap"] >= 8 and back["gap"] <= 28, back
     assert back["right"] <= 20, back
     ok("3: ← 返回 sits just above the bottom-right 导航 dock " + str(back))
 

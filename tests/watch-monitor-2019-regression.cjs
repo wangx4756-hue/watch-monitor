@@ -7,9 +7,9 @@ let n=0;const test=(name,fn)=>{fn();n++;console.log('PASS',name)};
 test('header: name unchanged, version and update URLs on v2.0.22-review',()=>{
   assert.match(src,/\/\/ @name\s+1337x & JAVDB 本地新种监控导航$/m);
   assert(!/\/\/ @name\s+.*\(Grok\)/.test(src));
-  assert.match(src,/\/\/ @version\s+2\.0\.56-grok\b/);
-  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.56-grok\/watch-monitor\.user\.js/);
-  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.56-grok\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @version\s+2\.0\.57-grok\b/);
+  assert.match(src,/\/\/ @updateURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.57-grok\/watch-monitor\.user\.js/);
+  assert.match(src,/\/\/ @downloadURL\s+https:\/\/raw\.githubusercontent\.com\/wangx4756-hue\/watch-monitor\/v2\.0\.57-grok\/watch-monitor\.user\.js/);
 });
 
 const gm=new Map();
@@ -96,7 +96,7 @@ test('7: middle button reuses #gxt-1337-mode and switches every bar',()=>{
   assert(set.includes('[data-gxt1337-numbers],[data-jvs2017-numbers],[data-gxt200-preview-controls]'));
   assert(set.includes('bar.selectDefault(mode)'));
   assert(src.includes('mode.hidden&&!button.hidden&&japan2019'));
-  const jvsBar=take('    if(numbered2017)bar.dataset.jvs2017Numbers','    // Extra source images');
+  const jvsBar=take('    if(numbered2017)bar.dataset.jvs2017Numbers',"    add('校准预览图'");
   assert(jvsBar.includes('bar.selectDefault=mode=>'));
 });
 

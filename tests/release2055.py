@@ -1,4 +1,4 @@
-"""2.0.56-grok: cross-site optical size and title color unification (mobile 390px)."""
+"""2.0.57-grok: cross-site optical size and title color unification (mobile 390px)."""
 import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -6,8 +6,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.56-grok\n", raw), "@version must be 2.0.56-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.56-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.57-grok\n", raw), "@version must be 2.0.57-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.57-grok/watch-monitor.user.js" in raw
 
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={paintAvsoxPlainRows,gxt2055HighlightLeadingCode};" + raw[cut:]
@@ -173,4 +173,4 @@ with sync_playwright() as p:
     assert not errors, errors
     browser.close()
 
-print("ALL 2.0.56-grok TESTS PASSED")
+print("ALL 2.0.57-grok TESTS PASSED")
