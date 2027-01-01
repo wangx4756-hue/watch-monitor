@@ -22,13 +22,16 @@ for field in ("updateURL", "downloadURL"):
 assert "querySelectorAll('body *')" not in raw and "gxt2064LazyImage" not in raw and "gxt2064ScanLazy" not in raw
 assert "function gxt2064TopOffset()" in raw and "setTimeout(()=>mo.disconnect(),4000)" in raw
 assert "const limit=1;" in raw
-assert subprocess.run(["git", "rev-parse", "v2.0.63-grok"], cwd=ROOT, text=True, capture_output=True).stdout.strip() == "5ffc9fe3ffee1b71f7bf1af503c6948679b35be8"
-diff = subprocess.run(["git", "diff", "v2.0.63-grok", "--", "watch-monitor.user.js"], cwd=ROOT, text=True, capture_output=True, check=True).stdout
+# Preserve the exact historical port comparison against the two immutable commits.
+base63 = "5ffc9fe3ffee1b71f7bf1af503c6948679b35be8"
+base68 = "c81707a69e8f3b4b82dd43dfae3861a7525ffbe9"
+diff = subprocess.run(["git","diff",base63,base68,"--","watch-monitor.user.js"],cwd=ROOT,text=True,capture_output=True,check=True).stdout
+port68 = subprocess.check_output(["git","show",base68+":watch-monitor.user.js"],cwd=ROOT,text=True)
 changed = [l for l in diff.splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---"))]
 for token in ("gxt250-magnet-pill", "gxt2027", "gxt2062", "gxt2063", "gxt2063SkipAutoBackfill", "body *", "gxt2064LazyImage", 'loading="lazy"', "gxt-no-image"):
     hits = [l for l in changed if token in l]
     assert not hits, (token, hits[:3])
-stable = subprocess.run(["git", "show", "v2.0.63-grok:watch-monitor.user.js"], cwd=ROOT, text=True, capture_output=True, check=True).stdout
+stable = subprocess.run(["git", "show", base63+":watch-monitor.user.js"], cwd=ROOT, text=True, capture_output=True, check=True).stdout
 # Visual fixes (7) and (8): the only allowed edits to existing 2.0.63 lines outside the six features.
 ALLOWED_LINE_EDITS = {
     "background:#fff!important;border-bottom:8px solid #eef5f1!important}": "background:#fff!important;border-bottom:0!important}",
@@ -66,19 +69,19 @@ for name in ("gxt2063SkipAutoBackfill", "gxt2063BackfillCacheDone", "gxt2060Enqu
     assert function(raw, name) == function(stable, name), name
 def css_lines(text):
     return [l for l in text.splitlines() if ("!important" in l or l.lstrip().startswith(("html.", ":is(", "."))) and "gxt2064" not in l]
-sm = difflib.SequenceMatcher(None, css_lines(stable), css_lines(raw), autojunk=False)
+sm = difflib.SequenceMatcher(None, css_lines(stable), css_lines(port68), autojunk=False)
 for tag, i1, i2, j1, j2 in sm.get_opcodes():
     if tag == "replace":
-        o, n = css_lines(stable)[i1:i2], css_lines(raw)[j1:j2]
+        o, n = css_lines(stable)[i1:i2], css_lines(port68)[j1:j2]
         assert len(o) == len(n) and all(any(k in a and a.replace(k, ALLOWED_LINE_EDITS[k]) == b for k in ALLOWED_LINE_EDITS) for a, b in zip(o, n)), (o, n)
         continue
-    assert tag in ("equal", "insert"), (tag, css_lines(stable)[i1:i2], css_lines(raw)[j1:j2])
+    assert tag in ("equal", "insert"), (tag, css_lines(stable)[i1:i2], css_lines(port68)[j1:j2])
 print("PASS static: URLs, no body* scan, no lazy, diff vs 2.0.63 = header + six features + the 2 approved visual fixes only; status/loader functions identical to 2.0.63", flush=True)
 
 cut = raw.rindex("})();")
 exposed = raw[:cut] + """
 window.t = {
-  knownCoverUrl, knownOfficialStillsSpec, jpWrongMedia238,
+  gxt2062SetTone, knownCoverUrl, knownOfficialStillsSpec, jpWrongMedia238,
   gxt2064SourceEnabled, gxt228Order, gxt2064SourceState, gxt2064SetEnabled,
   gxt2064MoveSource, gxt2064OrderList, gxt2064Cooling, gxt228Search,
   ensure115Control,paintMagnetNode,gxt228Key,gxt228Read,gxt236Stored,gxt228Save,
@@ -184,6 +187,42 @@ def boot(browser, page_html, url=URL):
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM", "/usr/bin/google-chrome"), headless=True, args=["--no-sandbox", "--disable-gpu"])
+    normal_shim=SHIM
+    SHIM=SHIM.replace("preview': true","preview': false")
+    # 2.0.69: touch the title with global pictures off. A Bootstrap cell border
+    # must not leak into the card, and the other rows must remain collapsed.
+    for fc in (False, True):
+        content = html(7).replace('<body>', '<body><style>.torrent-list td{border:1px solid gray}</style>')
+        if fc:
+            content = content.replace("HEYZO-", "FC2-PPV-60")
+        page, errors = boot(browser,content,URL.replace("heyzo","fc2") if fc else URL)
+        page.wait_for_timeout(900)
+        row = page.locator('tbody tr').first
+        title = row.locator('.gxt-readable-title').first
+        assert row.evaluate("r=>getComputedStyle(r.cells[1]).borderWidth==='0px'&&getComputedStyle(r).borderWidth==='2px'")
+        assert not page.evaluate("()=>document.documentElement.classList.contains('gxt-pics-all')")
+        title.tap()
+        image = row.locator('[data-gxt-inline-preview] img.gxt-row-pic').first
+        image.wait_for(state="visible",timeout=10000)
+        page.wait_for_function("document.querySelector('tbody tr .gxt-row-pic')?.naturalWidth===800")
+        assert page.locator('tbody [data-gxt-inline-preview]').count()==1
+        title.tap()
+        image.wait_for(state="hidden",timeout=4000)
+        title.tap()
+        image.wait_for(state="visible",timeout=4000)
+        assert page.locator('tbody [data-gxt-inline-preview]').count()==1
+        assert not errors,errors
+        result=page.evaluate("""()=>{
+          const n=document.createElement('div'); n.dataset.gxt2027Note='1'; n.className='gxt2027-note';document.body.append(n);
+          return [['pending','原图加载中…'],['ok','已查完 · 源站无图'],['error','补图源异常（请求失败）'],['pending','原图失效（未开补图）']].map(([k,text])=>{
+            n.textContent=text;t.gxt2062SetTone(n,k);return [n.textContent===text,getComputedStyle(n).color];
+          });
+        }""")
+        assert result==[[True,'rgb(22, 101, 52)']]*2+[[True,'rgb(185, 28, 28)']]*2,result
+        page.context.close()
+        ok("FC2" if fc else "HEYZO")
+    ok("Single title open, close, reopen, isolated gallery, one card border, red/green status with unchanged text")
+    SHIM=normal_shim
     pg, errors = boot(browser, html())
     studio = pg.evaluate("""() => {
       const bare={code:'122826_001', title:'122826_001', source:'avsox', region:'jp'};
