@@ -8,9 +8,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = Path(os.environ.get("WM_SCRIPT", str(ROOT / "watch-monitor.user.js"))).read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw
-assert re.search(r"// @version\s+2\.0\.62-grok\n",raw)
+assert re.search(r"// @version\s+2\.0\.63-grok\n",raw)
 for field in ("updateURL","downloadURL"):
- assert re.search(r"// @"+field+r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.62-grok/watch-monitor\.user\.js",raw)
+ assert re.search(r"// @"+field+r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.63-grok/watch-monitor\.user\.js",raw)
 cut = raw.rindex("})();")
 exposed = raw[:cut] + r"""
 window.t = {
@@ -354,7 +354,7 @@ with sync_playwright() as p:
      expect(pg,"zero-origin confirmed no images","ok","源站无图")
    close(pg)
 
- # Queue: five items, three concurrent workers, viewport-first remaining work.
+ # Queue: five items, one concurrent worker (2.0.63 restored single-stream), viewport-first remaining work.
  pg=boot(URL,{"autoBackfill":False,"autoBackfillJp":False})
  pg.evaluate("""()=>{
    const body=document.querySelector('table.torrent-list tbody');
@@ -385,7 +385,7 @@ with sync_playwright() as p:
  }""")
  pg.wait_for_timeout(150)
  q=pg.evaluate("()=>({active:__active,peak:__peak,started:__started,queued:t.queue.map(j=>j.item.url)})")
- assert q["active"]==3 and len(q["queued"])==2,q
+ assert q["active"]==1 and len(q["queued"])==4,q
 
  def row_index(url):
    return int(url.rsplit('/',1)[1])-9200
@@ -397,7 +397,7 @@ with sync_playwright() as p:
    assert "找图已结束" not in d["end"] and "有页但图失败" not in d["text"],d
    assert any(x=="排队补图中" for x in d["trace"]),d
 
- early,later=[row_index(u) for u in q["queued"]]
+ early,later=[row_index(u) for u in q["queued"][:2]]
  pg.evaluate("""({early,later})=>{
    const rows=[...document.querySelectorAll('table.torrent-list tbody tr')];
    rows[early].style.position='absolute';rows[early].style.top='5000px';
@@ -406,20 +406,20 @@ with sync_playwright() as p:
  pg.evaluate("()=>__pending[0].finish(false)")
  pg.wait_for_timeout(600)
  started=pg.evaluate("()=>__started")
- assert len(started)==4,started
- assert row_index(started[3])==later,started
+ assert len(started)==2,started
+ assert row_index(started[1])==later,started
  ok("queue picks visible waiting row before earlier offscreen row")
  first=row_index(q["started"][0])
  pg.evaluate("(i)=>document.querySelectorAll('table.torrent-list tbody tr')[i].scrollIntoView({block:'center'})",first)
  expect(pg,"queue completed first item","ok","补图",first)
 
- second=row_index(q["started"][1])
+ second=later
  # Release all remaining workers, bringing the last offscreen row back so its lookup can run.
  pg.evaluate("""({early})=>{
    const rows=[...document.querySelectorAll('table.torrent-list tbody tr')];
    rows[early].style.position='';rows[early].style.top='';
  }""",{"early":early})
- for step in range(3):
+ for step in range(8):
    pg.evaluate("""errorIndex=>{
      for(const p of __pending){
        if(p.finished||p===__pending[0])continue;
@@ -429,11 +429,12 @@ with sync_playwright() as p:
      const rows=[...document.querySelectorAll('table.torrent-list tbody tr')];
      window.dispatchEvent(new Event('scroll'));
    }""",second)
-   pg.evaluate("(i)=>document.querySelectorAll('table.torrent-list tbody tr')[i].scrollIntoView({block:'center'})",early)
+   # Single-stream queue: bring every row through the viewport so no waiting lookup stalls offscreen.
+   pg.evaluate("()=>{for(const r of document.querySelectorAll('table.torrent-list tbody tr'))r.scrollIntoView({block:'center'});}")
    pg.wait_for_timeout(600)
 
  q=pg.evaluate("()=>({peakConcurrent:__peak,active:__active,started:__started.length,queued:t.queue.length})")
- assert 2<=q["peakConcurrent"]<=3 and q["peakConcurrent"]==3,q
+ assert q["peakConcurrent"]==1,q
  assert q["active"]==0 and q["started"]==5 and q["queued"]==0,q
  for i in range(5):
    pg.evaluate("(i)=>{document.querySelectorAll('table.torrent-list tbody tr')[i].scrollIntoView({block:'center'});}",i)
