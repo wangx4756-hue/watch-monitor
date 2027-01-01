@@ -1,7 +1,6 @@
 """Offline mobile DOM and provider regression, no third-party traffic."""
 from pathlib import Path
 import subprocess
-import statistics
 import os
 root=Path(__file__).resolve().parents[1]
 fixture=(root/'tests/release2068.py').read_text()
@@ -11,7 +10,7 @@ base=subprocess.check_output(['git','show','e68528d62e9463ac08b2f9de44c20b0d2ae7
 def install(src,extra=''):
     global exposed
     exposed=src[:src.rindex('})();')]+"""window.t={
-    gxt2063SkipAutoBackfill,jvs2017CacheSet,jvs2017ItemStudio,jvs2017Code,knownOfficialStills,knownOfficialStillsSpec,
+    gxt2029ItemStrategy,gxt2063SkipAutoBackfill,jvs2017CacheSet,jvs2017ItemStudio,jvs2017Code,knownOfficialStills,knownOfficialStillsSpec,
     saveState,loadState,sukebeiPreviewDetail,drawPreview,previewRules,gxt201PreviewIdentity,
     sukebeiFc2Backfill,gxt2060EnqueueSukebeiBackfill,gxt2062Data,gxt2027Paint,
     mock:fn=>{jvs2017Resolve=fn},gxt228Search,gxt236SearchOnce,paintListTitles,
@@ -46,6 +45,8 @@ with sync_playwright() as p:
             }""")
             print(name,result,flush=True)
             assert not errors,errors
+            assert pg.evaluate('''()=>['origin-first','origin-only','backfill-first'].every(imageStrategy=>
+                t.gxt2029ItemStrategy({title:'Series Seven Demo'},{watchlist:[{name:'Series Seven',imageStrategy}]})===imageStrategy)''')
             if name=='current':
                 assert result['count']==5 and result['calls']==0 and result['same'],result
                 pg.locator('[data-gxt-slot]').nth(1).tap(timeout=4000)
@@ -58,6 +59,29 @@ with sync_playwright() as p:
                 }""")
                 print(name,'partial HEAD',probe)
                 if name=='current':assert probe==5
+                timing=pg.evaluate("""async()=>{
+                  const row=document.querySelectorAll('table.torrent-list tbody tr')[1],it=t.sukebeiPreviewDetail(row);
+                  Object.assign(it,{scope:'sukebei',slot:it.cell,studio:'heyzo',code:'HEYZO-1001'});
+                  row.classList.remove('gxt-row-shut','gxt-force-list');row.classList.add('gxt-force-pic','gxt-func-open','gxt-row-open');
+                  await t.drawPreview(it,[{src:'https://img.example.com/main2.jpg',type:'sample'}],t.previewRules('sukebei').revision,null);
+                  const bar=row.querySelector('[data-gxt200-preview-controls]');
+                  let calls=0,early=0;
+                  const start=performance.now();
+                  window.GM_xmlhttpRequest=opts=>{
+                    calls++;
+                    setTimeout(()=>opts.onload({status:200}),opts.url.includes('006.jpg')?650:20);
+                  };
+                  const mo=new MutationObserver(()=>{if(!early&&bar.querySelectorAll('[data-gxt-slot]').length>1)early=performance.now()-start});
+                  mo.observe(bar,{childList:true,subtree:true});
+                  const all=await t.knownOfficialStills(it,null,'heyzo');
+                  mo.disconnect();
+                  return {calls,early,total:performance.now()-start,returned:all.length};
+                }""")
+                print(name,'slow tail',timing)
+                assert timing['calls']==timing['returned']==6
+                if name=='current':assert 0<timing['early']<timing['total']
+                else:assert not timing['early']
+
             pg.context.close()
     install(raw,'report2070,imageReport2070,pictureTone2070,magnetReport2070,suspect2070,gxt228Report,gxt228Save,gxt228Read,gxt2064SourceView,upload2070,uploadAttr2070,scanDay,gxt2027Loose,gxt2064SetEnabled,jvs2017Match')
     content="""<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body>

@@ -1503,7 +1503,7 @@
     }
     const needed=item.missingStills224??2;
     const demand246={sheet:!item.hasSheet238,stills:needed};
-    const covered=!cached?.demand246||((!demand246.sheet||cached.demand246.sheet)&&needed<=cached.demand246.stills);
+    const covered=cached?.demand246?((!demand246.sheet||cached.demand246.sheet)&&needed<=cached.demand246.stills):!isSukebeiFc2Item(item);
     if(cached&&item.failed246?.includes(cached.collage))cached={...cached,collage:'',checked225:false};
     // 2.0.58: a cached collage is not complete when the card still lacks the middle stills it asked for.
     const cachedStills2058=providerStillCount225(item,cached);
@@ -1652,9 +1652,9 @@
       const diagData2062=gxt2062Data(item,true);
       const diagErrors2062=filledAll?{}:{...(diagData2062?.errors||{})};
       gxt2029SetSlotState(item,-1,'',filledAll?'已补齐':hasPartialError?'搜索异常':'完成');
-      if(candidates.length||filledAll)diagData2062.rejected2070='';
+      if(diagData2062&&(candidates.length||filledAll))diagData2062.rejected2070='';
       const diag2062={errors:diagErrors2062,noStills:!!diagData2062?.noStills,
-        rejected2070:diagData2062.rejected2070,report2070:imageReport2070(item,diagData2062,filledAll)};
+        rejected2070:diagData2062?.rejected2070,report2070:imageReport2070(item,diagData2062,filledAll)};
       return jvs2017CacheSet(key,{collage:'',url:'',...last,blog225,demand246,checked225:true,partial224:hasPartialError,diag2062});
     },item.retry238);
   }
@@ -3270,7 +3270,7 @@
   }
   function pictureTone2070(note,tone,d,bar){
     let reason='';
-    if(tone!=='pending'){
+    if(tone!=='pending'&&!d?.checking){
       if(bar?.collapsed2062)reason='图片加载完成但显示高度异常';
       else if(tone==='error'&&/显示失败/.test(note.textContent))reason=d?.displayReport2070||'';
       else if(tone==='error'||d?.rejected2070)reason=d?.report2070||'';
@@ -3926,7 +3926,10 @@
     }catch{return null;}
   }
   function gxt2029ItemStrategy(item,state){
-    const w=gxt2029FindWatch(item,state);
+    const st=state||loadState();
+    // With no overrides the result cannot depend on any series membership.
+    if(!Array.isArray(st?.watchlist)||!st.watchlist.some(w=>w?.imageStrategy==='origin-only'||w?.imageStrategy==='backfill-first'))return 'origin-first';
+    const w=gxt2029FindWatch(item,st);
     return (w?.imageStrategy==='origin-only'||w?.imageStrategy==='backfill-first')?w.imageStrategy:'origin-first';
   }
   let gxt2061PageBackfill=null;
@@ -13885,7 +13888,20 @@
           ontimeout:()=>reject(new Error('timeout'))
         });
       });
-      const checks=await Promise.all(spec.direct.map(url=>probe(url).then(ok=>({ok}),err=>({err}))));
+      const pending=spec.direct.map(url=>probe(url).then(ok=>({ok}),err=>({err})));
+      // Publish a stable prefix once, only if the tail is slow. All probes still
+      // finish and are merged in source order. No additional downloads here.
+      let timer;
+      if(item.slot?.isConnected&&!item.retry238&&pending.length>2){
+        const first=await Promise.all(pending.slice(0,2));
+        const originals=first.flatMap((x,i)=>x.ok?[mk(spec.direct[i])]:[]);
+        if(originals.length)timer=setTimeout(()=>{
+          if(!paused239&&item.slot.isConnected&&gxt2029CanAutoBackfill(item))
+            publishPartial245(item,{originals,url:spec.pageUrl});
+        },80);
+      }
+      const checks=await Promise.all(pending);
+      if(timer)clearTimeout(timer);
       const kept=spec.direct.filter((_,i)=>checks[i].ok).map(mk);
       const failure=checks.find(x=>x.err)?.err;
       if(failure&&!kept.length)throw failure;
@@ -23586,9 +23602,9 @@
     if(done.hasImages&&gallery&&!shown&&gallery.dataset.gxtLoadState!=='pending')return false;
     // A successful lookup and a hydrated gallery are separate states.
     if(done.hasImages&&bar?.images222?.length&&gxt2029CanAutoBackfill(item)){
-      const prior=bar.images222;
+      const prior=bar.images222,seen=new Set(prior.map(x=>gxt2027Key(x.src)));
       const ordered=orderSukebeiFc2Slots(prior,done.cached,item);
-      if(ordered.some(x=>!prior.some(y=>gxt2027Key(y.src)===gxt2027Key(x.src)))){
+      if(ordered.some(x=>!seen.has(gxt2027Key(x.src)))){
         gxt2027MarkProvider(done.cached,item,prior);
         gxt2070ExtendGallery(bar,item,ordered);
       }
@@ -24300,7 +24316,7 @@
     const mounted=item.cell.querySelector('[data-gxt200-preview-controls]');
     // Preserve the displayed image, selection and node when only adding slots.
     const current=mounted?.images222;
-    if(current?.length&&current.every((x,i)=>x.src===ordered[i]?.src&&x.type===ordered[i]?.type)&&
+    if(current?.length&&(mounted.manual221||current.every((x,i)=>x.src===ordered[i]?.src&&x.type===ordered[i]?.type))&&
        gxt2070ExtendGallery(mounted,enriched,ordered))return 'shown';
     item.cell.querySelector('[data-gxt-inline-preview]')?.remove();
     item.cell.querySelector('[data-gxt-buried]')?.remove();
