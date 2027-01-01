@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.69-review
+// @version      2.0.70-review
+// 2.0.70-review 补图缓存回填、慢样图分批显示、异常上报、种子上传日、Bitsearch 接口冷却。
 // 2.0.69-review 单条标题按需读图、Sukebei 标题解析复用、卡片间距与边框统一、红绿图片状态、首条定位修正。
 // 2.0.68-grok 以 2.0.63-grok 为底重做 2.0.64 的六项：AVSOX 下划线番号厂牌隔离；本站磁力并入可点胶囊；长按「搜索」管理磁力源；BT4G 验证提示并统一 bt4gprx.com；BTSOW 后台默认关闭；进入列表滚到第一条（只查顶部页头和导航）。另加两项已确认的样式修正：去掉 1337x 与 Sukebei 卡片底部 8px 浅绿条；Sukebei 预览图左右居中（1337x 预览图不动）。其余与 2.0.63 一致。
 // 2.0.63-grok 六项提速与清理：已查完缓存或已满 8 槽的 Sukebei 条目刷新时不再重排补图（手动「补图」不受影响）；Sukebei 第一步抓详情页队列改为视口优先；Sukebei 补图并发调回 1；图片高度塌陷检测改为加载后一次性轻量检查，去掉 ResizeObserver 与逐次祖先样式遍历；每张卡只保留图下一个状态胶囊，补回来的图加载时显示「补图加载中」；清理 Sukebei 行里预览框之外残留的重复封面图。
@@ -110,8 +111,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.69-review/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.69-review/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.70-review/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.70-review/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -1550,10 +1551,18 @@
           try{rows=await jvs2017SearchRows(q,item.retry238);}catch(err){partial=true;jvsNetErr=true;pictureLog247(item,'JAVStore 搜索',pictureReason247(err),tJvs);break;}
           const audit=pictureFilter247(item,'JAVStore '+q);
           candidates=rows.filter(row=>jvs2017Match(target,row.title,'',why=>{
+            // The legacy "date conflict" covers two different safeguards.
+            if(why==='日期冲突'){
+              const left=jvs2017Studio([target.jvsStudio,target.studio,target.maker,target.title].join(' '));
+              const right=jvs2017Studio(row.title);
+              audit.reject(left&&right&&left!==right?'同号厂牌不同（'+left+' / '+right+'）':'同号分隔符不同且标题无重合');
+              return;
+            }
             audit.reject(why);
-            if(why==='未匹配目标番号'&&!jvs2017Code(row.title))return;
+            if(why==='未匹配目标番号'&&!String(row.title||'').replace(/[^0-9]/g,'').includes(code.code.replace(/[^0-9]/g,'')))return;
             const suspect=suspect2070(target,row.title,why);
-            if(suspect)gxt2062Data(item,true).rejected2070=suspect;
+            const diag=suspect&&gxt2062Data(item,true);
+            if(diag)diag.rejected2070=suspect;
           }));
           audit.report();
           if(candidates.length)break;
@@ -3926,7 +3935,8 @@
     }catch{return null;}
   }
   function gxt2029ItemStrategy(item,state){
-    const st=state||loadState();
+    let st=state;
+    if(!st)try{st=loadState();}catch{return 'origin-first';}
     // With no overrides the result cannot depend on any series membership.
     if(!Array.isArray(st?.watchlist)||!st.watchlist.some(w=>w?.imageStrategy==='origin-only'||w?.imageStrategy==='backfill-first'))return 'origin-first';
     const w=gxt2029FindWatch(item,st);
