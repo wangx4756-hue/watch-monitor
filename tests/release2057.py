@@ -1,12 +1,12 @@
-"""2.0.58-grok: Comprehensive 8-item polish verification (390px mobile Playwright)."""
+"""2.0.59-grok: Comprehensive 8-item polish verification (390px mobile Playwright)."""
 import base64, pathlib, re
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path("/workspace/watch-monitor-2048")
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw, "@name must remain exact"
-assert re.search(r"// @version\s+2\.0\.58-grok\n", raw), "@version must be 2.0.58-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.58-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.59-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js" in raw
 
 code = re.sub(r"^\s*//\s*==UserScript==[\s\S]*?//\s*==/UserScript==", "", raw)
 code = code.replace(
@@ -385,4 +385,4 @@ with sync_playwright() as p:
 
     browser.close()
     assert not errors, errors
-    print("ALL 2.0.58-grok CHECKS PASSED")
+    print("ALL 2.0.59-grok CHECKS PASSED")

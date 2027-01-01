@@ -1,4 +1,4 @@
-"""2.0.58-grok: short galleries continue on initial load; complete galleries stay cached.
+"""2.0.59-grok: short galleries continue on initial load; complete galleries stay cached.
 390px mobile Playwright, offline non-adult fixtures."""
 import re
 from pathlib import Path
@@ -10,8 +10,8 @@ from perf204 import SETUP
 ROOT = Path("/workspace/watch-monitor-2048")
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw, "@name must remain exact"
-assert re.search(r"// @version\s+2\.0\.58-grok\n", raw), "@version must be 2.0.58-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.58-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.59-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js" in raw
 
 names = "fb2012AfterDraw,drawPreview,previewRoles221,previewDisplayRoles2031,jvs2017Resolve,jvs2017Code,gxt201ImageCandidates,gxt201PreviewData"
 hook = r"""
@@ -150,7 +150,7 @@ with sync_playwright() as pw:
     jp = p.evaluate(r"""async ()=>{
       const item={code:'121126-001',title:'Caribbeancom 121126-001',url:'https://avsox.shop/cn/movies/demo121126',source:'avsox',region:'jp',jvsStudio:'caribbeancom',hasSheet238:true,missingStills224:2,stillKeys225:[]};
       const code=t.jvs2017Code('121126-001');
-      const key='avsox-original223|'+code.key+'|caribbeancom';
+      const key='avsox-original223|'+code.key+'|-|caribbeancom';
       const collage='https://www.javstore.net/collage/121126-001.jpg';
       const entry={at:Date.now(),checked225:true,blog225:true,partial224:false,collage,url:'https://www.javstore.net/121126-001',originals:[],extra:[],demand246:{sheet:true,stills:2}};
       store['gxt-jvs2019-collage']={[key]:entry};
@@ -174,7 +174,7 @@ with sync_playwright() as pw:
     p.goto("https://1337x.to/sort-search/listing/time/desc/1/")
     p.evaluate(SETUP, 0)
     p.evaluate("""()=>{
-      const key='avsox-original223|date:121126:001|caribbeancom';
+      const key='avsox-original223|date:121126:001|-|caribbeancom';
       store['gxt-jvs2019-collage']={[key]:{at:Date.now(),checked225:true,blog225:false,partial224:false,
         collage:'https://www.javstore.net/collage/121126-001.jpg',url:'https://www.javstore.net/121126-001',
         originals:[
@@ -204,4 +204,4 @@ with sync_playwright() as pw:
 
     assert not errors, errors
     b.close()
-print("ALL 2.0.58-grok CHECKS PASSED")
+print("ALL 2.0.59-grok CHECKS PASSED")

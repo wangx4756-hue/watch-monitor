@@ -6,9 +6,9 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.58-grok\n", raw), "@version must be 2.0.58-grok"
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.58-grok/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.58-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.59-grok"
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.59-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.59-grok/watch-monitor\.user\.js\n", raw)
 
 # Item 1 source check: .gxt-jp-studio-tag & .gxt-jp-title-line completely removed
 assert "gxt-jp-studio-tag" not in raw, ".gxt-jp-studio-tag must be removed"
@@ -154,16 +154,16 @@ with sync_playwright() as p:
 
       const defaultNav = t.watchNavigationUrl(st, fc2);
       const fc2Matches = t.watchPageMatchesSource(sukUrl, 'avsox', st, fc2);
-      const otherMatches = t.watchPageMatchesSource(sukUrl, 'avsox', st, other);
+      const otherMatches = t.watchPageMatchesSource('https://1337x.to/search/1pondo/1/', 'avsox', st, other);
 
       // Save custom Sukebei URL on FC2 under avsox source via gxt223ApplySite
       t.gxt223ApplySite(fc2, st, 'avsox', 'FC2', customSukUrl);
       const savedRead = t.sourcePageUrl(st, fc2);
       const navAfterSave = t.watchNavigationUrl(st, fc2);
 
-      // Non-FC2 entry must still reject Sukebei URL under avsox
+      // Non-FC2 entry must still reject unrelated non-Sukebei host under avsox
       let otherRejected = false;
-      try { t.gxt223ApplySite(other, st, 'avsox', '1pondo', sukUrl); }
+      try { t.gxt223ApplySite(other, st, 'avsox', '1pondo', 'https://1337x.to/search/1pondo/1/'); }
       catch { otherRejected = true; }
 
       return { defaultNav, fc2Matches, otherMatches, savedRead, navAfterSave, otherRejected, backup: t.FC2_BACKUP_URL };

@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         1337x & JAVDB 本地新种监控导航
 // @namespace    local.gxt.monitor
-// @version      2.0.58-grok
+// @version      2.0.59-grok
+// 2.0.59-grok 3 项功能修复：加勒比/加勒比PR 串图封口（补全 PR 厂牌识别、强制 -/_ 分隔符硬校验、日期缓存键区分 -/_，并兼容无 PPV 的 FC2 番号提取）；Sukebei 抓图队列放开 10 条上限至整页；日区固定入口放行跨站 Sukebei 地址、HEYZO 默认直达 Sukebei 并接入 Sukebei 同编号去重、自动补图与官网直链封面/样图（404 优雅回退）。
 // 2.0.58-grok 短图集自动续补：1337x 非 JetM 原站不足 4 个有效图槽时首次加载继续原位补缺；日区缓存仅有封面和拼图、中间单图不足时不再因「缓存含拼图地址」停手，AVSOX 缺中间单图的预览缓存会重新读取原站样图。
 // 2.0.57-grok 精细收尾 8 项：编号图槽工具栏固定两行（移除冗余单图/全片/上一张/下一张）、Sukebei 补齐「补图」并默认露于无图单行紧凑条、当前槽位图失效/被滤除时自动切换下一张有效图、Sukebei 显示图模式优先抓取屏幕可见行并先挂轻量排队状态、番号正则兼容无 PPV 的 FC2 数字、← 返回动态抬高避开底部导航重叠、移除 Sukebei 卡片「合并 N 条」按钮（保留去重与顶部统计及全片预览提示）、显示层根治已有图卡片的旧缓存「异常中断」残留。
 // 2.0.56-grok 三站交互与细节统一：1337x 展开图按钮文案统一「显示列表」并补齐顶栏「浏览来源」切换；Sukebei「预处理本页」接入真实 gxt242 流程与外查磁力（跳过去重隐藏行、不自动下载）；标题配色修正（日站/Sukebei 番号暖琥珀 #b45309、1337x 蓝还给系列/厂牌、全站女优统一紫色）；三站「详情页」按钮统一绿色；三站无图/图失败压成单行紧凑条（左状态胶囊点开看诊断与校准、右重新找图，彻底隐藏裂图图标）；展开层隐藏重复「含磁力」、Sukebei 全模式隐藏、AVSOX 看图态并入工具行不单独占行。
@@ -103,8 +104,8 @@
 // 1.9.194 只改入口：首页只浏览，备份和设置进「更多」；点名字进本地库，去站上才离开；搜索站收成一排。扫描和数据库没动。
 // 1.9.193 以 1.9.192 为基线，只修已读：确认写入后才算已读，队列存油猴不进 sessionStorage，失败不丢，旧的已读不能盖过后来的撤销。
 // 1.9.192 以 1.9.190 为基线，只收起详情里的管理项、去掉和点名字重复的「去看」、翻页和换页签时回到顶部、面板开着时扫描结束不再弹窗。不含 1.9.191。
-// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.58-grok/watch-monitor.user.js
-// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.58-grok/watch-monitor.user.js
+// @updateURL    https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js
+// @downloadURL  https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js
 // 1.9.161 AVSOX 点开一条就开始抓磁力。抓到只变红，再点才下载。显示图不抓。
 // @description  AVSOX 用站点搜索接口出列表。某个站可以单独改关键字。
 // @match        *://1337x.to/*
@@ -385,7 +386,7 @@
     if(src!=='sukebei')return false;
     const t=String(item.code||item.title?.textContent||item.title||'');
     const c=jvs2017Code(t);
-    return !!(c&&c.kind==='fc2');
+    return !!(c&&(c.kind==='fc2'||(c.kind==='std'&&c.key.startsWith('std:heyzo:'))));
   }
   // 2.0.53: Sukebei FC2 image quality gate (thumbnail / banner / placeholder URLs).
   function gxt2053Fc2BadUrl(src){
@@ -394,6 +395,7 @@
     if(/^(?:data:|about:|javascript:)/i.test(u))return true;
     let path=u;
     try{const p=new URL(u,'https://sukebei.nyaa.si/');path=p.pathname+(p.search||'');}catch{}
+    if(/\/contents\/\d+\/\d+\/images\/player_thumbnail\.jpg$/i.test(path)&&/heyzo\.com/i.test(u))return false;
     if(/_t\.|\/th\/|\/thumbs?\/|thumb|banner|avatar|favicon|icon|logo|placeholder|no[_-]?image|spacer|blank\.(?:gif|png)/i.test(path))return true;
     return false;
   }
@@ -495,11 +497,12 @@
     let s=jvs2017Norm(v).toLowerCase();
     const out=new Set();
     const rules=[
-      ['caribbeancompr',/caribbean[\s_-]*com[\s_-]*(?:premium|pr)|caribbeancompr|carib[\s_-]*(?:premium|pr)/g],
+      ['caribbeancompr',/caribbean[\s_-]*com[\s_-]*(?:premium|pr)|caribbeancompr|carib[\s_-]*(?:premium|pr)|caribpr|カリビアンコム[\s_-]*プレミアム|加勒比[\s_-]*(?:pr|premium|高级|プレミアム)/g],
       ['caribbeancom',/caribbean(?:com)?|carib(?![a-z])|カリビアンコム|加勒比/g],
       ['1pondo',/1[\s_-]*pondo|一本道|1pon(?![a-z])|ippondo/g],
       ['10musume',/10[\s_-]*musume|10mu(?![a-z])|天然むすめ|天然娘/g],
-      ['pacopacomama',/pacopaco(?:mama)?|paco(?![a-z])|パコパコママ/g]
+      ['pacopacomama',/pacopaco(?:mama)?|paco(?![a-z])|パコパコママ/g],
+      ['heyzo',/heyzo(?![a-z])/g]
     ];
     for(const [name,re] of rules)if(re.test(s)){out.add(name);s=s.replace(re,' ');}
     return out.size===1?[...out][0]:out.size>1?'conflict':'';
@@ -507,7 +510,7 @@
   function jvs2017Code(v){
     let s=jvs2017Norm(v);
     s=s.replace(/^\s*(?:\[(?:fhd|sd|hd|4k|uhd|fhd\/sd|reducing[\s_-]*mosaic|reduced[\s_-]*mosaic)\]\s*)+/i,'');
-    let m=s.match(/fc2[\s_-]*ppv[\s_-]*(\d{3,10})(?!\d)/i);
+    let m=s.match(/fc2(?:[\s_-]*ppv)?[\s_-]*(\d{3,10})(?!\d)/i);
     if(m)return {kind:'fc2',key:'fc2:'+m[1],code:'FC2-PPV-'+m[1]};
     const hey=s.match(/heyzo[\s_-]*(?:hd[\s_-]*)?([0-9]{3,5})(?![0-9])/i);
     if(hey)return {kind:'std',key:'std:heyzo:'+hey[1],code:'HEYZO-'+hey[1]};
@@ -1486,7 +1489,8 @@
     if(!code){pictureLog247(item,'日区补图','未识别作品番号');return null;}
     const namedStudio=jvs2017Studio([item.studio,item.maker,item.title?.textContent||item.title].filter(Boolean).join(' '));
     if(studio==='conflict'||namedStudio==='conflict'||code.kind==='date'&&studio&&namedStudio&&studio!==namedStudio){pictureLog247(item,'日区补图','过滤 · 厂牌冲突');return null;}
-    const legacy='avsox-original223|'+code.key+'|'+studio;
+    const dateSep2059=code.kind==='date'?(String(code.code||'').includes('_')?'_':String(code.code||'').includes('-')?'-':''):'';
+    const legacy='avsox-original223|'+code.key+(dateSep2059?'|'+dateSep2059:'')+'|'+studio;
     const key=code.kind==='date'&&!studio?legacy+'|'+(id||encodeURIComponent(jvs2017Norm(item.title?.textContent||item.title))):legacy;
     let cached=jvs2017CacheGet(key);
     if(cached){
@@ -1592,21 +1596,30 @@
         if(typeof gxt2029RecordBackfill==='function')gxt2029RecordBackfill('Blogjav',blogOk,Date.now()-tBlog,blogNetErr);
       }
       else if(blog225){partial=true;gxt2029SetSlotState(item,-1,'','Blogjav 冷却或补图已关闭');}
-      if(providerStillCount225(item,last)<needed&&typeof knownOfficialStills==='function'){
+      if(typeof knownOfficialStills==='function'){
         const offSpec=knownOfficialStillsSpec(target,code,studio);
-        if(offSpec&&gxt2029CanAutoBackfill(item)&&(item.retry238||!gxt2029SourceDegraded(offSpec.site))){
+        const needOffStills=providerStillCount225(item,last)<needed;
+        const needOffCover=!!(offSpec?.coverUrl&&!last?.coverOriginal224&&!last?.cover);
+        if(offSpec&&(needOffStills||needOffCover)&&gxt2029CanAutoBackfill(item)&&(item.retry238||!gxt2029SourceDegraded(offSpec.site))){
           if(last)publishPartial245(item,last);
           const tOff=Date.now();
           gxt2029SetSlotState(item,-1,'补图中 · '+offSpec.site,'查询官网样图');
-          let offNetErr=false,offStills=[];
+          let offNetErr=false,offStills=[],offCover=null;
           try{
-            offStills=await knownOfficialStills(target,code,studio);
-            pictureLog247(item,offSpec.site,offStills.length?'取得单图地址':'未返回可用单图',tOff);
+            const [stillsRes,coverRes]=await Promise.all([
+              needOffStills?knownOfficialStills(target,code,studio):Promise.resolve([]),
+              needOffCover?knownOfficialCover2059(offSpec):Promise.resolve(null)
+            ]);
+            offStills=stillsRes||[];
+            offCover=coverRes||null;
+            pictureLog247(item,offSpec.site,(offStills.length||offCover)?'取得单图地址':'未返回可用单图',tOff);
           }catch(err){offNetErr=true;pictureLog247(item,offSpec.site,pictureReason247(err),tOff);}
-          if(offStills.length)last=mergeProviderMedia225(last,{originals:offStills,url:offSpec.pageUrl});
+          if(offStills.length||offCover){
+            last=mergeProviderMedia225(last,{...(offCover?{cover:offCover.src,coverOriginal224:offCover}:{}),originals:offStills,url:offSpec.pageUrl});
+          }
           if(offNetErr){partial=true;gxt2029SourceFail(offSpec.site);}else gxt2029SourceOk(offSpec.site);
-          if(typeof gxt2029RecordBackfill==='function')gxt2029RecordBackfill(offSpec.site,offStills.length>0,Date.now()-tOff,offNetErr);
-        }else if(offSpec)partial=true;
+          if(typeof gxt2029RecordBackfill==='function')gxt2029RecordBackfill(offSpec.site,offStills.length>0||!!offCover,Date.now()-tOff,offNetErr);
+        }else if(offSpec&&(needOffStills||needOffCover))partial=true;
       }
       if(code.kind==='fc2'&&isSukebeiFc2Item(item)&&(!last?.coverOriginal224&&!last?.cover||providerStillCount225(item,last)<needed)){
         const fc2Num=code.key.replace(/^fc2:/,'');
@@ -2148,8 +2161,10 @@
   const has = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
   const isRecord = o => !!o && typeof o === 'object' && !Array.isArray(o);
   const isFc2 = e => /fc2/i.test(e.name);
+  const isHeyzo = e => /^heyzo$/i.test(String(e?.name||'').trim())||/^heyzo$/i.test(String(e?.keyword||'').trim());
   const FC2_URL = 'https://fc2db.com/new';
   const FC2_BACKUP_URL = 'https://sukebei.nyaa.si/?q=fc2&f=0&c=0_0';
+  const HEYZO_SUKEBEI_URL = 'https://sukebei.nyaa.si/?f=0&c=0_0&q=HEYZO';
   const SUKEBEI_TEMPLATE = 'https://sukebei.nyaa.si/?q={keyword}&f=0&c=0_0&s=id&o=desc';
   const LIST_ENTRY_DEFAULTS={
     en:'https://1337x.to/sort-search/{keyword}/time/desc/1/',
@@ -5712,7 +5727,7 @@
     return /1337x\.|bt4g|btsow/i.test(host);
   }
   function watchPageMatchesSource(url,source,state,entry){
-    if(entry&&(typeof isFc2==='function'?isFc2(entry):/^fc2$/i.test(String(entry?.name||'').trim()))&&sourceFromUrl(url)==='sukebei')return true;
+    if(entry&&(entry.region==='jp'||(typeof isFc2==='function'?isFc2(entry):/^fc2$/i.test(String(entry?.name||'').trim())))&&sourceFromUrl(url)==='sukebei')return true;
     if(source==='custom'){
       const template=validReferenceTemplate(state?.scanSources?.jpCustom||'');
       try{return !!template&&new URL(url).hostname===new URL(template.replaceAll('{keyword}','x')).hostname;}catch{return false;}
@@ -5729,6 +5744,7 @@
     const saved=sourcePageUrl(state,entry);
     if(saved)return saved;
     if(entry?.region==='jp'&&isFc2(entry))return customNavigationEntry(state,'fc2')||FC2_BACKUP_URL;
+    if(entry?.region==='jp'&&isHeyzo(entry))return HEYZO_SUKEBEI_URL;
     return entrySiteUrl(state,entry)||mainSearchUrl(entry);
   }
   const GXT227_BROWSE_SOURCES=[['sukebei','Sukebei'],['javdb','JavDB'],['avsox','AVSOX'],['jvsunc','JVS无码'],['jvscen','JVS有码']];
@@ -13084,6 +13100,8 @@ function paintListTitles(candidates,region){
     }
     const pair2=text.match(/\b(\d{6})[_-](\d{2})\b/);
     if(pair2&&/10musume|天然むすめ/i.test(text))return 'https://www.10musume.com/moviepages/'+pair2[1]+'_'+pair2[2]+'/images/str.jpg';
+    const hey=text.match(/\bheyzo[\s_-]*(?:hd[\s_-]*)?(\d{3,4})(?!\d)/i);
+    if(hey)return 'https://www.heyzo.com/contents/3000/'+hey[1].padStart(4,'0')+'/images/player_thumbnail.jpg';
     return '';
   }
   // 2.0.31: live-verified public official sample still endpoints for major JP uncensored studios.
@@ -13100,7 +13118,7 @@ function paintListTitles(candidates,region){
       const direct=raw.toLowerCase();
       let st='';
       if(direct==='caribbeancompr')st='caribbeancompr';
-      else if(direct==='caribbeancom'||direct==='1pondo'||direct==='pacopacomama'||direct==='10musume')st=direct;
+      else if(direct==='caribbeancom'||direct==='1pondo'||direct==='pacopacomama'||direct==='10musume'||direct==='heyzo')st=direct;
       else if(/netcdn\.space/i.test(raw)&&/\/storage\/caribbeancom\//i.test(raw)){
         // AVSOX serves both Caribbean studios from /storage/caribbeancom/. The folder is not a studio signal.
         const cdn=raw.match(/\/moviepages\/(\d{6})([_-])(\d{2,3})(?!\d)/i);
@@ -13122,6 +13140,7 @@ function paintListTitles(candidates,region){
     if(/1pondo\.tv/i.test(blob)||/^1pondo$/i.test(site))return '1pondo';
     if(/pacopacomama\.com/i.test(blob)||/^pacopacomama$/i.test(site))return 'pacopacomama';
     if(/10musume\.com/i.test(blob)||/^10musume$/i.test(site))return '10musume';
+    if(/heyzo\.com/i.test(blob)||/^heyzo$/i.test(site))return 'heyzo';
     return '';
   }
   function knownOfficialRawSep2036(item,codeObj){
@@ -13140,10 +13159,11 @@ function paintListTitles(candidates,region){
   function knownOfficialStillsMismatch2036(item,x,codeObj=null,studioHint=''){
     const host=knownOfficialHostStudio2036(x);
     if(!host)return false;
-    const confirmed=knownOfficialStudio2036(item,studioHint||item?.jvsStudio||'');
-    if(confirmed)return host!==confirmed;
     const sep=knownOfficialRawSep2036(item,codeObj);
     if(sep==='_'&&host==='caribbeancom')return true;
+    if(sep==='-'&&host==='caribbeancompr')return true;
+    const confirmed=knownOfficialStudio2036(item,studioHint||item?.jvsStudio||'');
+    if(confirmed)return host!==confirmed;
     return false;
   }
   function knownOfficialCleanList2036(item,list,codeObj=null,studioHint=''){
@@ -13162,11 +13182,11 @@ function paintListTitles(candidates,region){
     const pair3=text.match(/\b(\d{6})([_-])(\d{3})\b/);
     if(pair3){
       const dash=pair3[1]+'-'+pair3[3],under=pair3[1]+'_'+pair3[3];
-      if(st==='caribbeancom'){
+      if(st==='caribbeancom'&&pair3[2]!=='_'){
         return {studio:'caribbeancom',site:'Caribbeancom',code:dash,pageUrl:'https://www.caribbeancom.com/moviepages/'+dash+'/index.html',
           direct:[1,2,3,4,5,6].map(n=>'https://www.caribbeancom.com/moviepages/'+dash+'/images/l/00'+n+'.jpg')};
       }
-      if(st==='caribbeancompr'){
+      if(st==='caribbeancompr'&&pair3[2]!=='-'){
         return {studio:'caribbeancompr',site:'Caribbeancompr',code:under,pageUrl:'https://www.caribbeancompr.com/moviepages/'+under+'/index.html',
           direct:[1,2,3,4,5,6].map(n=>'https://www.caribbeancompr.com/moviepages/'+under+'/images/l/00'+n+'.jpg')};
       }
@@ -13188,7 +13208,33 @@ function paintListTitles(candidates,region){
         galleryJson:'https://www.10musume.com/dyn/dla/json/movie_gallery/'+under2+'.json',
         imgBase:'https://www.10musume.com/dyn/dla/images/'};
     }
+    if(st==='heyzo'){
+      const hey=text.match(/\bheyzo[\s_-]*(?:hd[\s_-]*)?(\d{3,4})(?!\d)/i);
+      const rawId=hey?hey[1]:(codeObj?.key?.startsWith('std:heyzo:')?codeObj.key.slice(10):'');
+      if(/^\d{3,4}$/.test(rawId)){
+        const hid=rawId.padStart(4,'0');
+        return {studio:'heyzo',site:'HEYZO',code:'HEYZO-'+hid,
+          pageUrl:'https://www.heyzo.com/moviepages/'+hid+'/index.html',
+          coverUrl:'https://www.heyzo.com/contents/3000/'+hid+'/images/player_thumbnail.jpg',
+          direct:[1,2,3,4,5,6].map(n=>'https://www.heyzo.com/contents/3000/'+hid+'/gallery/00'+n+'.jpg')};
+      }
+    }
     return null;
+  }
+  async function knownOfficialCover2059(spec){
+    if(!spec?.coverUrl)return null;
+    if(typeof paused239!=='undefined'&&paused239)await paused239;
+    const ok=await new Promise((resolve,reject)=>{
+      if(typeof GM_xmlhttpRequest!=='function')return reject(new Error('no GM_xmlhttpRequest'));
+      GM_xmlhttpRequest({
+        method:'HEAD',url:spec.coverUrl,timeout:6000,anonymous:true,
+        onload:res=>res.status===404?resolve(false):res.status>=200&&res.status<300?resolve(true):reject(new Error('HTTP '+res.status)),
+        onerror:()=>reject(new Error('network')),
+        onabort:()=>reject(new Error('abort')),
+        ontimeout:()=>reject(new Error('timeout'))
+      });
+    });
+    return ok?{src:spec.coverUrl,type:'cover',url:spec.pageUrl,source:'avsox',original223:true,officialSample224:true,origin2027:spec.site}:null;
   }
   async function knownOfficialStills(item,codeObj=null,studioHint=''){
     if(typeof paused239!=='undefined'&&paused239)await paused239;
@@ -22878,7 +22924,7 @@ function paintListTitles(candidates,region){
     }
     // The existing list-page boundaries control the queue when present.
     // Keep the request limit, delays, and off-page checks unchanged.
-    const batchEnd=nativeBatchLists.size||s.homepage?s.items.length:Math.min(s.items.length,s.index+PREVIEW_BATCH_SIZE);
+    const batchEnd=nativeBatchLists.size||s.homepage||previewQueueSukebei(s)?s.items.length:Math.min(s.items.length,s.index+PREVIEW_BATCH_SIZE);
     try{
       while(!s.paused&&!s.stopped&&s.index<batchEnd){
         if(!previewQueueSukebei(s)&&batchRowHidden(s.items[s.index]?.row)){
@@ -23078,7 +23124,7 @@ function paintListTitles(candidates,region){
     if(!isSukebeiFc2Item(item)||!item.cell?.isConnected||signal?.aborted)return 'skipped';
     if(typeof gxt2029CanAutoBackfill==='function'&&!gxt2029CanAutoBackfill(item))return 'skipped';
     const fc2=jvs2017Code(String(item.code||item.title?.textContent||item.title||''));
-    if(!fc2||fc2.kind!=='fc2')return 'skipped';
+    if(!fc2||!(fc2.kind==='fc2'||(fc2.kind==='std'&&fc2.key.startsWith('std:heyzo:'))))return 'skipped';
     const enriched={...item,source:'sukebei',code:fc2.code,hasSheet238:false,missingStills224:2,stillKeys225:(originImages||[]).map(x=>avsoxImageKey(x?.src||''))};
     if(typeof gxt2027SetStatus==='function')gxt2027SetStatus(enriched,'running');
     const result=await jvs2017Request(item.cell,enriched,true);
@@ -23595,8 +23641,12 @@ function paintListTitles(candidates,region){
   // 2.0.53: Sukebei FC2 list dedupe by FC2-PPV number, before 10-row batching.
   const gxt2053Fc2Open=new Set();
   function gxt2053Fc2Id(title){
-    const ids=new Set([...String(title||'').normalize('NFKC').matchAll(/FC2[\s_-]*PPV[\s_-]*(\d{6,8})(?!\d)/gi)].map(m=>m[1]));
-    return ids.size===1?[...ids][0]:'';
+    const norm=String(title||'').normalize('NFKC');
+    const fc2Ids=new Set([...norm.matchAll(/FC2(?:[\s_-]*PPV)?[\s_-]*(\d{6,8})(?!\d)/gi)].map(m=>m[1]));
+    if(fc2Ids.size===1)return [...fc2Ids][0];
+    if(fc2Ids.size>1)return '';
+    const heyIds=new Set([...norm.matchAll(/HEYZO[\s_-]*(?:HD[\s_-]*)?(\d{3,5})(?!\d)/gi)].map(m=>'HEYZO-'+m[1]));
+    return heyIds.size===1?[...heyIds][0]:'';
   }
   function gxt2053RowTitle(tr){
     const a=gxt231SukebeiTitle(tr);
@@ -23621,7 +23671,7 @@ function paintListTitles(candidates,region){
     const reencode=/\[(?:MP4\/720p|HD\s*720p)\]/i.test(title);
     const tiny=size>0&&size<300*1024*1024;
     return {tr,index,title,size,seeds:gxt2053RowSeeds(tr),
-      plus:/^\s*\+\+\+\s*FC2/i.test(title)&&!reencode&&!tiny?1:0,
+      plus:/^\s*\+\+\+\s*(?:FC2|HEYZO)/i.test(title)&&!reencode&&!tiny?1:0,
       clean:!reencode&&!tiny?1:0,
       hd:/\b(?:1080p|2160p|FHD|4K|UHD)\b/i.test(title)?1:0};
   }
