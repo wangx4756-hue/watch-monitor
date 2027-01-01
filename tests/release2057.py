@@ -1,12 +1,12 @@
-"""2.0.59-grok: Comprehensive 8-item polish verification (390px mobile Playwright)."""
+"""2.0.60-grok: Comprehensive 8-item polish verification (390px mobile Playwright)."""
 import base64, pathlib, re
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path("/workspace/watch-monitor-2048")
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw, "@name must remain exact"
-assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.59-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.60-grok\n", raw), "@version must be 2.0.60-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.60-grok/watch-monitor.user.js" in raw
 
 code = re.sub(r"^\s*//\s*==UserScript==[\s\S]*?//\s*==/UserScript==", "", raw)
 code = code.replace(
@@ -162,19 +162,16 @@ with sync_playwright() as p:
     assert fc2_color["text"] == "FC2 5022547" and fc2_color["color"] == AMBER, fc2_color
     ok(f"Item 5 (FC2 without PPV): '{fc2_color['text']}' highlighted in {fc2_color['color']}")
 
-    # Item 6: #gxt233-back sits cleanly above #gxt-dock with >= 8px clearance
+    # Item 6: separate floating #gxt233-back removed; unified 返回 sits inside #gxt-dock
     back_pos = ps.evaluate("""() => {
       window.__t2057.gxt233NativeBack();
       const b = document.getElementById('gxt233-back');
-      if (b) b.hidden = false;
+      const m = document.getElementById('gxt-1337-mode');
       const d = document.getElementById('gxt-dock');
-      d?.resetPosition?.();
-      const br = b.getBoundingClientRect();
-      const dr = d.getBoundingClientRect();
-      return { backBottom: Math.round(br.bottom), dockTop: Math.round(dr.top), clearance: Math.round(dr.top - br.bottom) };
+      return { floating: !!b, midText: m?.textContent || '', inDock: m?.parentElement === d };
     }""")
-    assert back_pos["clearance"] >= 8, back_pos
-    ok(f"Item 6 (#gxt233-back clearance): backBottom={back_pos['backBottom']}px, dockTop={back_pos['dockTop']}px, clearance={back_pos['clearance']}px")
+    assert not back_pos["floating"] and back_pos["inDock"] and back_pos["midText"] == "返回", back_pos
+    ok(f"Item 6 (unified 返回 in #gxt-dock): {back_pos}")
 
     # Item 7: FC2 dedupe hides duplicate, keeps top summary bar, has ZERO per-card 合并 N 条 buttons
     dedupe_chk = ps.evaluate("""() => {
@@ -385,4 +382,4 @@ with sync_playwright() as p:
 
     browser.close()
     assert not errors, errors
-    print("ALL 2.0.59-grok CHECKS PASSED")
+    print("ALL 2.0.60-grok CHECKS PASSED")

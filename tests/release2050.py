@@ -6,8 +6,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.59-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.60-grok\n", raw), "@version must be 2.0.60-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.60-grok/watch-monitor.user.js" in raw
 assert "PRE-2.0.50 MAGNET STATUS BACKUP" in raw, "backup comment for pre-2.0.50 magnet status must exist"
 
 cut = raw.rindex("})();")
@@ -121,11 +121,11 @@ with sync_playwright() as p:
       const m3 = t.gxt250TicketMatchesUrl('https://1337x.to/search/abc/1/', 'https://unrelated.example/page', false);
       t.gxt233NativeBack();
       const b = document.getElementById('gxt233-back');
-      return { m1, m2, m3, right: b?.style.right, left: b?.style.left, bottom: b?.style.bottom };
+      return { m1, m2, m3, hasFloatingBack: !!b };
     }""")
     assert nav_res["m1"] is True and nav_res["m2"] is True and nav_res["m3"] is False, nav_res
-    assert nav_res["right"] == "14px" and nav_res["left"] == "auto" and "74px" in nav_res["bottom"], nav_res
-    ok("Item 4: Redirect/pagination ticket matching + #gxt233-back positioned bottom-right above #gxt-fab")
+    assert nav_res["hasFloatingBack"] is False, nav_res
+    ok("Item 4: Redirect/pagination ticket matching + separate floating #gxt233-back removed (moved into #gxt-dock)")
 
     # --- Test 5: Bottom red floating status bar #gxt-progress241 removed while history241 intact ---
     p241 = page.evaluate("""() => {

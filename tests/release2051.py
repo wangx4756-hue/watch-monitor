@@ -6,9 +6,9 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.59-grok"
-assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.59-grok/watch-monitor\.user\.js\n", raw)
-assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.59-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @version\s+2\.0\.60-grok\n", raw), "@version must be 2.0.60-grok"
+assert re.search(r"// @updateURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.60-grok/watch-monitor\.user\.js\n", raw)
+assert re.search(r"// @downloadURL\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.60-grok/watch-monitor\.user\.js\n", raw)
 
 # Item 1 source check: .gxt-jp-studio-tag & .gxt-jp-title-line completely removed
 assert "gxt-jp-studio-tag" not in raw, ".gxt-jp-studio-tag must be removed"
@@ -168,7 +168,7 @@ with sync_playwright() as p:
 
       return { defaultNav, fc2Matches, otherMatches, savedRead, navAfterSave, otherRejected, backup: t.FC2_BACKUP_URL };
     }""")
-    assert res3["defaultNav"] == "https://sukebei.nyaa.si/?q=fc2&f=0&c=0_0", res3
+    assert res3["defaultNav"] == "https://sukebei.nyaa.si/?q=fc2&f=0&c=2_2", res3
     assert res3["fc2Matches"] is True and res3["otherMatches"] is False, res3
     assert res3["savedRead"] == "https://sukebei.nyaa.si/?q=fc2-ppv&f=0&c=0_0", res3
     assert res3["navAfterSave"] == "https://sukebei.nyaa.si/?q=fc2-ppv&f=0&c=0_0", res3

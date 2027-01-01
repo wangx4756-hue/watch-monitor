@@ -1,4 +1,4 @@
-"""2.0.59-grok: Caribbeancom vs PR isolation + FC2 without PPV + Sukebei queue cap lifted + HEYZO default Sukebei & dedupe/backfill."""
+"""2.0.60-grok: Caribbeancom vs PR isolation + FC2 without PPV + Sukebei queue cap lifted + HEYZO default Sukebei & dedupe/backfill."""
 import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -6,8 +6,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.59-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.60-grok\n", raw), "@version must be 2.0.60-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.60-grok/watch-monitor.user.js" in raw
 
 cut = raw.rindex("})();")
 expose = (
@@ -48,7 +48,7 @@ def gm_setup(extra_store=""):
       window.GM_deleteValue = k => {{ delete store[k]; }};
       window.GM_listValues = () => Object.keys(store);
       window.unsafeWindow = window;
-      window.GM_info = {{ script: {{ version: '2.0.59-grok' }} }};
+      window.GM_info = {{ script: {{ version: '2.0.60-grok' }} }};
       window.GM_registerMenuCommand = () => {{}};
       window.GM_openInTab = () => {{}};
       window.GM_setClipboard = () => {{}};
@@ -340,4 +340,4 @@ with sync_playwright() as pw:
 
     assert not errors, errors
     browser.close()
-print("ALL 2.0.59-grok CHECKS PASSED")
+print("ALL 2.0.60-grok CHECKS PASSED")

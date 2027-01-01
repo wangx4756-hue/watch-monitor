@@ -6,8 +6,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.54-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.60-grok\n", raw), "@version must be 2.0.54-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.60-grok/watch-monitor.user.js" in raw
 
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={jvs2017Resolve,result238,gxt201PreviewIdentity,saveEnd238,gxt2029Slots};" + raw[cut:]
@@ -162,15 +162,14 @@ with sync_playwright() as p:
       if (b) b.hidden = false;
     }""")
     back = page.evaluate("""() => {
-      const b = document.getElementById('gxt233-back');
+      const floating = document.getElementById('gxt233-back');
       const dock = document.getElementById('gxt-dock');
+      const mid = document.getElementById('gxt-1337-mode');
       const fab = document.getElementById('gxt-fab');
-      const br = b.getBoundingClientRect(), dr = dock.getBoundingClientRect();
-      return {hidden: b.hidden, backBottom: Math.round(br.bottom), dockTop: Math.round(dr.top), right: Math.round(innerWidth - br.right), gap: Math.round(dr.top - br.bottom), fab: fab.textContent};
+      return {floating: !!floating, midText: mid?.textContent, midHidden: mid?.hidden, inDock: mid?.parentElement === dock, fab: fab?.textContent};
     }""")
-    assert back["gap"] >= 8 and back["gap"] <= 28, back
-    assert back["right"] <= 20, back
-    ok("3: ← 返回 sits just above the bottom-right 导航 dock " + str(back))
+    assert not back["floating"] and back["inDock"] and back["midText"] == "返回" and not back["midHidden"], back
+    ok("3: unified 返回 lives in #gxt-dock middle slot with no separate floating #gxt233-back " + str(back))
 
     # FC2-PPV-4635799 style backfill
     blog_hits = []
@@ -201,7 +200,7 @@ with sync_playwright() as p:
     joined = " | ".join(result["trace"])
     assert "JAVStore · 未匹配作品" in joined, joined
     assert "已有拼图地址" not in joined, joined
-    assert any("blogjav" in str(u) for u in result["gm"]) or "Blogjav" in joined, result
+    assert not any("blogjav" in str(u) for u in result["gm"]) and any("javstore.net" in str(u) for u in result["gm"]), result
     assert result["end"] == "找图已结束" and result["store"] == "找图已结束", result
     assert not result["collage"], result
     ok("4: invalid prior collage is not treated as a JAVStore hit, later providers stay eligible, stale 异常中断 is cleared")

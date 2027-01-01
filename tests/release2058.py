@@ -1,4 +1,4 @@
-"""2.0.59-grok: short galleries continue on initial load; complete galleries stay cached.
+"""2.0.60-grok: short galleries continue on initial load; complete galleries stay cached.
 390px mobile Playwright, offline non-adult fixtures."""
 import re
 from pathlib import Path
@@ -10,8 +10,8 @@ from perf204 import SETUP
 ROOT = Path("/workspace/watch-monitor-2048")
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw, "@name must remain exact"
-assert re.search(r"// @version\s+2\.0\.59-grok\n", raw), "@version must be 2.0.59-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.59-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.60-grok\n", raw), "@version must be 2.0.60-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.60-grok/watch-monitor.user.js" in raw
 
 names = "fb2012AfterDraw,drawPreview,previewRoles221,previewDisplayRoles2031,jvs2017Resolve,jvs2017Code,gxt201ImageCandidates,gxt201PreviewData"
 hook = r"""
@@ -204,4 +204,4 @@ with sync_playwright() as pw:
 
     assert not errors, errors
     b.close()
-print("ALL 2.0.59-grok CHECKS PASSED")
+print("ALL 2.0.60-grok CHECKS PASSED")
