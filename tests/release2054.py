@@ -6,8 +6,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.55-grok\n", raw), "@version must be 2.0.54-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.55-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.56-grok\n", raw), "@version must be 2.0.54-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.56-grok/watch-monitor.user.js" in raw
 
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={jvs2017Resolve,result238,gxt201PreviewIdentity,saveEnd238,gxt2029Slots};" + raw[cut:]
@@ -107,7 +107,7 @@ SNAP = """() => {
       if (!table) return [];
       const out = [];
       let n = table.parentElement.firstElementChild;
-      while (n) { if (n.id || n.tagName === 'TABLE') out.push(n.id || 'TABLE'); n = n.nextElementSibling; }
+      while (n) { if (n.id || n.hasAttribute('data-gxt242-preprocess') || n.tagName === 'TABLE') out.push(n.id || (n.hasAttribute('data-gxt242-preprocess') ? 'gxt242-preprocess' : 'TABLE')); n = n.nextElementSibling; }
       return out;
     })(),
   };
@@ -134,7 +134,7 @@ with sync_playwright() as p:
     assert snap["pills"] == [], snap
     assert snap["chips"] == 12, snap
     assert snap["mode"] == "显示图", snap
-    assert snap["order"][:3] == ["gxt-227-browse", "gxt2054-dedupe", "gxt2054-preprocess"], snap
+    assert snap["order"][:3] == ["gxt-227-browse", "gxt2054-dedupe", "gxt242-preprocess"], snap
     chip = page.locator("[data-gxt-fc2-merge]").first
     chip_id = chip.get_attribute("data-gxt-fc2-merge")
     chip.click()

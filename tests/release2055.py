@@ -1,4 +1,4 @@
-"""2.0.55-grok: cross-site optical size and title color unification (mobile 390px)."""
+"""2.0.56-grok: cross-site optical size and title color unification (mobile 390px)."""
 import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -6,8 +6,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.55-grok\n", raw), "@version must be 2.0.55-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.55-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.56-grok\n", raw), "@version must be 2.0.56-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.56-grok/watch-monitor.user.js" in raw
 
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={paintAvsoxPlainRows,gxt2055HighlightLeadingCode};" + raw[cut:]
@@ -70,6 +70,8 @@ SPANS = """(sel) => {
 }"""
 
 BLUE = "rgb(54, 136, 232)"
+AMBER = "rgb(180, 83, 9)"
+PURPLE = "rgb(168, 85, 217)"
 GREEN = "rgb(46, 173, 87)"
 RED = "rgb(229, 57, 53)"
 INK = "rgb(23, 32, 51)"
@@ -98,17 +100,17 @@ with sync_playwright() as p:
     for r in rows:
         assert r["fontSize"] == "16px", r
     code0 = s["codes"]
-    assert code0 and code0[0]["text"] == "FC2-PPV-4894083" and code0[0]["color"] == BLUE, s
+    assert code0 and code0[0]["text"] == "FC2-PPV-4894083" and code0[0]["color"] == AMBER, s
     dates = [x for x in s["parts"] if "gxt-title-date" in x["cls"]]
     assert dates and dates[0]["color"] == GREEN, s
-    body = [x for x in s["parts"] if x not in dates and x["color"] != BLUE]
+    body = [x for x in s["parts"] if x not in dates and x["color"] != AMBER]
     assert body and all(x["color"] == INK for x in body), s
     c1 = rows[1]["codes"]
-    assert c1 and c1[0]["text"].lower() == "fc2-ppv-4894084" and c1[0]["color"] == BLUE, rows[1]
+    assert c1 and c1[0]["text"].lower() == "fc2-ppv-4894084" and c1[0]["color"] == AMBER, rows[1]
     res = [x for x in rows[1]["parts"] if "gxt-title-res" in x["cls"]]
     assert res and res[0]["color"] == RED, rows[1]
     c2 = rows[2]["codes"]
-    assert c2 and c2[0]["text"] == "SSIS-123" and c2[0]["color"] == BLUE, rows[2]
+    assert c2 and c2[0]["text"] == "SSIS-123" and c2[0]["color"] == AMBER, rows[2]
     # text preserved (copy / extraction unaffected)
     assert s["text"].startswith("FC2-PPV-4894083 ") and s["text"].endswith("2026-12-31"), s["text"]
     ok("1: Sukebei list viewport -> device-width, titles 16px, whole leading code blue, date green, body ink, resolution red")
@@ -134,7 +136,7 @@ with sync_playwright() as p:
     for r, want in zip(av, ["123126-001", "010127-001", "122626_001"]):
         assert r["fontSize"] == "16px", r
         c = [x for x in r["parts"] if "gxt-title-code" in x["cls"].split()]
-        assert c and c[0]["text"] == want and c[0]["color"] == BLUE, r
+        assert c and c[0]["text"] == want and c[0]["color"] == AMBER, r
         d = [x for x in r["parts"] if "gxt-avsox-date" in x["cls"]]
         assert d and d[0]["color"] == GREEN, r
         rest = [x for x in r["parts"] if x not in c and x not in d]
@@ -159,8 +161,8 @@ with sync_playwright() as p:
         series = [x for x in r["parts"] if "gxt-title-series" in x["cls"]]
         date = [x for x in r["parts"] if "gxt-title-date" in x["cls"]]
         res = [x for x in r["parts"] if "gxt-title-res" in x["cls"]]
-        assert person and all(x["color"] == BLUE for x in person), r
-        assert series and series[0]["text"] == "SexMex" and all(x["color"] == INK for x in series), r
+        assert person and all(x["color"] == PURPLE for x in person), r
+        assert series and series[0]["text"] == "SexMex" and all(x["color"] == BLUE for x in series), r
         assert date and all(x["color"] == GREEN for x in date), r
         assert res and all(x["color"] == RED for x in res), r
         for x in person + date + res:
@@ -171,4 +173,4 @@ with sync_playwright() as p:
     assert not errors, errors
     browser.close()
 
-print("ALL 2.0.55-grok TESTS PASSED")
+print("ALL 2.0.56-grok TESTS PASSED")
