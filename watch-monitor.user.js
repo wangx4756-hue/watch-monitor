@@ -1592,13 +1592,16 @@
           gxt2029SetSlotState(item,-1,'补图中 · '+offSpec.site,'查询官网样图');
           let offNetErr=false,offStills=[],offCover=null;
           try{
-            const [stillsRes,coverRes]=await Promise.all([
+            const [stillsRes,coverRes]=await Promise.allSettled([
               needOffStills?knownOfficialStills(target,code,studio):Promise.resolve([]),
               needOffCover?knownOfficialCover2059(offSpec):Promise.resolve(null)
             ]);
-            offStills=stillsRes||[];
-            offCover=coverRes||null;
-            pictureLog247(item,offSpec.site,(offStills.length||offCover)?'取得单图地址':'未返回可用单图',tOff);
+            offStills=stillsRes.value||[];
+            offCover=coverRes.value||null;
+            const failure=stillsRes.reason||coverRes.reason||offStills.probeFailure;
+            if(offStills.length||offCover||!failure)
+              pictureLog247(item,offSpec.site,(offStills.length||offCover)?'取得单图地址':'未返回可用单图',tOff);
+            if(failure)throw failure; // keep the successful siblings for the merge below
             if(needOffStills)gxt2062Data(item,true).noStills=offStills.length===0;
           }catch(err){offNetErr=true;pictureLog247(item,offSpec.site,pictureReason247(err),tOff);}
           if(offStills.length||offCover){
@@ -1615,6 +1618,7 @@
         const fc2Num=code.key.replace(/^fc2:/,'');
         const fc2Url='https://fc2db.com/articles/'+fc2Num;
         if(fc2Num&&gxt2029CanAutoBackfill(item)&&(item.retry238||!gxt2029SourceDegraded('FC2DB'))){
+          if(last)publishPartial245(item,last);
           const tFc2=Date.now();
           gxt2029SetSlotState(item,-1,'补图中 · FC2DB','查询封面与样图');
           let fc2Err=false,fc2Pics=[];
@@ -13751,13 +13755,11 @@ function paintListTitles(candidates,region){
         });
       });
       const checks=await Promise.all(spec.direct.map(url=>probe(url).then(ok=>({ok}),err=>({err}))));
-      if(checks[0]?.err)throw checks[0].err;
-      const kept=[];
-      for(let i=0;i<checks.length;i++){
-        if(checks[i].err)throw checks[i].err;
-        if(checks[i].ok)kept.push(spec.direct[i]);
-      }
-      return kept.map(mk);
+      const kept=spec.direct.filter((_,i)=>checks[i].ok).map(mk);
+      const failure=checks.find(x=>x.err)?.err;
+      if(failure&&!kept.length)throw failure;
+      if(failure)Object.defineProperty(kept,'probeFailure',{value:failure});
+      return kept;
     }
     if(!spec.galleryJson)return [];
     const text=await new Promise((resolve,reject)=>{
@@ -23414,12 +23416,23 @@ function paintListTitles(candidates,region){
       const code=jvs2017Code(String(item.code||''))||jvs2017Code(String(item.title?.textContent||item.title||''));
       if(!code||!(code.kind==='fc2'||code.kind==='std'))return null;
       const studio=jvs2017ItemStudio(item)||'';
-      const cached=jvs2017CacheGet('avsox-original223|'+code.key+'|'+studio);
+      const cached=jpChecked238(item,jvs2017CacheGet('avsox-original223|'+code.key+'|'+studio));
       if(!cached||!cached.checked225||cached.partial224)return null;
       if(cached.diag2062?.errors&&Object.keys(cached.diag2062.errors).length)return null;
       const hasImages=!!(cached.collage||cached.cover||cached.coverOriginal224?.src||cached.originals?.length||cached.extra?.length);
-      return {hasImages};
+      return {hasImages,cached};
     }catch{return null;}
+  }
+  function gxt2070ExtendGallery(bar,item,ordered){
+    if(!bar?.isConnected||!bar.syncRoles224||!bar.images222?.length||
+       bar.record222!==gxt201PreviewIdentity(item)||bar.loadError228?.())return false;
+    const list=bar.images222,seen=new Set(list.map(x=>gxt2027Key(x.src)));
+    const added=ordered.filter(x=>!seen.has(gxt2027Key(x.src)));
+    if(added.length){
+      list.push(...added);
+      bar.syncRoles224();
+    }
+    return true;
   }
   function gxt2063SkipAutoBackfill(item){
     const cell=item?.cell;if(!cell)return false;
@@ -23440,6 +23453,20 @@ function paintListTitles(candidates,region){
     const broken=!!gallery&&(gallery.dataset.gxtLoadState==='failed'||gallery.dataset.gxtNoImage==='1'||!!bar?.loadError228?.());
     if(done.hasImages&&broken)return false;
     if(done.hasImages&&gallery&&!shown&&gallery.dataset.gxtLoadState!=='pending')return false;
+    // A successful lookup and a hydrated gallery are separate states.
+    if(done.hasImages&&bar?.images222?.length&&gxt2029CanAutoBackfill(item)){
+      const prior=bar.images222;
+      const ordered=orderSukebeiFc2Slots(prior,done.cached,item);
+      if(ordered.some(x=>!prior.some(y=>gxt2027Key(y.src)===gxt2027Key(x.src)))){
+        gxt2027MarkProvider(done.cached,item,prior);
+        gxt2070ExtendGallery(bar,item,ordered);
+      }
+    }
+    if((bar?.images222?.length||0)<=1){
+      const demand=done.cached.demand246;
+      // Old one-slot checks may never have requested the remaining stills.
+      if(!demand||demand.stills<2||!demand.sheet)return false;
+    }
     return true;
   }
   function gxt2060EnqueueSukebeiBackfill(item,originImages,revision,signal){
@@ -23498,6 +23525,8 @@ function paintListTitles(candidates,region){
                 }
               }
             }finally{
+              if(value==='cancelled'||value==='skipped'||job.signal?.aborted)
+                gxt2061SukebeiSkipped.add(job.item.key||job.item.url||'');
               const marker=gxt2062Queue.get(jobId);
               if(marker?.job===job){
                 gxt2062Queue.delete(jobId);
@@ -24124,7 +24153,7 @@ function paintListTitles(candidates,region){
     gxt2061SukebeiSkipped.delete(item.key||item.url||'');
     const fc2=jvs2017Code(String(item.code||item.title?.textContent||item.title||''));
     if(!fc2||!(fc2.kind==='fc2'||(fc2.kind==='std'&&fc2.key.startsWith('std:heyzo:'))))return 'skipped';
-    const enriched={...item,source:'sukebei',code:fc2.code,hasSheet238:false,missingStills224:2,stillKeys225:(originImages||[]).map(x=>avsoxImageKey(x?.src||''))};
+    const enriched={...item,slot:item.cell,source:'sukebei',code:fc2.code,hasSheet238:false,missingStills224:2,stillKeys225:(originImages||[]).map(x=>avsoxImageKey(x?.src||''))};
     if(typeof gxt2027SetStatus==='function')gxt2027SetStatus(enriched,'running');
     const result=await jvs2017Request(item.cell,enriched,true);
     if(gxt2061PageBackfill===false)gxt2061SukebeiSkipped.add(item.key||item.url||'');
@@ -24137,6 +24166,11 @@ function paintListTitles(candidates,region){
     if(!ordered.length)return 'unmatched';
     gxt201PreviewData(enriched,ordered,undefined,true,true);
     previewCacheWrite(item.key,ordered,'sukebei',revision);
+    const mounted=item.cell.querySelector('[data-gxt200-preview-controls]');
+    // Preserve the displayed image, selection and node when only adding slots.
+    const current=mounted?.images222;
+    if(current?.length&&current.every((x,i)=>x.src===ordered[i]?.src&&x.type===ordered[i]?.type)&&
+       gxt2070ExtendGallery(mounted,enriched,ordered))return 'shown';
     item.cell.querySelector('[data-gxt-inline-preview]')?.remove();
     item.cell.querySelector('[data-gxt-buried]')?.remove();
     item.cell.querySelector('.gxt-native-preview-note')?.remove();
