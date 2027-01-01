@@ -6,8 +6,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw), "@name must stay unchanged"
-assert re.search(r"// @version\s+2\.0\.61-grok\n", raw), "@version must be 2.0.54-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.61-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.62-grok\n", raw), "@version must be 2.0.54-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.62-grok/watch-monitor.user.js" in raw
 
 cut = raw.rindex("})();")
 code = raw[:cut] + "window.t={jvs2017Resolve,result238,gxt201PreviewIdentity,saveEnd238,gxt2029Slots};" + raw[cut:]

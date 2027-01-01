@@ -7,8 +7,8 @@ from perf204 import SETUP
 
 raw = Path("watch-monitor.user.js").read_text()
 assert re.search(r"// @name\s+1337x & JAVDB 本地新种监控导航\n", raw)
-assert re.search(r"// @version\s+2\.0\.61-grok\n", raw)
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.61-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.62-grok\n", raw)
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.62-grok/watch-monitor.user.js" in raw
 assert "v2.0.48-grok" not in raw
 
 cut = raw.rindex("})();")

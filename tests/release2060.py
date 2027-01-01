@@ -7,8 +7,8 @@ SCRIPT_PATH = os.path.join(ROOT, "watch-monitor.user.js")
 raw = open(SCRIPT_PATH, "r", encoding="utf-8").read()
 
 assert "// @name         1337x & JAVDB 本地新种监控导航" in raw
-assert re.search(r"// @version\s+2\.0\.61-grok\n", raw), "@version must be 2.0.61-grok"
-assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.61-grok/watch-monitor.user.js" in raw
+assert re.search(r"// @version\s+2\.0\.62-grok\n", raw), "@version must be 2.0.62-grok"
+assert "https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.62-grok/watch-monitor.user.js" in raw
 assert "// @connect      blogjav.net" not in raw, "@connect blogjav.net must be removed"
 
 cut = raw.rindex("})();")
@@ -490,4 +490,4 @@ with sync_playwright() as p:
 
     browser.close()
 
-print("ALL 2.0.61-grok CHECKS PASSED")
+print("ALL 2.0.62-grok CHECKS PASSED")

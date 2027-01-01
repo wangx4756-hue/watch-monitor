@@ -8,9 +8,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = Path(os.environ.get("WM_SCRIPT", str(ROOT / "watch-monitor.user.js"))).read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw
-assert re.search(r"// @version\s+2\.0\.61-grok\n", raw)
+assert re.search(r"// @version\s+2\.0\.62-grok\n", raw)
 for field in ("updateURL", "downloadURL"):
-    assert re.search(r"// @" + field + r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.61-grok/watch-monitor\.user\.js", raw)
+    assert re.search(r"// @" + field + r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.62-grok/watch-monitor\.user\.js", raw)
 assert "c=2_2" not in raw
 
 cut = raw.rindex("})();")
@@ -304,4 +304,4 @@ with sync_playwright() as p:
  browser.close()
 
 assert not errors,errors
-print("ALL 2.0.61-grok CHECKS PASSED")
+print("ALL 2.0.62-grok CHECKS PASSED")
