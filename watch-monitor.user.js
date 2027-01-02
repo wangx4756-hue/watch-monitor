@@ -25490,7 +25490,11 @@
     };
     window.addEventListener('touchstart',e=>{if(typeof PointerEvent!=='undefined'&&sortName(e.target))return;if(e.touches.length!==1){finish(true);return;}const t=e.touches[0];start(e,t.clientX,t.clientY,t.identifier,true);},{capture:true,passive:true});
     window.addEventListener('touchmove',e=>{if(!hold?.touch)return;const t=[...e.touches].find(x=>x.identifier===hold.pointer);if(t)move(e,t.clientX,t.clientY);},{capture:true,passive:false});
-    window.addEventListener('touchend',()=>{if(hold?.touch)finish();},true);
+    window.addEventListener('touchend',e=>{
+      // Android may synthesize a click on a newly opened action directly under the finger.
+      if(e.cancelable&&(hold?.touch&&hold.armed||sortName(e.target)&&(sort?.armed||Date.now()<sortBlock)))e.preventDefault();
+      if(hold?.touch)finish();
+    },{capture:true,passive:false});
     window.addEventListener('touchcancel',()=>{if(hold?.touch)finish(true);},true);
     window.addEventListener('pointerdown',e=>{if(sort&&e.isPrimary===false){sortEnd({pointerId:sort.pointer},true);return;}if(sortStart(e))return;if(e.pointerType==='touch')return;if(e.isPrimary===false){finish(true);return;}if(e.button===0)start(e,e.clientX,e.clientY,e.pointerId,false);},true);
     window.addEventListener('pointermove',e=>{if(sortMove(e))return;if(hold&&!hold.touch&&hold.pointer===e.pointerId)move(e,e.clientX,e.clientY);},true);
@@ -26776,7 +26780,10 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
     window.addEventListener('pointercancel',()=>{clear();btn=null;},true);
     window.addEventListener('touchstart',e=>{const p=e.touches[0];if(p)start(e,p.clientX,p.clientY);},{capture:true,passive:true});
     window.addEventListener('touchmove',e=>{const p=e.touches[0];if(p)move(p.clientX,p.clientY);},{capture:true,passive:true});
-    window.addEventListener('touchend',end,true);
+    window.addEventListener('touchend',e=>{
+      if(fired&&btn?.contains(e.target)&&e.cancelable)e.preventDefault();
+      fired=false;btn=null;end();
+    },{capture:true,passive:false});
     window.addEventListener('touchcancel',()=>{clear();btn=null;},true);
     window.addEventListener('click',e=>{
       const t=e.target instanceof Element?e.target.closest('[data-action="toggle-rescue"],[data-gxt-rescue-toggle]'):null;

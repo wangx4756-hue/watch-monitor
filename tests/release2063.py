@@ -8,9 +8,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 raw = (ROOT / "watch-monitor.user.js").read_text()
 assert "// @name         1337x & JAVDB 本地新种监控导航\n" in raw
-assert re.search(r"// @version\s+2\.0\.70-review\n", raw)
+assert re.search(r"// @version\s+2\.0\.71-review\n", raw)
 for field in ("updateURL", "downloadURL"):
-    assert re.search(r"// @" + field + r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.70-review/watch-monitor\.user\.js", raw)
+    assert re.search(r"// @" + field + r"\s+https://raw\.githubusercontent\.com/wangx4756-hue/watch-monitor/v2\.0\.71-review/watch-monitor\.user\.js", raw)
 assert "const limit=1;" in raw and "const limit=3;" not in raw
 assert "gxt2062Resize" not in raw and "gxt2062Observed" not in raw
 assert "if(curScore>=1e6)" not in raw
@@ -23,7 +23,6 @@ window.t = {
  enqueue:gxt2060EnqueueSukebeiBackfill, queue:gxt2060SukebeiBfQueue, done:gxt2060BackfillDone,
  initSukebeiPreviews, applyTitleMode, identity:gxt201PreviewIdentity,
  get session(){return previewSession;},
- setPage:v=>{gxt2061PageBackfill=v;},
  setJp:fn=>{jvs2017Resolve=fn;},
 };
 """ + raw[cut:]
@@ -286,7 +285,7 @@ with sync_playwright() as p:
       const it=t.session.items.find(x=>x.row===row);
       it.cell.querySelectorAll('[data-gxt-inline-preview],[data-gxt200-preview-controls]').forEach(x=>x.remove());
       await t.drawPreview(it,[]);
-      t.setPage(true); const k=it.key||it.url; t.done.delete(k); t.enqueue(it,[]);
+      const prefs=structuredClone(t.loadState());prefs.autoBackfill=prefs.autoBackfillJp=true;t.saveState(prefs); const k=it.key||it.url; t.done.delete(k); t.enqueue(it,[]);
       window.__zero=it; return true; }""")
     pg.wait_for_timeout(2500)
     zr = pg.evaluate("""()=>{ const cell=__zero.cell; const img=cell.querySelector('[data-gxt-inline-preview] img.gxt-row-pic');
@@ -297,4 +296,4 @@ with sync_playwright() as p:
     browser.close()
 
 assert not errors, errors
-print("ALL 2.0.63 SCENARIOS PASSED ON 2.0.70-review")
+print("ALL 2.0.63 SCENARIOS PASSED ON 2.0.71-review")
