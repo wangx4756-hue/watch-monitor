@@ -52,7 +52,7 @@ with sync_playwright() as pw:
     assert all(not x['thumb'] for x in result)
     print('PASS four 1337x links without embedded thumbnail or fallback')
 
-    # Feed source dates independently of import dates. Exercise the actual panel handlers.
+    # Feed confirmed update times independently of release and import dates. Exercise the actual panel handlers.
     p=browser.new_page(viewport=dict(width=412,height=860), is_mobile=True,has_touch=True)
     p.set_default_timeout(3500)
     p.on('pageerror',lambda e:errors.append(str(e)))
@@ -64,7 +64,10 @@ with sync_playwright() as pw:
       const a=Object.values(store.gxt_watch_state_v2.items);
       a[0].date=a[1].date=new Date(Date.now()+28800000).toISOString().slice(0,10);
       a[1].isNew=false;a[1].seen=true;
-      a[2].date="2011-02-03";
+      a[0].date="2011-02-03";
+      a[2].date=a[1].date;
+      a[0].gxt201NewAt=a[1].gxt201NewAt=Date.now();
+      a[2].gxt201NewAt=Date.now()-10*86400000;
     }""")
     p.add_script_tag(content=code)
     p.tap('#gxt-fab')
@@ -85,4 +88,4 @@ with sync_playwright() as pw:
     if '显示图' in p.locator('#gxt-title-mode').inner_text(): p.tap('#gxt-title-mode')
     p.get_by_text('下一张',exact=True).first.tap()
     assert not errors,errors
-    print('PASS recent unread, source date limits, save and collection')
+    print('PASS recent unread, update time limits, save and collection')

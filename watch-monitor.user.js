@@ -4285,10 +4285,10 @@
       <div class="gxt-sub">图片实际显示成功率：${esc(s.displayRate)}</div>
       <div class="gxt-sub">搜索异常：${m.searchErrors} 次 · 图片加载失败：${m.loadFailures} 次</div>
       ${srcRows}
-      ${sourceStats72(m)}
       <div class="gxt-sub">来源失败含未匹配、无可用图和请求异常，具体原因见本页记录。</div>
       <details><summary>近期图片处理记录（本页）</summary>${history241.map(x=>'<div class="gxt-sub">'+esc(x)+'</div>').join('')||'暂无记录'}</details>
       <details><summary>网站验证记录</summary>${(GM_getValue('gxt-verify241',[])||[]).map(x=>'<div class="gxt-sub">'+esc(x)+'</div>').join('')||'暂无记录'}</details>
+      ${sourceStats72(m)}
       <div class="gxt-btn-row"><button class="gxt-btn" data-action="reset-img-metrics">重置统计</button></div></div>`;
   }
   function gxt2029GetSlotRecord(id){
@@ -27035,6 +27035,7 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
   setTimeout(injectFab,500);setTimeout(ensureTitleMode,500);setTimeout(()=>{try{watchJavdbMagnet();}catch{}},500);
   window.addEventListener('pagehide',()=>{
     if(gxt2027Mem.dirty)gxt2027Flush();
+    if(gxt2029MetricsMem.dirty){clearTimeout(gxt2029MetricsMem.dirty);gxt2029MetricsFlush();}
     idleRows222.clear();pictures222.clear();for(const task of probes222.values())task.cancel();probes222.clear();
     for(const controller of detailControllers221)controller.abort();
     for(const task of seriesTasks221.values())task.ctrl.abort();
