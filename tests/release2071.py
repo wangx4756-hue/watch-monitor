@@ -152,7 +152,7 @@ with sync_playwright() as p:
     dlg.locator('input').fill('Test Entry')
     pg.route('https://javdb.com/search?*',lambda r:r.fulfill(content_type='text/html',body='<main>Results</main>'))
     dlg.get_by_text('搜索',exact=True).tap()
-    pg.wait_for_timeout(300)
+    pg.wait_for_url("https://javdb.com/search?*",wait_until="domcontentloaded",timeout=10000)
     from urllib.parse import urlparse,parse_qs
     assert parse_qs(urlparse(pg.url).query).get('q')==['Test Entry'],pg.url
     assert not dlg.count() and not err,err
