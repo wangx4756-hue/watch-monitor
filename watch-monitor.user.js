@@ -7313,10 +7313,9 @@
     try{const v=GM_getValue(GXT2064_SOURCE_KEY,{});return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch{return {};}
   }
   function gxt2064SaveSourceState(next){try{GM_setValue(GXT2064_SOURCE_KEY,next);}catch{}}
-  function gxt2064SourceEnabled(source){
-    const st=gxt2064SourceState();
+  function gxt2064SourceEnabled(source,st=gxt2064SourceState(),legacy=null){
     if(st.disabled&&Object.prototype.hasOwnProperty.call(st.disabled,source))return st.disabled[source]!==true;
-    const prefs=gxt204Sources();
+    const prefs=legacy||gxt204Sources();
     if(source==='btsow')return prefs.btsow===true;
     return prefs[source]!==false;
   }
@@ -7363,7 +7362,8 @@
     return {light:'yellow',reason:rec.reason||'未检测'};
   }
   function gxt228Order(item,kind,prefs=gxt204Sources()){
-    const enabled=name=>gxt2064SourceEnabled(name)&&!gxt2064Cooling(name);
+    const state=gxt2064SourceState();
+    const enabled=name=>gxt2064SourceEnabled(name,state,prefs)&&!gxt2064Cooling(name,state);
     const source=item?.source||sourceFromUrl(item?.url||'');
     let list;
     if(kind==='magnet'&&source==='sukebei')list=['btsow','bt4g','knaben','bitsearch','btdig'];
@@ -7374,15 +7374,15 @@
       list=all.filter(x=>x!==source);
     }
     list=list.filter(enabled);
-    const saved=gxt2064SourceState().order;
+    const saved=state.order;
     if(Array.isArray(saved)&&saved.length){
       const rank=name=>{const i=saved.indexOf(name);return i<0?99:i;};
       list=[...list].sort((a,b)=>rank(a)-rank(b));
     }
     return list;
   }
-  function gxt2064Cooling(source){
-    const rec=gxt2064SourceState().status?.[source];
+  function gxt2064Cooling(source,state=gxt2064SourceState()){
+    const rec=state.status?.[source];
     return !!(rec&&rec.until>Date.now());
   }
   const GXT230_MANUAL='gxt230-confirmed-match';
