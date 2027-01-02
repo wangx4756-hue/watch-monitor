@@ -1,6 +1,12 @@
 # watch-monitor
 
-## 当前版本：v1.8.9 · 简洁按钮版
+## 正式版 2.0.69
+
+[安装用户确认的正式版](https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.69-stable/watch-monitor.user.js) · [独立测试版 2.0.70-review](https://raw.githubusercontent.com/wangx4756-hue/watch-monitor/v2.0.70-review/watch-monitor.user.js) · [测试记录](REVIEW-2.0.70.md)
+
+正式版保留原脚本版本字符串 `2.0.69-review`，回退标签为 `v2.0.69-stable`。测试版使用独立更新分支。
+
+## 历史版本 v1.8.9 · 简洁按钮版
 
 - 列表操作区取消整块外框，收藏、已读、已配置的资料检索站点和其他操作以独立小按钮显示，窄屏自动换行。
 - 原详情页采用一致的无框按钮样式。用户可自定义检索按钮名称；已配置关键词模板的按钮打开带当前资料标题的结果页，不生成下载任务。

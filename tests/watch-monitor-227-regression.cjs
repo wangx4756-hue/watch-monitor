@@ -5,6 +5,7 @@ const take=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i+1);assert(i>=0&&j>i,
 const callbacks={};let previews=0,magnets=0,handled=0,selected=false,clicks=0;
 class Element{
  constructor(tag='title'){this.isConnected=true;this.kind=tag;this.nodeType=1;this.parentElement=null;this.dataset={};this.classes=new Set();this.classList={contains:k=>this.classes.has(k),toggle:(k,v)=>v?this.classes.add(k):this.classes.delete(k)};}
+ querySelectorAll(q){assert.equal(q,'[data-gxt1337-deferred]');return [];}
  closest(q){
   if(q==='#gxt-root'&&this.kind==='review')return root;
   if(this.kind==='title'||this.kind==='nested'){
@@ -20,7 +21,7 @@ class Element{
 }
 const root=new Element('root'),article=new Element('review'),title=new Element(),nested=new Element('nested'),other=new Element('other');
 const ctx=vm.createContext({URL,console,Element,document:{documentElement:{dataset:{},classList:{contains:()=>false}},addEventListener:(n,f)=>callbacks[n]=f},window:{getSelection:()=>({isCollapsed:!selected,toString:()=>selected?'example':'',containsNode:()=>selected})},root,titleOpenIds:new Set(),syncPicButton:()=>{},startUnreadPreviews:()=>previews++,queueVisibleMagnets:()=>magnets++,sourcePageUrl:(s,e)=>e.sourcePageUrls?.[s.scanSources.jp]||'',sourceKeyword:e=>e.name,sukebeiSearchUrl:w=>'https://sukebei.nyaa.si/?q='+encodeURIComponent(w),japanScanUrl:(s,e)=>s.scanSources.jp==='javdb'?'https://javdb.com/search?q='+encodeURIComponent(e.name):'https://avsox.shop/cn/search/'+encodeURIComponent(e.name),watchPageMatchesSource:(u,s)=>({javdb:'javdb.com',sukebei:'sukebei.nyaa.si',avsox:'avsox.shop'})[s]===new URL(u).hostname,bareListHome:u=>new URL(u).pathname==='/'&&!new URL(u).search,esc:String,keyOf:e=>e.name});
-vm.runInContext([take('  function toggleTitleRow(row){','  function openAvsoxCard(card){'),take('  function bindTitleExpand(){','  function ensureTitleMode(){'),take('  function onRootClick(event){','  // Automatic image previews for 1337x search pages.'),take('  const GXT221_TITLE=','  function gxt221EnableZoom(){'),take('  const GXT227_BROWSE_SOURCES=','  let gxt227NativeBrowseHref='),take('  function searchPageIdentity(value,source){','  function sameScanPage(')].join('\n'),ctx);
+vm.runInContext([take('  function resume1337(area){','  function jvs2018LockTitleWidth('),take('  function toggleTitleRow(row){','  function openAvsoxCard(card){'),take('  function bindTitleExpand(){','  function ensureTitleMode(){'),take('  function onRootClick(event){','  // Automatic image previews for 1337x search pages.'),take('  const GXT221_TITLE=','  function gxt221EnableZoom(){'),take('  const GXT227_BROWSE_SOURCES=','  let gxt227NativeBrowseHref='),take('  function searchPageIdentity(value,source){','  function sameScanPage(')].join('\n'),ctx);
 const call=(n,...a)=>{ctx.args=a;return vm.runInContext(n+'(...args)',ctx)};
 let n=0;function test(label,f){f();console.log('PASS',label);n++}
 const event=(target)=>({target,preventDefault(){this.prevented=true},stopPropagation(){},stopImmediatePropagation(){this.stopped=true}});
