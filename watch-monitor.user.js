@@ -7295,11 +7295,12 @@
       if(!(rec.at||rec.ok===true||rec.ok===false||rec.verify))return {light:'gray',reason:'已关闭 · 未检测'};
       if(rec.verify)return {light:'yellow',reason:'已关闭 · 需验证'};
       if(rec.until>Date.now())return {light:'yellow',reason:'已关闭 · 冷却中'+(rec.ok===false&&rec.reason?'（'+rec.reason+'）':'')};
+      if(rec.ok===null&&rec.reason)return {light:'yellow',reason:'已关闭 · '+rec.reason};
       if(rec.ok===true)return {light:'green',reason:'已关闭 · 正常'};
       if(rec.ok===false)return {light:'red',reason:'已关闭 · 失败（'+(rec.reason||'未知原因')+'）'};
       return {light:'gray',reason:'已关闭 · 未检测'};
     }
-    if(source==='bt4g'&&(rec.verify||st.bt4gVerify))return {light:'yellow',reason:'需验证'};
+    if(rec.verify||source==='bt4g'&&st.bt4gVerify)return {light:'yellow',reason:'需验证'};
     if(rec.until>Date.now())return {light:'yellow',reason:source==='bitsearch'&&/^Bitsearch 接口 HTTP/.test(rec.reason)?rec.reason+' · 冷却中':'冷却中'};
     if(rec.fails>=1&&rec.ok===false)return {light:'red',reason:rec.reason||'失败'};
     if(rec.ok)return {light:'green',reason:rec.reason||'正常'};
@@ -7463,7 +7464,7 @@
   }
   const gxt236SourceCooldown=new Map();
   const searches239=new Map();
-  async function gxt228Search(source,query,signal=null,manual=false){
+  async function gxt228Search(source,query,signal=null,manual=false,probe=false){
     const key=source+'|'+query,storage='gxt239-timeout:'+source;
     const prior=gxt236SourceCooldown.get(source)||GM_getValue(storage,null);
     if(signal?.aborted)throw cancelled();
@@ -7489,9 +7490,9 @@
         flight.job.then(x=>{leave();resolve(x);},e=>{leave();reject(e);});
       });
     };
+    if(!manual&&!gxt2064SourceEnabled(source))throw new RequestError('来源已关闭',gxt228SiteUrl(source,query),'COOLDOWN');
     if(searches239.has(key))return follow(searches239.get(key));
     if(!manual&&(prior?.until>Date.now()||gxt2064Cooling(source)))throw new RequestError('来源暂时冷却，请稍后手动重试',gxt228SiteUrl(source,query),'COOLDOWN');
-    if(!manual&&!gxt2064SourceEnabled(source))throw new RequestError('来源已关闭',gxt228SiteUrl(source,query),'COOLDOWN');
     if(!manual&&source==='bt4g'&&gxt2064Bt4gSkipped())throw new RequestError('BT4G 暂不验证',gxt228SiteUrl(source,query),'VERIFY');
     const cached=gxt228Listings.get(key);
     if(manual||prior?.until)gxt228Listings.delete(key);
@@ -7505,7 +7506,7 @@
         done241?.(rows.partial||rows.unparsedRows?'部分结果解析异常':'查询结束',!!(rows.partial||rows.unparsedRows));
         if(rows.partial||rows.unparsedRows)gxt228Listings.delete(key);
         if(gxt236SourceCooldown.delete(source)||prior)GM_setValue(storage,null);
-        gxt2064MarkSource(source,{ok:true,fails:0,until:0,verify:false,reason:'正常'});
+        gxt2064MarkSource(source,{ok:rows.unparsedRows?null:true,fails:0,until:0,verify:false,reason:rows.unparsedRows?'部分结果未解析':'正常'});
         return rows;
       }catch(err){
         if(!transport?.aborted&&['NETWORK','TIMEOUT','HTTP','PARSE','VERIFY','SEARCH_REDIRECT'].includes(err?.code)){
@@ -7517,9 +7518,9 @@
           const next={n,timeout,until:cool?Date.now()+GXT2064_COOLDOWN_MS:0};
           gxt236SourceCooldown.set(source,next);
           if(cool||timeout||last?.timeout)GM_setValue(storage,cool||timeout?next:null);
-          const verify=err?.code==='VERIFY'&&source==='bt4g';
+          const verify=err?.code==='VERIFY';
           gxt2064MarkSource(source,{ok:false,fails,until:next.until,verify,reason:verify?'需验证':absent?err.message:cool?'冷却中':(err?.message||err?.code||'失败')});
-          if(verify)gxt2064Bt4gChallenge();
+          if(verify&&source==='bt4g'&&!probe)gxt2064Bt4gChallenge();
         }
         throw err;
       }finally{done241?.(transport?.aborted?'已取消':'搜索异常',!transport?.aborted);}
@@ -8526,13 +8527,7 @@
     };
     appendBatch();
   }
-  function gxt230SourceSettings(){
-    const {box}=gxt230Dialog('补全备用来源');
-    for(const [source,label] of Object.entries(GXT228_SOURCES).filter(([key])=>['btsow','sukebei','bt4g','knaben','bitsearch','btdig'].includes(key))){
-      const line=document.createElement('p'),check=document.createElement('input');check.type='checkbox';check.checked=gxt230SourceEnabled(source);check.onchange=()=>{const p=GM_getValue(GXT230_SOURCE_PREFS,{})||{};p[source]=check.checked;GM_setValue(GXT230_SOURCE_PREFS,p);gxt228Listings.clear();};const l=document.createElement('label');l.append(check,document.createTextNode(' '+label));line.append(l);box.append(line);
-    }
-    const note=document.createElement('p');note.textContent='仅影响补全，不修改更新来源。刷新后应用。';box.append(note);
-  }
+  function gxt230SourceSettings(){gxt2064OpenSourceManager();}
   function showResourceDetails(result){
     const {card}=gxt221Modal('资源查询详情');
     const groups=new Map();
@@ -15688,8 +15683,8 @@
   }
   function gxt201RecentRows(state,days,region,now=Date.now()){
     const start=Date.parse(scanDay(now)+'T00:00:00+08:00')-(days-1)*86400000;
-    return Object.values(state.items||{}).filter(x=>!x.monitorReview&&(region==='all'||x.region===region))
-      .map(x=>({x,at:publicationTime(x)})).filter(({at})=>at>=start&&at<=now)
+    return Object.values(state.items||{}).filter(x=>!x.monitorReview&&!x.monitorBaseline&&!x.variantCoveredBy&&!x.historyOnly72&&(region==='all'||x.region===region))
+      .map(x=>({x,at:Number(x.gxt201NewAt)})).filter(({at})=>at>=start&&at<=now)
       .sort((a,b)=>b.at-a.at).map(({x})=>x);
   }
   function gxt201RecentPrefs(){
@@ -15912,6 +15907,7 @@
         <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="add-watch"><span class="gxt-row-main"><span class="gxt-name">添加关注</span><span class="gxt-count">不放在首页</span></span><span class="gxt-arrow">›</span></button>
         <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="mark-all-seen"><span class="gxt-row-main"><span class="gxt-name">全部标为已读</span><span class="gxt-count">只清未读，不删记录</span></span><span class="gxt-arrow">›</span></button>
         <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="go-scans"><span class="gxt-row-main"><span class="gxt-name">扫描记录</span><span class="gxt-count">失败、续扫、待确认</span></span><span class="gxt-arrow">›</span></button>
+        <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="magnet-sources72"><span class="gxt-row-main"><span class="gxt-name">磁力搜索源</span><span class="gxt-count">状态、开关、排序与复检</span></span><span class="gxt-arrow">›</span></button>
         <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="go-ext-settings"><span class="gxt-row-main"><span class="gxt-name">搜索站点设置</span><span class="gxt-count">搜索按钮与分类专用链接</span></span><span class="gxt-arrow">›</span></button>
         <button class="gxt-card" style="width:100%;text-align:left;color:inherit" data-action="go-backup"><span class="gxt-row-main"><span class="gxt-name">备份与恢复</span><span class="gxt-count">整库，含已读和收藏</span></span><span class="gxt-arrow">›</span></button>`;
     }else if(view.type==='backup'){
@@ -16494,7 +16490,7 @@
       if(gap&&!details.length)details.push('未充分接上历史记录');
       const coverage={pages,rows:results.size,rawRows,duplicateRows,filteredRows,unparsedRows,headIds,overlap,gap,
         reason:gap?details.join('；'):'',gapIds:gap?anchors:[],queryKey,queryChanged:history.queryChanged,limit,
-        automatic,first,joined,deferred,recentIds,gapCursor:gap&&!unparsedRows?cursor:null,priorIds:anchors};
+        automatic,explicit,first,joined,deferred,recentIds,gapCursor:gap&&!unparsedRows?cursor:null,priorIds:anchors};
       return {results:[...results.values()],source,coverage};
     }
     // An explicit or one-time automatic continuation must recheck
@@ -16840,6 +16836,7 @@
     const k=keyOf(entry),ids=new Set(state.keywordItems[k]||[]),now=Date.now();
     results=[...new Map(results.map(r=>[resultId(r),r])).values()];
     const guard=scanFreshGuard(state,entry,results,isFirstBaseline,now,sourceHint,coverage);
+    const head72=(coverage.automatic||coverage.explicit)&&coverage.headIds?.length?new Set(coverage.headIds):null;
     const priorUnreadKeys=new Set(groupedUnreadRecords(state).map(g=>g.key)),freshIds=[];
     // Only compare against previously read records belonging to this watch item.
     const priorItems=[...ids].map(id=>state.items[id]).filter(Boolean);
@@ -16869,7 +16866,7 @@
         const it={...r,fullId,catId:entry.catId,region:entry.region,keyword:entry.name,isNew:d.kind==='new',seen:false,addedAt:now-i,magnet:''};
         if(d.kind==='new'&&viewed&&priorRead244(viewed,fullId,meta)&&!(previousQuality&&meta.resolution>previousQuality.res)){
           it.isNew=false;it.seen=true;it.nativeReadUndo=true;
-        }else if(d.kind==='new'){it.gxt201NewAt=now-i;if(previousQuality&&meta.resolution>previousQuality.res){it.variantUpgradeFrom=previousQuality.it.fullId;it.variantUpgradeResolution=meta.resolution;}fresh++;freshIds.push(fullId);}
+        }else if(d.kind==='new'){it.gxt201NewAt=now-i;if(head72&&!head72.has(fullId))it.historyOnly72=true;if(previousQuality&&meta.resolution>previousQuality.res){it.variantUpgradeFrom=previousQuality.it.fullId;it.variantUpgradeResolution=meta.resolution;}fresh++;freshIds.push(fullId);}
         else if(d.kind==='review'){review++;held++;remember(it,d);}
         else if(d.kind==='future'){future++;held++;remember(it,d);}
         else if(d.kind==='old'){old++;held++;}
@@ -17948,6 +17945,7 @@
       if(action==='go-monitor-review'){view={type:'monitor-review',parent:view};render();return;}
       if(action==='monitor-confirm-all'){confirmAllMonitorReview();return;}
       if(action==='monitor-confirm'||action==='monitor-ignore'){resolveMonitorReview(el.dataset.id,action==='monitor-confirm');return;}
+      if(action==='magnet-sources72'){gxt2064OpenSourceManager();return;}
       if(action==='go-ext-settings'){const parent=view.type==='more'||view.parent?.type==='more'?{type:'more'}:null;view={type:'ext-settings',...(parent?{parent}:{})};render();return;}
       if(action==='ext-cat'){view={type:'ext-edit',catId:el.dataset.cat,parent:view};extScope='global';render();return;}
       if(action==='open-scope'){const scope=el.dataset.scope;if(scope==='en'||scope==='jp'||scope==='fc2')openUrl(scanLaunchUrl(scope));return;}
@@ -25769,7 +25767,7 @@
     document.documentElement.append(style);
     const toolbar=document.createElement('div');toolbar.id='gxt-221-selection';
     const follow=document.createElement('button');follow.type='button';follow.textContent='＋关注';
-    const search=document.createElement('button');search.type='button';search.textContent='搜索';
+    const search=document.createElement('button');search.type='button';search.dataset.searchHold72='1';search.textContent='搜索';
     const combined=document.createElement('button');combined.type='button';combined.textContent='综合搜索';
     toolbar.append(follow,search,combined);gxt223TopLayer(toolbar);
     let selected='',scope='en',source='',timer=0,pressed=false,touching=false,lastBox='';
@@ -26732,68 +26730,78 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
           verify.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();gxt2064OpenBt4gVerify();});
           row.append(verify);
         }
-        box.append(row);
+        box.insertBefore(row,actions);
       }
     };
-    paint();
     const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;margin-top:10px';
     const recheck=document.createElement('button');recheck.type='button';recheck.textContent='复检';
     const close=document.createElement('button');close.type='button';close.textContent='关闭';
     for(const b of [recheck,close])b.style.cssText='flex:1;min-height:38px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;font:650 14px system-ui';
-    recheck.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();void gxt2064RecheckSources().then(paint);});
+    recheck.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();recheck.disabled=true;recheck.textContent='复检中';void gxt2064RecheckSources().finally(()=>{paint();recheck.disabled=false;recheck.textContent='复检';});});
     close.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();overlay.remove();});
-    actions.append(recheck,close);box.append(actions);overlay.append(box);
+    actions.append(recheck,close);box.append(actions);paint();overlay.append(box);
     overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
     gxt223TopLayer(overlay);
   }
-  async function gxt2064RecheckSources(){
-    for(const source of gxt2064OrderList()){
-      try{
-        const rows=await (source==='bitsearch'?gxt228Search(source,'SSIS-001',null,true):gxt236SearchOnce(source,'SSIS-001',null));
-        const verify=false;
-        gxt2064MarkSource(source,{ok:true,fails:0,until:0,verify,reason:Array.isArray(rows)&&rows.length?'正常':'正常'});
-        if(source==='bt4g'){const st=gxt2064SourceState();st.bt4gVerify=false;gxt2064SaveSourceState(st);}
-      }catch(err){
-        const verify=err?.code==='VERIFY';
-        gxt2064MarkSource(source,{ok:false,fails:Math.max(1,(gxt2064SourceState().status?.[source]?.fails)||0),verify,reason:verify?'需验证':(err?.code==='TIMEOUT'?'超时':(err?.message||'失败'))});
-        if(source==='bt4g'&&verify){const st=gxt2064SourceState();st.bt4gVerify=true;gxt2064SaveSourceState(st);}
+  let rechecking72=null;
+  function gxt2064RecheckSources(){
+    if(rechecking72)return rechecking72;
+    const queue=gxt2064OrderList();
+    const worker=async()=>{
+      while(queue.length){
+        const source=queue.shift();
+        try{
+          // Manual probes share a live search but never a completed listing.
+          await gxt228Search(source,'SSIS-001',null,true,true);
+          if(source==='bt4g'){const st=gxt2064SourceState();st.bt4gVerify=false;gxt2064SaveSourceState(st);}
+        }catch(err){
+          if(!['NETWORK','TIMEOUT','HTTP','PARSE','VERIFY','SEARCH_REDIRECT'].includes(err?.code))
+            gxt2064MarkSource(source,{ok:false,fails:1,verify:false,reason:err?.message||'失败'});
+          if(source==='bt4g'&&err?.code==='VERIFY'){const st=gxt2064SourceState();st.bt4gVerify=true;gxt2064SaveSourceState(st);}
+        }
       }
-    }
+    };
+    rechecking72=Promise.all([worker(),worker()]).finally(()=>{rechecking72=null;});
+    return rechecking72;
   }
   function gxt2064BindLongPress(){
     if(document.documentElement.dataset.gxt2064Long)return;
     document.documentElement.dataset.gxt2064Long='1';
-    let timer=0,sx=0,sy=0,btn=null,fired=false;
-    const clear=()=>{clearTimeout(timer);timer=0;};
-    const start=(e,x,y)=>{
-      const t=e.target instanceof Element?e.target.closest('[data-action="toggle-rescue"],[data-gxt-rescue-toggle]'):null;
-      if(!t)return;
-      if(t.dataset.gxt2064Held==='1')delete t.dataset.gxt2064Held;
-      btn=t;fired=false;sx=x;sy=y;clear();
-      timer=setTimeout(()=>{fired=true;btn.dataset.gxt2064Held='1';gxt2064OpenSourceManager();},500);
+    const target=e=>e.target?.closest?.('[data-action="toggle-rescue"],[data-gxt-rescue-toggle],[data-search-hold72]');
+    let timer=0,sx=0,sy=0,btn=null,touch=false;
+    const cancel=()=>{clearTimeout(timer);timer=0;btn=null;};
+    const fire=()=>{
+      if(!btn?.isConnected||btn.disabled||btn.dataset.gxt2064Held)return;
+      btn.dataset.gxt2064Held='1';gxt2064OpenSourceManager();
     };
-    const move=(x,y)=>{if(!btn)return;if(Math.hypot(x-sx,y-sy)>10){clear();btn=null;}};
-    const end=()=>{clear();};
-    window.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;start(e,e.clientX,e.clientY);},true);
-    window.addEventListener('pointermove',e=>move(e.clientX,e.clientY),true);
-    window.addEventListener('pointerup',end,true);
-    window.addEventListener('pointercancel',()=>{clear();btn=null;},true);
-    window.addEventListener('touchstart',e=>{const p=e.touches[0];if(p)start(e,p.clientX,p.clientY);},{capture:true,passive:true});
-    window.addEventListener('touchmove',e=>{const p=e.touches[0];if(p)move(p.clientX,p.clientY);},{capture:true,passive:true});
-    window.addEventListener('touchend',e=>{
-      if(fired&&btn?.contains(e.target)&&e.cancelable)e.preventDefault();
-      fired=false;btn=null;end();
+    const start=(e,p)=>{
+      cancel();btn=target(e);if(!btn)return;
+      delete btn.dataset.gxt2064Held;
+      sx=p.clientX;sy=p.clientY;timer=setTimeout(fire,440);
+    };
+    const move=p=>{if(btn&&Math.hypot(p.clientX-sx,p.clientY-sy)>18)cancel();};
+    window.addEventListener('pointerdown',e=>{if(!touch&&e.button===0)start(e,e);},true);
+    window.addEventListener('pointermove',e=>{if(!touch)move(e);},true);
+    for(const type of ['pointerup','pointercancel'])window.addEventListener(type,()=>{if(!touch)cancel();},true);
+    window.addEventListener('touchstart',e=>{
+      touch=true;
+      if(e.touches.length!==1)return cancel();
+      if(!btn||btn!==target(e))start(e,e.touches[0]);
+    },{capture:true,passive:true});
+    window.addEventListener('touchmove',e=>{if(e.touches.length===1)move(e.touches[0]);else cancel();},{capture:true,passive:true});
+    window.addEventListener('scroll',()=>{if(btn&&!btn.dataset.gxt2064Held)cancel();},true);
+    for(const type of ['touchend','touchcancel'])window.addEventListener(type,e=>{
+      if(btn?.dataset.gxt2064Held&&e.cancelable)e.preventDefault();
+      touch=!!e.touches.length;cancel();
     },{capture:true,passive:false});
-    window.addEventListener('touchcancel',()=>{clear();btn=null;},true);
     window.addEventListener('click',e=>{
-      const t=e.target instanceof Element?e.target.closest('[data-action="toggle-rescue"],[data-gxt-rescue-toggle]'):null;
-      if(!t||t.dataset.gxt2064Held!=='1')return;
-      delete t.dataset.gxt2064Held;
-      e.preventDefault();e.stopImmediatePropagation();
+      const t=target(e);if(!t?.dataset.gxt2064Held)return;
+      delete t.dataset.gxt2064Held;e.preventDefault();e.stopImmediatePropagation();
     },true);
     window.addEventListener('contextmenu',e=>{
-      const t=e.target instanceof Element?e.target.closest('[data-action="toggle-rescue"],[data-gxt-rescue-toggle]'):null;
-      if(t&&t.dataset.gxt2064Held==='1')e.preventDefault();
+      const t=target(e);
+      if(t&&t===btn&&touch)fire();
+      if(t?.dataset.gxt2064Held)e.preventDefault();
     },true);
   }
   let gxt2064ScrollDone=false,gxt2064UserScrolled=false;
