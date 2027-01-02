@@ -18050,11 +18050,7 @@
         if(kind==='info-manage'){gxt200Manage(scope,'info');return;}
         if(kind==='extra'){void gxt200Extra({source,title:titleEl?.textContent||''},titleEl,article,scope);return;}
         if(!urlOf)return;
-        if(kind==='series'||kind==='person'){
-          const words=gxt252SiteWords(titleEl,titleEl?.textContent,source,loadState().watchlist);
-          void (async()=>{const word=kind==='person'?await gxt225PersonDialog(words.people,article):await askRescueKeyword(words.series,'本站系列 · 不含日期');if(word){if(kind==='person'&&article)article.dataset.gxt200Person=word;openUrl(urlOf(encodeURIComponent(word)));}})();
-          return;
-        }
+        if(kind==='site'){void searchHere71(titleEl,titleEl?.textContent,source,article,urlOf);return;}
         const store=kind==='series'?'gxtRescueSeries':kind==='person'?'gxtRescuePerson':'gxtRescueKeyword';
         const current=article?.dataset?.[store]||(kind==='series'?rescueSeriesKeyword(titleEl):kind==='person'?rescuePersonKeyword(titleEl):defaultRescueKeyword(titleEl));
         void (async()=>{
@@ -20681,17 +20677,32 @@
     const raw=Number(host?.dataset?.gxt225NextPerson||0);
     return n?((Number.isSafeInteger(raw)&&raw>=0?raw:0)%n):0;
   }
-  function gxt225PersonDialog(people,host){
+  async function searchHere71(titleEl,title,source,host,urlOf){
+    const words=gxt252SiteWords(titleEl,titleEl?.textContent||title||'',source,loadState().watchlist);
+    if(host?.dataset.gxt200Person)words.people=[...new Set([host.dataset.gxt200Person,...words.people])];
+    const word=await gxt225PersonDialog(words.people,host,words.series||'');
+    if(word)openUrl(urlOf(encodeURIComponent(word)));
+  }
+  function gxt225PersonDialog(people,host,series){
     return new Promise(resolve=>{
       let i=gxt225CycleIndex(host,people.length);
-      const {card,dismiss}=gxt221Modal('本站女优 · 核对姓名',()=>resolve(null));
+      const site=series!==undefined;
+      const {card,dismiss}=gxt221Modal(site?'本站搜索':'本站女优 · 核对姓名',()=>resolve(null));
       const input=gxt221KeywordInput(people[i]||'');input.placeholder='未能准确识别时，请填写人名';card.append(input);
       const note=document.createElement('div');note.className='gxt-223-label';card.append(note);
       const line=document.createElement('div');line.className='gxt-221-grid';card.append(line);
-      const update=()=>{note.textContent=people.length?('候选 '+(i+1)+' / '+people.length+' · 可手动修改'):'未能可靠识别，请手动输入';if(host&&people.length)host.dataset.gxt225NextPerson=String((i+1)%people.length);};
-      if(people.length>1){for(let j=0;j<people.length;j++){const choice=document.createElement('button');choice.type='button';choice.textContent=people[j];choice.addEventListener('click',()=>{i=j;input.value=people[i];update();});line.append(choice);}}
+      if(site){
+        const names=[series,...people].filter(Boolean);
+        input.value=names[0]||'';input.placeholder='输入系列、人物或关键词';
+        for(const name of new Set(names)){
+          const b=document.createElement('button');b.type='button';b.textContent=name;
+          b.onclick=()=>{input.value=name;};line.append(b);
+        }
+      }
+      const update=()=>{if(site){note.textContent='可选系列或人物，也可直接修改关键词';return;}note.textContent=people.length?('候选 '+(i+1)+' / '+people.length+' · 可手动修改'):'未能可靠识别，请手动输入';if(host&&people.length)host.dataset.gxt225NextPerson=String((i+1)%people.length);};
+      if(!site&&people.length>1){for(let j=0;j<people.length;j++){const choice=document.createElement('button');choice.type='button';choice.textContent=people[j];choice.addEventListener('click',()=>{i=j;input.value=people[i];update();});line.append(choice);}}
       const go=document.createElement('button');go.type='button';go.className='series';go.textContent='搜索';
-      const finish=()=>{const word=input.value.replace(/\s+/g,' ').trim();if(!word)return toast('请填写人名');resolve(word);dismiss();};
+      const finish=()=>{const word=input.value.replace(/\s+/g,' ').trim();if(!word)return toast(site?'请填写关键词':'请填写人名');if(site&&host&&people.includes(word))host.dataset.gxt200Person=word;resolve(word);dismiss();};
       go.addEventListener('click',finish);input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();finish();}});line.append(go);update();
     });
   }
@@ -20930,7 +20941,7 @@
     b.addEventListener('click',e=>{if(held){held=false;e.preventDefault();e.stopImmediatePropagation();}},true);
   }
   function gxt200GroupHeading(kind){
-    return kind==='series'||kind==='person'?'站内搜索':kind==='info'||kind==='info-manage'?'资料查询':'资源搜索';
+    return kind==='site'?'站内搜索':kind==='info'||kind==='info-manage'?'资料查询':'资源搜索';
   }
   function gxt200Heading(label){
     const h=document.createElement('div');h.className='gxt-223-label';h.style.cssText='font:600 13px system-ui;color:#54665c;margin:6px 0 2px';h.textContent=label;return h;
@@ -20999,19 +21010,19 @@
     const rows=[];
     if(source==='1337x'||(!source&&isEnSite())){
       const origin=isEnSite()?location.origin:'https://1337x.to';
-      rows.push([['本站系列','series',q=>origin+'/search/'+q+'/1/'],['本站女优','person',q=>origin+'/search/'+q+'/1/']]);
+      rows.push([['本站','site',q=>origin+'/search/'+q+'/1/']]);
     }else if(source==='avsox'||(!source&&isAvsoxSite())){
       const origin=isAvsoxSite()?location.origin:'https://avsox.shop';
-      rows.push([['本站系列','series',q=>origin+'/cn/search/'+q],['本站女优','person',q=>origin+'/cn/search/'+q]]);
+      rows.push([['本站','site',q=>origin+'/cn/search/'+q]]);
     }else if(jvs2017Is(source)||(!source&&isJvs2017Site())){
       const c=jvs2017Is(source)?source:jvs2017BrowseSource();
-      rows.push([['本站系列','series',q=>JVS2017_BASE+'/search?q='+q+'&gxtjvs='+c],['本站女优','person',q=>JVS2017_BASE+'/search?q='+q+'&gxtjvs='+c]]);
+      rows.push([['本站','site',q=>JVS2017_BASE+'/search?q='+q+'&gxtjvs='+c]]);
     }else if(source==='javdb'||(!source&&isJpSite())){
       const origin=isJpSite()?location.origin:'https://javdb.com';
-      rows.push([['本站系列','series',q=>origin+'/search?q='+q+'&f=all'],['本站女优','person',q=>origin+'/search?q='+q+'&f=all']]);
+      rows.push([['本站','site',q=>origin+'/search?q='+q+'&f=all']]);
     }else if(source==='sukebei'||(!source&&isSukebeiSite())){
       const origin=isSukebeiSite()?location.origin:'https://sukebei.nyaa.si';
-      rows.push([['本站系列','series',q=>origin+'/?f=0&c=0_0&q='+q],['本站女优','person',q=>origin+'/?f=0&c=0_0&q='+q]]);
+      rows.push([['本站','site',q=>origin+'/?f=0&c=0_0&q='+q]]);
     }
     rows.push([['综合搜索','all',null],['补充搜索','extra',null]]);
     for(let i=0;i<external.length;i+=3)rows.push(external.slice(i,i+3));
@@ -21061,7 +21072,7 @@
         button.dataset.gxtKind=kind;
         button.textContent=label;
         if(kind==='default')gxt249BindSearchHold(button,item.region||searchScope(item.source||'',host),label);else gxt200BindLookup(button,item.region||searchScope(item.source||'',host),kind,label,host,titleEl(),item);
-        const tone=kind==='series'?'background:var(--wm-bg);color:#17803d':kind==='person'?'background:#f3e8ff;color:#7c3aed':'background:#e7f0ff;color:#2563eb';
+        const tone=kind==='site'?'background:var(--wm-bg);color:#17803d':kind==='person'?'background:#f3e8ff;color:#7c3aed':'background:#e7f0ff;color:#2563eb';
         button.style.cssText='box-sizing:border-box;width:100%;min-height:42px;margin:0;padding:8px 10px;border:0;border-radius:16px;'+tone+';font:700 16px/1.2 system-ui,sans-serif;text-align:center;box-shadow:none';
         button.addEventListener('click',async event=>{
           event.preventDefault();event.stopPropagation();
@@ -21071,13 +21082,7 @@
           if(kind==='info'){void gxt200PersonLookup(item,titleEl(),host,scope,urlOf);return;}
           if(kind==='info-manage'){gxt200Manage(scope,'info');return;}
           if(kind==='extra'){void gxt200Extra(item,titleEl(),host,scope);return;}
-          if(kind==='series'||kind==='person'){
-            const title=titleEl()?.textContent||item.title||'';
-            const words=gxt252SiteWords(titleEl(),title,item.source,loadState().watchlist);
-            const edited=kind==='person'?await gxt225PersonDialog(words.people,host):await askRescueKeyword(words.series,'本站系列 · 不含日期');
-            if(edited){if(kind==='person'&&host)host.dataset.gxt200Person=edited;openUrl(urlOf(encodeURIComponent(edited)));}
-            return;
-          }
+          if(kind==='site'){await searchHere71(titleEl(),item.title,item.source,host,urlOf);return;}
           const store='gxtRescue'+(kind==='default'?'Keyword':kind);
           const current=host?.dataset?.[store]||(kind==='series'?rescueSeriesKeyword(titleEl()):kind==='person'?rescuePersonKeyword(titleEl()):defaultRescueKeyword(titleEl()));
           const edited=await askRescueKeyword(current,label+' 搜索');
@@ -26182,7 +26187,7 @@ html.gxt-ui-219.gxt-ui-219.gxt-ui-219 a.movie-card [data-gxt-avsox-resource]:not
   background:var(--gxt-ui-blue)!important;color:var(--gxt-ui-blue-ink)!important;border-color:transparent!important;
 }
 
-html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-rescue-kind="series"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
+html.gxt-ui-219.gxt-ui-219.gxt-ui-219 #gxt-root button[data-rescue-kind="site"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 [data-gxt-rescue] button[data-gxt-kind="series"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)),
 html.gxt-ui-219.gxt-ui-219.gxt-ui-219 button[data-action="follow-title"][data-cat$="series"]:not(:where(.gxt-115-link,.gxt-115-control,.gxt-magnet-button,.gxt-original-magnet,#gxt-javdb-fixed-115,[data-gxt-javdb-115],.gxt-preview-open)){
   background:var(--gxt-ui-series)!important;color:var(--gxt-ui-series-ink)!important;border-color:transparent!important;
@@ -26644,7 +26649,7 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
     document.getElementById('gxt2064-source-manager')?.remove();
     const overlay=document.createElement('div');
     overlay.id='gxt2064-source-manager';
-    overlay.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#0006;display:flex;align-items:center;justify-content:center;padding:12px';
+    overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#0006;display:flex;align-items:center;justify-content:center;padding:12px';
     const box=document.createElement('div');
     box.style.cssText='background:#fff;color:#172033;border-radius:16px;max-width:420px;width:100%;max-height:82vh;overflow:auto;padding:14px;box-sizing:border-box;font:14px/1.45 system-ui';
     const head=document.createElement('div');head.textContent='磁力搜索源';head.style.cssText='font-weight:750;margin-bottom:8px';
@@ -26689,7 +26694,7 @@ html.gxt-ui-219.gxt-ui-219 [data-gxt200-preview-controls] > [data-gxt242-status]
     close.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();overlay.remove();});
     actions.append(recheck,close);box.append(actions);overlay.append(box);
     overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
-    (document.body||document.documentElement).append(overlay);
+    gxt223TopLayer(overlay);
   }
   async function gxt2064RecheckSources(){
     for(const source of gxt2064OrderList()){
